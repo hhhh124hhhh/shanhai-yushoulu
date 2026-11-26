@@ -58,6 +58,9 @@ static func move(from: Vector3, wanted: Vector3, radius: float, blockers: Array[
 			break
 	return Vector3(start.x,wanted.y,start.y)
 
+static func lane_clear(from: Vector3, to: Vector3, radius: float, blockers: Array[Vector3]) -> bool:
+	return flat(move(from,to,radius,blockers)-to).length() < 0.12
+
 static func clear(at: Vector3, radius: float, blockers: Array[Vector3]) -> bool:
 	for blocker in blockers:
 		if flat(at-blocker).length_squared() < pow(radius+blocker.y,2):

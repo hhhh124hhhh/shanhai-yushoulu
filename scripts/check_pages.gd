@@ -52,6 +52,28 @@ func run_check() -> void:
 	game = current_scene
 	if not expect(game.pages.current == &"title" and game.pages.actions.has(&"continue"),"return to title with save"):
 		return
+	click(&"practice")
+	await scene_changed
+	game = current_scene
+	if not expect(game.practice and not game.paused and game.party.size() == 3 and game.beasts.size() == 1 and game.beasts[0].id == 8,"practice starts at guardian with three partners"):
+		return
+	game.take_hit(130.0,Vector3.FORWARD,2)
+	if not expect(game.pages.current == &"failure","practice defeat offers rematch"):
+		return
+	click(&"practice")
+	await scene_changed
+	game = current_scene
+	if not expect(game.practice and game.hp == 100.0 and game.beasts[0].hp == 185.0,"practice rematch resets the fight"):
+		return
+	game.damage(game.beasts[0],200.0,Vector3.FORWARD,1.25)
+	await create_timer(2.30).timeout
+	if not expect(game.pages.current == &"complete" and game.pages.actions.has(&"practice"),"practice victory offers another fight"):
+		return
+	click(&"title")
+	await scene_changed
+	game = current_scene
+	if not expect(not game.practice and previous == FileAccess.get_file_as_string(SAVE),"practice preserves campaign save"):
+		return
 	click(&"continue")
 	if not expect(not game.paused and game.fruit == 1,"continue restores progress"):
 		return
@@ -76,7 +98,7 @@ func run_check() -> void:
 	click(&"resume")
 	if not expect(not game.paused and game.victory,"continue exploring after completion"):
 		return
-	print("PAGES PASS: fresh title, guide, settings persistence, journal, save, continue, cancel, confirmed restart, defeat retry and completion")
+	print("PAGES PASS: fresh title, guide, settings persistence, journal, save, continue, cancel, confirmed restart, defeat retry, completion and isolated guardian practice")
 	quit()
 
 func click(action: StringName) -> void:

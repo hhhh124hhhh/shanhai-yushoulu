@@ -189,3 +189,56 @@ func stone_slam(at: Vector3, width: float) -> void:
 		shard.mesh = chunk
 		shard.position = origin
 		stamp(shard,Color("#a385ba"),0.60,false,null,direction*1.9+Vector3.UP*(2.3+0.55*cos(a)),Vector3(4,3,2),8.0)
+
+func guardian_arc(center: Vector3, facing: Vector3, radius: float, color: Color, life: float, source: Node3D = null, lifted := false) -> void:
+	var inner: Array[Vector3] = []
+	var outer: Array[Vector3] = []
+	for i in range(25):
+		var fraction := float(i)/24.0
+		var direction := facing.rotated(Vector3.UP,lerpf(-1.08,1.08,fraction))
+		var point := center+direction*radius
+		if lifted:
+			var height := 0.45+sin(PI*fraction)*0.92
+			inner.append(L.grounded(point-direction*0.48)+Vector3.UP*height)
+			outer.append(L.grounded(point)+Vector3.UP*(height+0.28))
+		else:
+			inner.append(L.grounded(point-direction*0.15)+Vector3.UP*0.064)
+			outer.append(L.grounded(point)+Vector3.UP*0.064)
+	ribbon(inner,outer,color,life,source != null,source)
+
+func guardian_tell(style: int, at: Vector3, to: Vector3, facing: Vector3, life: float, source: Node3D) -> void:
+	match style:
+		0:
+			tell(0,at+facing*0.65,to+facing*2.25,0.93,life,source)
+		1:
+			guardian_arc(at,facing,3.85,WARNING,life,source)
+			for side in [-1.0,1.0]:
+				line(at,at+facing.rotated(Vector3.UP,1.08*side)*3.85,0.075,WARNING,life,true,source)
+		2:
+			tell(2,at,to,2.33,life,source)
+			ground_rim(to,0.52,WARNING,life,true,source)
+
+func guardian_impact(style: int, at: Vector3, to: Vector3, body: Vector3, facing: Vector3) -> void:
+	match style:
+		0:
+			var side := facing.cross(Vector3.UP)*0.62
+			for offset in [-1.0,0.0,1.0]:
+				line(at+facing*0.72+side*offset,body+facing*2.25+side*offset,0.19,Color("#f7b493"),0.32)
+		1:
+			guardian_arc(at,facing,3.8,Color("#f8bc99"),0.29,null,true)
+			guardian_arc(at,facing,3.35,Color("#f39a6e"),0.21,null,true)
+		2:
+			stone_slam(to,2.33)
+
+func wind_guard(at: Vector3, caught: bool) -> void:
+	var hue := Color("#c8ffea") if caught else Color("#78e4c3")
+	ground_rim(at,1.36,hue,0.55 if caught else 0.85)
+	for i in range(3):
+		var facing := Vector3.FORWARD.rotated(Vector3.UP,TAU*float(i)/3.0)
+		guardian_arc(at,facing,1.55 if caught else 0.95,hue,0.47,null,true)
+
+func vault_flash(at: Vector3, forward: Vector3) -> void:
+	var side := forward.cross(Vector3.UP)
+	ribbon([at-side*1.7+Vector3.UP*1.25,at-side*0.55+Vector3.UP*0.6,at+side*0.55,at+side*1.3-Vector3.UP*0.4],
+		[at-side*1.65+Vector3.UP*1.41,at-side*0.4+Vector3.UP*0.88,at+side*0.7+Vector3.UP*0.25,at+side*1.28-Vector3.UP*0.28],AMBER,0.37)
+	weapon_hit(at,forward,true)

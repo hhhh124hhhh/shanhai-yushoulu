@@ -18,6 +18,9 @@ var knees: Array[Node3D] = []
 var forearms: Array[Node3D] = []
 var saddle_kind := 0
 
+enum StaffStyle { SWING, VAULT, RIPOSTE }
+var staff_style := StaffStyle.SWING
+
 func build() -> void:
 	var ink := Color("#172e42")
 	var blue := Color("#397887")
@@ -89,6 +92,21 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	var swing_angle := lerpf(-1.34,1.30,sweep)
 	var stick_direction := Vector3(sin(-swing_angle),lerpf(0.31,-0.15,sweep),-cos(swing_angle)).normalized()
 	var grip := Vector3(0.51,1.27,0.10).lerp(Vector3(0.31,1.25,-0.36),sweep)
+	var support := Vector3(-0.47,1.21,0.12)
+	match staff_style:
+		StaffStyle.VAULT:
+			upper.rotation.x += moving_attack*lerpf(-0.19,0.23,sweep)
+			upper.rotation.z -= moving_attack*0.18
+			grip.y += lerpf(0.26,-0.11,sweep)
+			stick_direction = (stick_direction+Vector3.UP*lerpf(0.37,-0.24,sweep)).normalized()
+			support += Vector3(0.14,0.29,-0.19)
+		StaffStyle.RIPOSTE:
+			var thrust := sin(PI*sweep)
+			upper.rotation.y *= 1.0-moving_attack*0.40
+			upper.position.z -= thrust*moving_attack*0.15
+			grip += Vector3(-0.12,0.02,-0.23)*thrust
+			stick_direction = stick_direction.lerp(Vector3.FORWARD,0.33*thrust).normalized()
+			support = grip+Vector3(-0.23,-0.02,0.18)
 	staff.position = Vector3(-0.09,1.22,0.26).lerp(grip,in_hand)
 	var rest_direction := Vector3(0.52,0.83,0.11).normalized()
 	staff.quaternion = Quaternion(Vector3.UP,rest_direction).slerp(Quaternion(Vector3.UP,stick_direction),in_hand)
@@ -102,7 +120,7 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		if i == 1:
 			hand = hand.lerp(grip,in_hand)
 		else:
-			hand = hand.lerp(Vector3(-0.47,1.21,0.12),moving_attack*0.65)
+			hand = hand.lerp(support,moving_attack*(0.86 if staff_style == StaffStyle.RIPOSTE else 0.65))
 		point_arm(i,hand,side)
 		if saddle_kind == 0 and seated > 0.1:
 			stirrup_pose(i,side,seated)

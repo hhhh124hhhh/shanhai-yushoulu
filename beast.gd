@@ -43,6 +43,8 @@ var stagger := 0.0
 var impulse := Vector3.ZERO
 var hit_from := 0.0
 var pose_hold := 0.0
+var guard_style := -1
+var guard_pose := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -140,16 +142,34 @@ func animate(delta: float) -> void:
 		return
 	var deer := kind == 1
 	var lift := anticipation*(0.34 if deer else 0.51)-follow_through*(0.03 if deer else 0.28)
-	rig.position.y = sin(phase*2.5)*0.024+absf(sin(gait))*stride*0.08+lift
+	if guard_style == 0:
+		lift = -anticipation*0.34-follow_through*0.16
+	elif guard_style == 1:
+		lift = anticipation*0.12-follow_through*0.14
+	rig.position.y = -guard_pose+sin(phase*2.5)*0.024+absf(sin(gait))*stride*0.08+lift
 	rig.rotation.x = slope+anticipation*(0.21 if deer else 0.38)-follow_through*(0.10 if deer else 0.24)
 	rig.rotation.z = bank+sin(gait)*stride*0.043+hit*hit_from*0.14
 	head.rotation.x = sin(phase*2.9)*0.04+anticipation*(0.29 if deer else -0.25)-follow_through*(0.32 if deer else 0.10)
 	head.rotation.y = sin(phase*2.3)*follow_through*0.26 if deer else -hit*hit_from*0.22
+	if guard_style == 0:
+		rig.rotation.x = slope-anticipation*0.29+follow_through*0.26
+		head.rotation.x = anticipation*0.32-follow_through*0.22
+	elif guard_style == 1:
+		rig.rotation.z += anticipation*0.34-follow_through*0.26
+		rig.rotation.y = anticipation*0.38-follow_through*0.38
+		head.rotation.y = anticipation*0.56-follow_through*0.61
+	else:
+		rig.rotation.y = 0.0
 	for i in range(legs.size()):
 		var fore := i%2 == 0
 		var step := sin(gait+(PI if i == 1 or i == 2 else 0.0))*stride
 		legs[i].rotation.x = step+(anticipation*(0.91 if deer else 0.82)-follow_through*0.37 if fore else -anticipation*0.19)
 		knees[i].rotation.x = maxf(0.0,-step)*0.63+(anticipation*(-0.92 if deer else -0.71) if fore else 0.0)
+		if guard_style == 0:
+			legs[i].rotation.x = anticipation*(-0.48 if fore else 0.34)+follow_through*(0.63 if fore else -0.35)
+			knees[i].rotation.x = anticipation*0.76+follow_through*0.27
+		elif guard_style == 1:
+			legs[i].rotation.x = (anticipation-follow_through)*(-0.33 if i < 2 else 0.26)
 	for i in range(tails.size()):
 		tails[i].rotation.x = sin(phase*3.2+i*0.55)*0.15-stride*0.20-anticipation*0.27
 		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16

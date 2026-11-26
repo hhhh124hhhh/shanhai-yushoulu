@@ -72,11 +72,11 @@ func prepare_shot() -> void:
 		world.action = 0.0
 	world.yaw = [0.59,1.12,0.76,0.82,-0.56][shot]
 	world.pitch = 0.22
-	subject = lookup(0 if shot <= 1 else 8)
+	subject = lookup(0 if shot <= 1 else (9 if shot == 2 else 8))
 	if not is_instance_valid(subject):
 		fail("Combat scene target missing")
 		return
-	var spot: Vector3 = Vector3(-2,0,3) if shot <= 1 else Vector3(0,0,-91.7)
+	var spot: Vector3 = Vector3(-2,0,3) if shot <= 1 else Vector3(-11,0,-102.0) if shot == 2 else Vector3(0,0,-91.7)
 	for beast in world.beasts:
 		beast.cooldown = 60.0
 		beast.windup = 0.0
@@ -90,8 +90,8 @@ func prepare_shot() -> void:
 	subject.hp = 70.0 if shot <= 1 else 185.0
 	subject.position = LAND.grounded(spot)
 	subject.home = subject.position
-	subject.rotation.y = PI
-	var player_offset: Vector3 = [Vector3(0,0,3.47),Vector3(1.96,0,4.35),Vector3(0.0,0,2.63),Vector3(0.42,0,4.52),Vector3(0,0,3.21)][shot]
+	subject.rotation.y = 0.0 if shot == 2 else PI
+	var player_offset: Vector3 = [Vector3(0,0,3.47),Vector3(1.96,0,4.35),Vector3(0.0,0,2.23),Vector3(0.42,0,4.52),Vector3(0,0,3.21)][shot]
 	world.player.position = LAND.grounded(spot+player_offset)
 	world.player.rotation.y = world.heading(subject.position-world.player.position)
 	if is_instance_valid(world.companion):
@@ -165,7 +165,7 @@ func fox_shot() -> Vector3:
 		performed = 1
 	if performed == 1 and subject.ember_mark > 0.0:
 		saw_mark = true
-		if flat_distance(subject.position) > 2.05:
+		if flat_distance(subject.position) > 2.24:
 			return toward(subject.position)
 		aim(subject)
 		world.strike()

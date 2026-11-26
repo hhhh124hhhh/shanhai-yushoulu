@@ -7,6 +7,7 @@ const Traveler = preload("res://traveler.gd")
 const Hud = preload("res://hud.gd")
 const Pages = preload("res://game_pages.gd")
 const Demo = preload("res://showcase.gd")
+const GuardianDemo = preload("res://guardian_showcase.gd")
 const CombatDemo = preload("res://combat_showcase.gd")
 const Score = preload("res://score.gd")
 const Routes = preload("res://valley_routes.gd")
@@ -26,6 +27,7 @@ const MENU_SAVE = "user://showcase-pages.json"
 const TEST_SAVE = "user://page-check-journey.json"
 const SETTINGS = "user://settings.cfg"
 const TEST_SETTINGS = "user://page-check-settings.cfg"
+const ENTER_PRACTICE = &"enter_guardian_practice"
 const ENTER_FRESH = &"enter_fresh"
 const CAPTURE_ROUND = &"capture_round"
 
@@ -74,6 +76,7 @@ var voices: Array[AudioStreamPlayer3D] = []
 var voice_index := 0
 var tones := {}
 var presentation_yaw := 0.0
+var camera_shoulder := 0.0
 var footstep_time := 0.0
 var bond_settle := 0.0
 var spatial_obstacles: Array[Vector3] = []
@@ -94,12 +97,19 @@ var rider_blend := 0.0
 var queued_partner := -1
 var recoil := 0.0
 var knock := Vector3.ZERO
+var board_vault := false
+var practice := false
+var practice_finish := 0.0
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var combat_demo := "--combat-showcase" in args
+	var guardian_demo := "--guardian-showcase" in args
 	menu_capture = "--menu-showcase" in args
-	demo_mode = "--showcase" in args or combat_demo or menu_capture
+	demo_mode = "--showcase" in args or combat_demo or guardian_demo or menu_capture
+	practice = get_tree().has_meta(ENTER_PRACTICE)
+	if practice:
+		get_tree().remove_meta(ENTER_PRACTICE)
 	var fresh := get_tree().has_meta(ENTER_FRESH)
 	if fresh:
 		get_tree().remove_meta(ENTER_FRESH)
@@ -139,14 +149,25 @@ func _ready() -> void:
 			voices.append(voice)
 		prepare_audio()
 		Score.play(self)
-	if not demo_mode or menu_capture:
+	if (not demo_mode or menu_capture) and not practice:
 		has_saved = load_game()
+	if practice:
+		party = {0:{"level":1,"xp":0,"bond":1},1:{"level":1,"xp":0,"bond":1},2:{"level":1,"xp":0,"bond":1}}
+		seen = {0:true,1:true,2:true}
+		seals = {0:true,1:true,2:true}
+		checkpoint = 3
+		active = 0
+		player.position = L.grounded(Vector3(0.0,0,-84.7))
+		camera_distance = 6.8
 	spawn_world()
 	set_companion(active)
 	update_camera(0.0,true)
 	if demo_mode and not menu_capture:
-		showcase = CombatDemo.new() if combat_demo else Demo.new()
+		showcase = GuardianDemo.new() if guardian_demo else (CombatDemo.new() if combat_demo else Demo.new())
 		showcase.start(self)
+	elif practice:
+		resume_play()
+		notify("归墟试战 · Q 换伙伴，R 骑乘，F 出招",3.0)
 	elif fresh:
 		resume_play()
 		if menu_capture:
@@ -159,17 +180,20 @@ func _ready() -> void:
 
 func spawn_world() -> void:
 	for i in range(SPAWNS.size()):
-		if claimed.has(i):
+		if claimed.has(i) or (practice and i != 8):
 			continue
-		var beast := Beast.new()
-		add_child(beast)
-		beast.build(SPECIES[i])
-		beast.id = i
-		beast.seen = seen.has(beast.kind)
-		beast.home = L.grounded(SPAWNS[i])
-		beast.position = beast.home
-		beast.rotation.y = 2.15 if i == 0 else i*1.7
-		beasts.append(beast)
+		spawn_beast(i)
+
+func spawn_beast(id: int) -> void:
+	var beast := Beast.new()
+	add_child(beast)
+	beast.build(SPECIES[id])
+	beast.id = id
+	beast.seen = seen.has(beast.kind)
+	beast.home = L.grounded(SPAWNS[id])
+	beast.position = beast.home
+	beast.rotation.y = 2.15 if id == 0 else id*1.7
+	beasts.append(beast)
 
 func _input(event: InputEvent) -> void:
 	if demo_mode:
@@ -213,11 +237,17 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or paused:
 		return
 	t += delta
+	if practice_finish > 0.0:
+		practice_finish -= delta
+		if practice_finish <= 0.0:
+			open_page(&"complete")
+			return
 	attack_cd = maxf(0,attack_cd-delta)
 	skill_cd = maxf(0,skill_cd-delta)
 	dodge_cd = maxf(0,dodge_cd-delta)
 	dodge_time = maxf(0,dodge_time-delta)
 	invuln = maxf(0,invuln-delta)
+	combat.guardian.tick(delta)
 	recoil = move_toward(recoil,0.0,delta*4.0)
 	knock = knock.move_toward(Vector3.ZERO,delta*21.0)
 	toast_time = maxf(0,toast_time-delta)
@@ -296,11 +326,20 @@ func heading(direction: Vector3) -> float:
 
 func update_camera(delta: float, instant := false) -> void:
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
-	if is_instance_valid(target) and demo_mode and focus_time > 0:
-		look = look.lerp(target.position+Vector3(0,1.7,0),0.52)
+	if is_instance_valid(target):
+		if demo_mode and focus_time > 0 and not showcase is GuardianDemo:
+			look = look.lerp(target.position+Vector3(0,1.7,0),0.52)
+		elif target.id == 8:
+			var offset := (target.position-player.position).slide(Vector3.UP)
+			if offset.length() < 9.0 and offset.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw)) > 0.54:
+				look += offset.limit_length(4.0)*0.23
 	var distance := camera_distance+(0.70 if mounted else 0.0)
-	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance).rotated(Vector3.UP,yaw)
-	var desired := look+orbit
+	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
+	var shoulder := 0.0
+	if practice or showcase is GuardianDemo or (is_instance_valid(target) and target.id == 8):
+		shoulder = choose_combat_shoulder(look,orbit)
+	camera_shoulder = lerpf(camera_shoulder,shoulder,1.0 if instant else 1.0-exp(-delta*6.0))
+	var desired := look+orbit.rotated(Vector3.UP,yaw+camera_shoulder)
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
 	var open_fraction := camera_clearance(look,desired)
 	desired = look.lerp(desired,open_fraction)
@@ -311,6 +350,31 @@ func update_camera(delta: float, instant := false) -> void:
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
 	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0),blend)
+
+func choose_combat_shoulder(look: Vector3, orbit: Vector3) -> float:
+	var candidates: Array[Beast] = [companion,target]
+	var best_angle := 0.0
+	var best_cost := INF
+	for angle: float in [0.0,-0.52,0.52,-0.94,0.94]:
+		var destination := look+orbit.rotated(Vector3.UP,yaw+angle)
+		var start := look+(destination-look).normalized()*2.0
+		var cost := absf(angle)*0.17+absf(angle-camera_shoulder)*0.09
+		for actor in candidates:
+			if not is_instance_valid(actor):
+				continue
+			var height := 1.0 if actor.kind == 0 else 1.43
+			var body := actor.position+Vector3.UP*height
+			cost += screen_obstruction(body,start,destination,1.2)
+			var tail := body+actor.global_basis.z*(1.65 if actor.kind == 0 else 1.48)
+			cost += screen_obstruction(tail,start,destination,1.64 if actor.kind == 0 else 1.16)
+		if cost < best_cost:
+			best_cost = cost
+			best_angle = angle
+	return best_angle
+
+func screen_obstruction(point: Vector3, start: Vector3, end: Vector3, radius: float) -> float:
+	var closest := Geometry3D.get_closest_point_to_segment(point,start,end)
+	return maxf(0.0,radius-closest.distance_to(point))
 
 func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: bool) -> void:
 	if mounted:
@@ -405,12 +469,14 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float) -> vo
 	enemy.hit_from = clampf(flank+0.47,-1.0,1.0)
 	enemy.pose_hold = 0.041 if force >= 0.51 and enemy.move_age < 0.0 else 0.0
 	var braced := enemy.kind == 2 and enemy.move_age >= 0.0
-	if not braced and enemy.move_age < 0.0:
+	if not braced and enemy.move_age < 0.0 and (enemy.id != 8 or force > 0.3):
 		enemy.stagger = 0.19+force*0.16
 		enemy.impulse = direction*(1.7+force*3.2)*(0.64 if enemy.kind == 2 else 1.0)
 	if enemy.hp <= 0:
 		if enemy.id == 8:
 			victory = true
+			if practice:
+				practice_finish = 2.15
 			claimed[8] = true
 			notify("归墟已定 · 从旅人到山海驭兽师",4)
 		else:
@@ -440,6 +506,8 @@ func nearby_shrine() -> int:
 	return -1
 
 func interact() -> void:
+	if practice:
+		return
 	var shrine := nearby_shrine()
 	if shrine >= 0:
 		attune(shrine)
@@ -606,7 +674,8 @@ func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector
 	return true
 
 func begin_boarding(up: bool) -> bool:
-	if boarding() or companion.move_age >= 0.0 or combat.staff_age >= 0.0 or dodge_time > 0.0:
+	var vaulting := not up and active == 0 and combat.guardian.vault > 0.0
+	if boarding() or (companion.move_age >= 0.0 and not (vaulting and companion.move_impact)) or combat.staff_age >= 0.0 or dodge_time > 0.0:
 		return false
 	var from := L.grounded(player.position)
 	if up and Space.flat(from-companion.position).length() > 4.9:
@@ -614,9 +683,16 @@ func begin_boarding(up: bool) -> bool:
 		return false
 	var right := companion.global_basis.x.normalized()
 	var preferred := -1.0 if right.dot(from-companion.position) < 0.0 else 1.0
+	if vaulting and is_instance_valid(target) and target.id == 8:
+		preferred = -1.0 if right.dot(target.position-companion.position) < 0.0 else 1.0
 	var obstacles := combat.blockers(companion.position,companion,false)
 	for side in [preferred,-preferred]:
-		var point := L.grounded(companion.position+right*side*(float(Space.BODY_RADIUS[active])+0.70))
+		var reach := float(Space.BODY_RADIUS[active])+(1.28 if vaulting else 0.70)
+		var point := L.grounded(companion.position+right*side*reach)
+		if vaulting and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+			point = L.grounded(companion.position+right*side*(float(Space.BODY_RADIUS[active])+0.70))
+			if not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+				continue
 		if not Space.clear(point,Space.WALK_RADIUS+0.06,obstacles):
 			continue
 		if up and Space.flat(Space.move(from,point,Space.WALK_RADIUS,combat.blockers(from,null,false))-point).length() > 0.18:
@@ -625,6 +701,12 @@ func begin_boarding(up: bool) -> bool:
 		board_ground = point
 		board_side = side
 		board_up = up
+		board_vault = vaulting
+		if board_vault:
+			companion.move_age = -1.0
+			companion.move_phase = 0.0
+			companion.windup = 0.0
+			play_sound("staff_air",companion.position)
 		board_t = 0.0
 		player.saddle_kind = active
 		velocity = Vector3.ZERO
@@ -635,7 +717,7 @@ func begin_boarding(up: bool) -> bool:
 
 func advance_boarding(delta: float) -> Vector3:
 	board_t += delta
-	var duration := 0.88 if board_up else 0.57
+	var duration := 0.34 if board_vault else (0.88 if board_up else 0.57)
 	var progress := clampf(board_t/duration,0.0,1.0)
 	var approach := 0.32 if board_up else 0.0
 	var climb := smoothstep(approach,1.0,progress) if board_up else 1.0-smoothstep(0.0,1.0,progress)
@@ -646,7 +728,7 @@ func advance_boarding(delta: float) -> Vector3:
 		player.position = L.grounded(board_origin.lerp(board_ground,smoothstep(0.0,approach,progress)))
 	else:
 		player.position = board_ground.lerp(seat,smoothstep(0.34,0.92,climb))
-		player.position.y = lerpf(board_ground.y,seat.y,smoothstep(0.05,0.84,climb))+sin(PI*climb)*0.29
+		player.position.y = lerpf(board_ground.y,seat.y,smoothstep(0.05,0.84,climb))+sin(PI*climb)*(0.58 if board_vault else 0.29)
 	var facing := companion.rotation.y
 	if progress < approach and board_origin.distance_squared_to(board_ground) > 0.15:
 		facing = heading(board_ground-board_origin)
@@ -656,9 +738,14 @@ func advance_boarding(delta: float) -> Vector3:
 	if progress >= 1.0:
 		mounted = board_up
 		board_t = -1.0
+		if board_vault:
+			board_vault = false
+			combat.guardian.landed_vault = true
+			attack_cd = 0.0
 		presentation_yaw = companion.rotation.y
 		play_sound("saddle" if mounted else "foot",player.position)
-		notify(("骑乘 · " if mounted else "同行 · ")+Beast.NAMES[active],1.6)
+		if not combat.guardian.landed_vault or combat.guardian.vault <= 0.0:
+			notify(("骑乘 · " if mounted else "同行 · ")+Beast.NAMES[active],1.6)
 		if queued_partner >= 0:
 			var species := queued_partner
 			queued_partner = -1
@@ -715,7 +802,9 @@ func update_hud() -> void:
 	if player.position.z < -79:
 		here = 3
 	hud.area.text = L.REGIONS[here]
-	if victory and seals.has(3):
+	if practice:
+		hud.objective.text = "归墟试战 · 守兽已伏" if victory else "归墟试战 · 裂碑狰"
+	elif victory and seals.has(3):
 		hud.objective.text = "山海驭兽师 · 可继续探索雾谷"
 	elif victory:
 		hud.objective.text = "点亮归墟门，完成雾谷之旅"
@@ -745,7 +834,7 @@ func update_hud() -> void:
 		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s    R  %s" % [SKILLS[active],"下鞍" if mounted else "上鞍"]
 	var shrine := nearby_shrine()
 	var close_target := is_instance_valid(target) and L.grounded(player.position).distance_to(target.position) < 5.0
-	if shrine >= 0:
+	if shrine >= 0 and not practice and not (is_instance_valid(target) and target.id == 8):
 		hud.show_target(L.REGIONS[shrine],"E  点亮驿火 / 补给 / 存档",-1)
 	elif not close_target and Routes.near_ember_gap(player.position):
 		hud.show_target("余烬窄径","尾火可引路" if mounted and active == 0 else "烛尾狐骑乘可穿行 · 步道向东",-1)
@@ -760,7 +849,9 @@ func update_hud() -> void:
 		if target.ember_mark > 0.0:
 			hint = "J  杖击引爆余烬"
 			title += " · 余烬"
-		if target.windup > 0:
+		if target.id == 8:
+			hint = combat.guardian.hint(target)
+		elif target.windup > 0:
 			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点"][target.kind]
 		hud.show_target(title,hint,ratio)
 	else:
@@ -781,7 +872,7 @@ func open_page(name: StringName) -> void:
 	for species in range(3):
 		discovered.append(Beast.NAMES[species]+"  ·  "+Beast.LORE[species] if seen.has(species) else "尚未发现的异兽")
 	pages.display(name,{
-		"saved":has_saved, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
+		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 4 处驿火 · 已结契 %d / 3 种异兽" % [seals.size(),party.size()],
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered,
 	})
@@ -794,6 +885,9 @@ func open_page(name: StringName) -> void:
 
 func page_action(action: StringName) -> void:
 	match action:
+		&"practice":
+			get_tree().set_meta(ENTER_PRACTICE,true)
+			get_tree().reload_current_scene()
 		&"new":
 			if pages.current == &"title" and not has_saved:
 				start_new_journey()
@@ -815,12 +909,12 @@ func page_action(action: StringName) -> void:
 			resume_play()
 		&"title":
 			var defeated := pages.current == &"failure"
-			if defeated or save_game(false):
+			if defeated or practice or save_game(false):
 				get_tree().reload_current_scene()
 			else:
 				pages.feedback("保存失败。请留在当前旅程。")
 		&"quit":
-			if pages.current == &"title" or save_game(false):
+			if pages.current == &"title" or practice or save_game(false):
 				get_tree().quit()
 			else:
 				pages.feedback("保存失败，旅程仍在运行。")
@@ -902,6 +996,10 @@ func save_settings() -> void:
 		pages.feedback("设置已应用，无法保存到本机。")
 
 func save_game(announce := true) -> bool:
+	if practice:
+		if announce:
+			notify("练习独立于旅程存档")
+		return false
 	var data := {"version":1,"position":[player.position.x,player.position.z],
 		"party":pack_keys(party),"seen":seen.keys(),"claimed":claimed.keys(),"seals":seals.keys(),
 		"active":active,"fruit":fruit,"tokens":tokens,"hp":hp,"checkpoint":checkpoint,
@@ -1035,6 +1133,9 @@ func prepare_audio() -> void:
 		"deer_draw":[348.0,0.50,0.07,0.47], "deer_ring":[518.0,0.73,0.04,0.74],
 		"stone_draw":[54.0,0.64,0.33,0.62], "stone_slam":[79.0,0.64,0.77,1.0],
 		"break_stone":[254.0,0.38,0.82,0.83],
+		"pounce_draw":[79.0,0.40,0.42,0.62], "pounce_hit":[101.0,0.27,0.79,0.87],
+		"sweep_draw":[166.0,0.52,0.90,0.60], "sweep_hit":[146.0,0.31,0.83,0.88],
+		"guard_tik":[400.0,0.15,0.31,0.62], "ward_catch":[620.0,0.50,0.06,0.82],
 		"hurt_light":[127.0,0.16,0.38,0.52], "hurt_stone":[56.0,0.37,0.46,0.75],
 	}
 	var rng := RandomNumberGenerator.new()
@@ -1055,7 +1156,7 @@ func prepare_audio() -> void:
 			var wave := 0.51*sin(TAU*x*freq*(1.0-u*0.44))+0.21*sin(TAU*x*freq*1.51)
 			if key.ends_with("_draw") or key == "staff_air":
 				env = sin(PI*u)*smoothstep(0.0,0.32,u)
-			if key.begins_with("deer") or key == "bond":
+			if key.begins_with("deer") or key in ["bond","ward_catch"]:
 				wave = 0.56*sin(TAU*x*freq)+0.22*sin(TAU*x*freq*1.498+sin(x*12.0))+0.13*sin(TAU*x*freq*2.01)
 			elif key == "stone_slam":
 				wave += 0.56*sin(TAU*x*38.0)*(1.0-u)+noise*sin(TAU*u*7.0)*0.43

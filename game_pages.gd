@@ -73,6 +73,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	panel.add_theme_stylebox_override("panel",card(Color(INK,0.0) if cover else Color(INK,0.97),Color(BRASS,0) if cover else Color(BRASS,0.40),0 if cover else 22))
 	placement.add_child(panel)
 	var body := VBoxContainer.new()
+	var practice := bool(data.get("practice",false))
 	body.add_theme_constant_override("separation",12 if cover else 9)
 	panel.add_child(body)
 	match page:
@@ -85,6 +86,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			if saved:
 				button(body,"继续旅程", &"continue",true)
 			button(body,"开始新旅程",&"new",not saved)
+			button(body,"试战裂碑狰",&"practice")
 			button(body,"操作指南",&"guide")
 			button(body,"设置",&"settings")
 			button(body,"退出游戏",&"quit")
@@ -92,23 +94,32 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			header(body,"旅人手札",String(data.get("region","青丘雾谷")))
 			text(body,String(data.get("progress","")),17,SUBTLE)
 			button(body,"继续旅程",&"resume",true)
-			button(body,"保存进度",&"save")
-			button(body,"重开游戏",&"new")
+			if practice:
+				button(body,"重试守兽战",&"practice")
+			else:
+				button(body,"保存进度",&"save")
+				button(body,"重开游戏",&"new")
 			button(body,"异兽图鉴",&"journal")
 			button(body,"操作指南",&"guide")
 			button(body,"设置",&"settings")
 			button(body,"返回标题",&"title")
-			button(body,"存档并退出",&"quit")
+			button(body,"退出游戏" if practice else "存档并退出",&"quit")
 		&"failure":
-			header(body,"旅人力竭","最近驿火 · "+String(data.get("checkpoint","驿火渡")))
-			button(body,"从驿火重试",&"retry",true)
-			button(body,"重开游戏",&"new")
+			header(body,"旅人力竭","归墟试战" if practice else "最近驿火 · "+String(data.get("checkpoint","驿火渡")))
+			if practice:
+				button(body,"重试守兽战",&"practice",true)
+			else:
+				button(body,"从驿火重试",&"retry",true)
+				button(body,"重开游戏",&"new")
 			button(body,"返回标题",&"title")
 		&"complete":
-			header(body,"雾谷之旅完成","归墟灯明")
-			text(body,String(data.get("progress","")),17,SUBTLE)
-			button(body,"继续探索",&"resume",true)
-			button(body,"重开游戏",&"new")
+			header(body,"守兽已伏" if practice else "雾谷之旅完成","归墟灯明")
+			if practice:
+				button(body,"重试守兽战",&"practice",true)
+			else:
+				text(body,String(data.get("progress","")),17,SUBTLE)
+				button(body,"继续探索",&"resume",true)
+				button(body,"重开游戏",&"new")
 			button(body,"返回标题",&"title")
 		&"confirm":
 			header(body,"重开游戏","新旅程将替换当前存档，角色与异兽进度将从头开始。")

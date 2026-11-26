@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Space = preload("res://combat_space.gd")
+const Guardian = preload("res://guardian.gd")
 const FX = preload("res://combat_fx.gd")
 const Land = preload("res://landscape.gd")
 const Traveler = preload("res://traveler.gd")
@@ -14,6 +15,7 @@ const ALLY_START_RANGE := [3.75,5.3,4.65]
 
 var world: Node3D
 var vfx: FX
+var guardian: Guardian
 var staff_age := -1.0
 var staff_yaw := 0.0
 var staff_hit := false
@@ -33,6 +35,8 @@ func _init(host: Node3D) -> void:
 	world = host
 	vfx = FX.new()
 	world.add_child(vfx)
+	guardian = Guardian.new(world,self)
+	world.add_child(guardian)
 
 func blockers(at: Vector3, omit: Node3D, include_player := true) -> Array[Vector3]:
 	var result: Array[Vector3] = []
@@ -85,10 +89,15 @@ func turn(beast: Beast, angle: float, delta: float) -> void:
 	beast.rotation.y = yaw
 
 func start_staff() -> void:
-	if world.attack_cd > 0.0 or world.boarding() or world.dodge_time > 0.01:
+	if world.attack_cd > 0.0 or world.boarding() or world.dodge_time > 0.01 or (world.mounted and world.companion.move_age >= 0.0):
 		return
 	world.attack_cd = Traveler.STAFF_DURATION+0.025
 	staff_age = 0.0
+	world.player.staff_style = Traveler.StaffStyle.SWING
+	if guardian.landed_vault and guardian.vault > 0.0 and world.active == 0:
+		world.player.staff_style = Traveler.StaffStyle.VAULT
+	elif guardian.riposte > 0.0 and world.active == 1:
+		world.player.staff_style = Traveler.StaffStyle.RIPOSTE
 	staff_yaw = world.player.rotation.y
 	if is_instance_valid(world.target):
 		var toward: Vector3 = (world.target.position-world.player.position).slide(Vector3.UP)
@@ -150,12 +159,23 @@ func staff_collision(segment: PackedVector3Array) -> void:
 	staff_contacts += 1
 	recovery_hold = 0.041
 	var marked := nearest.ember_mark > 0.0
+	var special := Vector2.ZERO
+	if nearest.id == 8:
+		special = guardian.staff_damage(nearest,best,direction,marked)
+		if special.y < 0.2:
+			recovery_hold = 0.016
+			world.damage(nearest,special.x,direction,special.y)
+			return
+		recovery_hold = 0.065 if special.y > 1.0 else recovery_hold
 	nearest.ember_mark = 0.0
 	vfx.update_mark(nearest,0.0)
 	vfx.weapon_hit(best,direction,marked)
 	world.play_sound("ember_break" if marked else ("staff_rock" if nearest.kind == 2 else "staff_hit"),best)
-	world.damage(nearest,(24.0 if world.mounted else 21.0)+(13.0 if marked else 0.0),direction,1.0 if marked else 0.52)
-	if marked:
+	if nearest.id == 8:
+		world.damage(nearest,special.x,direction,special.y)
+	else:
+		world.damage(nearest,(24.0 if world.mounted else 21.0)+(13.0 if marked else 0.0),direction,1.0 if marked else 0.52)
+	if marked and special.y < 1.0:
 		world.notify("击破余烬 · 追击",1.2)
 
 func target_contact(beast: Beast, from: Vector3, tip: Vector3) -> Vector3:
@@ -215,6 +235,9 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	beast.ember_mark = maxf(0.0,beast.ember_mark-delta)
 	beast.stagger = maxf(0.0,beast.stagger-delta)
 	vfx.update_mark(beast,beast.ember_mark)
+	if beast.id == 8:
+		guardian.update(beast,floor_pos,delta)
+		return
 	if beast.stagger > 0.0 and beast.move_age < 0.0:
 		move_beast(beast,beast.position+beast.impulse*delta,delta)
 		beast.impulse = beast.impulse.move_toward(Vector3.ZERO,27.0*delta)
@@ -258,6 +281,9 @@ func start_move(beast: Beast, goal: Vector3, victim: Beast = null) -> void:
 		beast.rotation.y = desired_yaw
 	else:
 		direction = -beast.global_basis.z.normalized()
+	if beast.id == 8:
+		guardian.begin(beast,goal,2)
+		return
 	beast.move_age = 0.0
 	beast.move_phase = 0.0
 	beast.move_impact = false
@@ -354,6 +380,8 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 	arts_cast[beast.kind] += 1
 	if beast.kind == 1:
 		world.hp = minf(100.0,world.hp+12.0)
+		if is_instance_valid(beast.move_target) and beast.move_target.id == 8:
+			guardian.arm_ward(world.player.position)
 	var enemy: Beast = beast.move_target
 	if not is_instance_valid(enemy) or not world.beasts.has(enemy):
 		return
@@ -363,8 +391,12 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		return
 	arts_hit[beast.kind] += 1
 	if beast.kind == 0:
-		enemy.ember_mark = 2.4
-		vfx.update_mark(enemy,2.4)
+		enemy.ember_mark = 3.1 if enemy.id == 8 else 2.4
+		vfx.update_mark(enemy,enemy.ember_mark)
+		if enemy.id == 8 and world.mounted:
+			guardian.vault = 2.6
+			guardian.landed_vault = false
+			world.notify("余烬命中 · R 跃鞍，J 截击",2.0)
 	elif beast.kind == 2 and enemy.windup > 0.0:
 		interrupts += 1
 		enemy.move_age = -1.0
@@ -375,6 +407,8 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		vfx.weapon_hit(enemy.position+Vector3.UP*1.45,direction,true)
 		world.play_sound("break_stone",enemy.position)
 		world.notify("玄岩崩 · 打断蓄力",1.65)
+	if enemy.id == 8:
+		guardian.add_posture(enemy,[31.0,18.0,66.0][beast.kind])
 	var record: Dictionary = world.party[beast.kind]
 	var amount: float = [29.0,25.0,41.0][beast.kind]
 	var force: float = [0.80,0.28,1.48][beast.kind]
@@ -382,6 +416,10 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 	world.gain_xp(beast.kind,1)
 
 func reset_input() -> void:
+	guardian.ward = 0.0
+	guardian.riposte = 0.0
+	guardian.vault = 0.0
+	guardian.landed_vault = false
 	staff_age = -1.0
 	recovery_hold = 0.0
 	ally_target = null
