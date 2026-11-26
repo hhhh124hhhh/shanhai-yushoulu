@@ -2,6 +2,7 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$Output = "Shanhai-gameplay.mp4",
     [switch]$Showcase,
+    [switch]$MenuShowcase,
     [switch]$Portrait,
     [string]$Game
 )
@@ -48,7 +49,9 @@ window/stretch/mode="viewport"
         throw
     }
 }
-if ($Showcase) {
+if ($MenuShowcase) {
+    $options += "--menu-showcase"
+} elseif ($Showcase) {
     $options += "--showcase"
 }
 $gameArgs = @("--write-movie", ('"{0}"' -f $tempRecording), "--fixed-fps", "30", "--disable-vsync", "--") + $options

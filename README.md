@@ -2,11 +2,11 @@
 
 《山海驭兽录》是一款以《山海经》为母源的第三人称 3D 单机驭兽冒险。试玩篇「青丘雾谷」从驿火渡开始，经过赤叶坡与听岚台，在归墟门完成一段可存档的旅程。
 
-当前开发版本为 **V0.3 战斗专项**。杖击与伙伴技在动作的接触阶段结算，骑乘从坐骑侧面上鞍。资料、实机和成本见 [战斗专项记录](COMBAT_STUDY.md)。上一阶段见 [V0.3 品质探索交付记录](V0.3_PRODUCTION.md)。
+当前试玩版包含启动页、存档继续、重开确认、失败重试、通关页、图鉴和设置。交付包、横屏实机与小红书竖屏见 [试玩版交付记录](PLAYABLE_RELEASE.md)。战斗改动和对标资料见 [战斗专项记录](COMBAT_STUDY.md)。
 
 ## 开始游玩
 
-解压 Windows 战斗专项包，双击 `Shanhai-Combat.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
+解压 Windows 试玩包，双击 `Shanhai-Qingqiu.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
 
 | 操作 | 按键 |
 | --- | --- |
@@ -22,13 +22,15 @@
 
 面对目标并靠近后挥杖。接近伙伴侧面按 R 上鞍，落脚点受阻时可换一侧。游戏保存至 `%APPDATA%\Godot\app_userdata\山海驭兽录\journey-combat.json`，首次进入可继续原有 V0.3 存档。
 
+从标题页选择「开始新旅程」，或按 Esc / Tab 后选择「重开游戏」。已有进度需要确认才会替换。战败可从最近的驿火重试。归墟门完成后可以继续探索。
+
 ## 录制实机
 
 在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用。结束录制时，在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game .\build\Combat\Windows\Shanhai-Combat.exe -Output Shanhai-gameplay.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game .\build\Combat\Windows\Shanhai-Combat.exe -Showcase -Output Shanhai-showcase.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game .\build\Playable\Windows\Shanhai-Qingqiu.exe -Output Shanhai-gameplay.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game .\build\Playable\Windows\Shanhai-Qingqiu.exe -MenuShowcase -Output Shanhai-showcase.mp4
 ```
 
 ## 异兽志

@@ -5,6 +5,7 @@ const F = preload("res://forms.gd")
 const Beast = preload("res://beast.gd")
 const Traveler = preload("res://traveler.gd")
 const Hud = preload("res://hud.gd")
+const Pages = preload("res://game_pages.gd")
 const Demo = preload("res://showcase.gd")
 const CombatDemo = preload("res://combat_showcase.gd")
 const Score = preload("res://score.gd")
@@ -21,9 +22,16 @@ const SKILLS = ["烛火旋","风枝回响","玄岩崩"]
 const SAVE = "user://journey-combat.json"
 const PREVIOUS_SAVE = "user://journey-v03.json"
 const DEMO_SAVE = "user://showcase-combat.json"
+const MENU_SAVE = "user://showcase-pages.json"
+const TEST_SAVE = "user://page-check-journey.json"
+const SETTINGS = "user://settings.cfg"
+const TEST_SETTINGS = "user://page-check-settings.cfg"
+const ENTER_FRESH = &"enter_fresh"
+const CAPTURE_ROUND = &"capture_round"
 
 var player: Traveler
 var hud: Hud
+var pages: Pages
 var camera: Camera3D
 var showcase: Demo
 var combat: Combat
@@ -75,6 +83,13 @@ var board_up := true
 var board_origin := Vector3.ZERO
 var board_ground := Vector3.ZERO
 var board_side := 0.0
+var parent_page: StringName
+var has_saved := false
+var menu_capture := false
+var page_elapsed := 0.0
+var capture_round := 0
+var master_volume := 100.0
+var fullscreen := false
 var rider_blend := 0.0
 var queued_partner := -1
 var recoil := 0.0
@@ -83,7 +98,12 @@ var knock := Vector3.ZERO
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var combat_demo := "--combat-showcase" in args
-	demo_mode = "--showcase" in args or combat_demo
+	menu_capture = "--menu-showcase" in args
+	demo_mode = "--showcase" in args or combat_demo or menu_capture
+	var fresh := get_tree().has_meta(ENTER_FRESH)
+	if fresh:
+		get_tree().remove_meta(ENTER_FRESH)
+	capture_round = int(get_tree().get_meta(CAPTURE_ROUND,0))
 	portrait = "--portrait" in args
 	if portrait:
 		get_tree().root.content_scale_size = Vector2i(540,960)
@@ -98,9 +118,13 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.build(portrait)
-	hud.continue_button.pressed.connect(toggle_pause)
-	hud.save_button.pressed.connect(save_game)
-	hud.quit_button.pressed.connect(exit_game)
+	pages = Pages.new()
+	add_child(pages)
+	pages.build(portrait)
+	pages.action_requested.connect(page_action)
+	pages.volume_changed.connect(change_volume)
+	pages.fullscreen_changed.connect(change_fullscreen)
+	load_settings()
 	camera = Camera3D.new()
 	camera.fov = 51 if portrait else 56
 	camera.far = 280
@@ -115,19 +139,23 @@ func _ready() -> void:
 			voices.append(voice)
 		prepare_audio()
 		Score.play(self)
-	if not demo_mode:
-		load_game()
+	if not demo_mode or menu_capture:
+		has_saved = load_game()
 	spawn_world()
 	set_companion(active)
 	update_camera(0.0,true)
-	if demo_mode:
+	if demo_mode and not menu_capture:
 		showcase = CombatDemo.new() if combat_demo else Demo.new()
 		showcase.start(self)
+	elif fresh:
+		resume_play()
+		if menu_capture:
+			print("MENU CAPTURE: new journey %d" % capture_round)
+			if capture_round == 1:
+				showcase = Demo.new()
+				showcase.start(self)
 	else:
-		if party.is_empty():
-			notify("WASD 沿山径前行 · Tab 查看手札",5.0)
-		else:
-			notify("旅程继续 · "+Beast.NAMES[active],3.0)
+		open_page(&"title")
 
 func spawn_world() -> void:
 	for i in range(SPAWNS.size()):
@@ -158,12 +186,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode in [KEY_ESCAPE,KEY_TAB]:
 			toggle_pause()
-		if event.physical_keycode == KEY_F5:
-			save_game()
-		if event.physical_keycode == KEY_F9 and not paused:
-			cinematic = not cinematic
+			get_viewport().set_input_as_handled()
+			return
 		if paused:
 			return
+		if event.physical_keycode == KEY_F5:
+			save_game()
+		if event.physical_keycode == KEY_F9:
+			cinematic = not cinematic
 		match event.physical_keycode:
 			KEY_E: interact()
 			KEY_F: skill()
@@ -174,10 +204,12 @@ func _input(event: InputEvent) -> void:
 			KEY_J: strike()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(player) and not demo_mode:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(pages) and not demo_mode and pages.current not in [&"title",&"failure"] and hp > 0.0:
 		save_game(false)
 
 func _physics_process(delta: float) -> void:
+	if menu_capture:
+		advance_menu_capture(delta)
 	if not is_instance_valid(player) or paused:
 		return
 	t += delta
@@ -193,7 +225,7 @@ func _physics_process(delta: float) -> void:
 	bond_settle = maxf(0,bond_settle-delta)
 	var direction := Vector3.ZERO
 	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
-	if demo_mode:
+	if demo_mode and showcase != null:
 		direction = showcase.update(delta)
 		sprint = true
 	else:
@@ -395,7 +427,11 @@ func take_hit(amount: float, from: Vector3, species: int) -> void:
 	knock = from*float([3.2,2.0,5.2][species])
 	play_sound("hurt_stone" if species == 2 else "hurt_light")
 	if hp <= 0.0:
-		retreat()
+		if demo_mode and not menu_capture:
+			retreat()
+		else:
+			hp = 0.0
+			open_page(&"failure")
 
 func nearby_shrine() -> int:
 	for i in range(L.SHRINES.size()):
@@ -489,7 +525,8 @@ func attune(index: int) -> void:
 	checkpoint = index
 	hp = 100.0
 	tokens = maxi(tokens,6)
-	if not seals.has(index):
+	var first_visit := not seals.has(index)
+	if first_visit:
 		seals[index] = true
 		fruit += 3
 		effect(L.grounded(L.SHRINES[index]),Color("#9effda"),5.7,1.0)
@@ -498,6 +535,8 @@ func attune(index: int) -> void:
 	else:
 		notify(L.REGIONS[index]+" · 体力和契印已恢复")
 	save_game(false)
+	if index == 3 and first_visit and (not demo_mode or menu_capture):
+		open_page(&"complete")
 
 func retreat() -> void:
 	player.position = L.grounded(L.SHRINES[checkpoint]+Vector3(0,0,4))
@@ -665,7 +704,7 @@ func notify(message: String, seconds := 2.6) -> void:
 	toast_time = seconds
 
 func update_hud() -> void:
-	hud.view.visible = not cinematic or paused
+	hud.view.visible = not cinematic and not paused
 	if toast_time <= 0:
 		hud.show_toast("")
 	var here := 0
@@ -728,28 +767,161 @@ func update_hud() -> void:
 		hud.show_target("","",-1)
 
 func toggle_pause() -> void:
-	paused = not paused
-	hud.modal.visible = paused
-	hud.view.visible = not cinematic or paused
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused or not capture_on else Input.MOUSE_MODE_CAPTURED
-	if paused:
-		var lines := ["WASD 移动   Shift 疾行   方向键 / 右键转镜头",
-			"左键 / J 杖击   Space 闪避   E 交互 / 结契",
-			"F 伙伴技   R 骑乘   Q 换伙伴   T 喂灵果",""]
-		for i in range(3):
-			lines.append(Beast.NAMES[i]+"  "+Beast.LORE[i] if seen.has(i) else "未发现的异兽")
-		hud.book.text = "\n".join(lines)
+	match pages.current:
+		&"": open_page(&"pause")
+		&"pause": resume_play()
+		&"confirm", &"guide", &"journal", &"settings": open_page(parent_page)
+
+func open_page(name: StringName) -> void:
+	paused = true
+	page_elapsed = 0.0
+	hud.view.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var discovered: Array[String] = []
+	for species in range(3):
+		discovered.append(Beast.NAMES[species]+"  ·  "+Beast.LORE[species] if seen.has(species) else "尚未发现的异兽")
+	pages.display(name,{
+		"saved":has_saved, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
+		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 4 处驿火 · 已结契 %d / 3 种异兽" % [seals.size(),party.size()],
+		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered,
+	})
+	if name == &"title":
+		var focus := L.grounded(Vector3(-5.5,0,-0.7))+Vector3.UP*1.5
+		camera.position = L.grounded(Vector3(7.7,0,15.6))+Vector3.UP*5.10
+		camera.look_at(focus)
+	if menu_capture:
+		print("MENU CAPTURE: page ",name)
+
+func page_action(action: StringName) -> void:
+	match action:
+		&"new":
+			if pages.current == &"title" and not has_saved:
+				start_new_journey()
+			else:
+				parent_page = pages.current
+				open_page(&"confirm")
+		&"restart": start_new_journey()
+		&"continue", &"resume": resume_play()
+		&"back": open_page(parent_page)
+		&"guide", &"journal", &"settings":
+			parent_page = pages.current
+			open_page(action)
+		&"save":
+			pages.feedback("已保存进度" if save_game(false) else "保存失败，请检查存储空间。")
+		&"retry":
+			retreat()
+			set_companion(active)
+			save_game(false)
+			resume_play()
+		&"title":
+			var defeated := pages.current == &"failure"
+			if defeated or save_game(false):
+				get_tree().reload_current_scene()
+			else:
+				pages.feedback("保存失败。请留在当前旅程。")
+		&"quit":
+			if pages.current == &"title" or save_game(false):
+				get_tree().quit()
+			else:
+				pages.feedback("保存失败，旅程仍在运行。")
+
+func resume_play() -> void:
+	var from_title := pages.current == &"title" or pages.current == &""
+	pages.dismiss()
+	paused = false
+	hud.view.visible = not cinematic
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
+	if from_title:
+		update_camera(0.0,true)
+		notify("沿山径寻找烛尾狐 · Tab 打开手札" if active < 0 else "旅程继续 · "+Beast.NAMES[active],3.0)
+
+func start_new_journey() -> void:
+	var data := {"version":1,"position":[L.START.x,L.START.z],"party":{},"seen":[],"claimed":[],
+		"seals":[0],"active":-1,"fruit":4,"tokens":6,"hp":100,"checkpoint":0,"victory":false}
+	if not write_journey(data):
+		pages.feedback("无法创建旅程，当前存档仍保留。")
+		return
+	get_tree().set_meta(ENTER_FRESH,true)
+	if menu_capture:
+		get_tree().set_meta(CAPTURE_ROUND,capture_round+1)
+	var error := get_tree().reload_current_scene()
+	if error != OK:
+		get_tree().remove_meta(ENTER_FRESH)
+		pages.feedback("已保存新旅程，请从标题继续。")
+
+func advance_menu_capture(delta: float) -> void:
+	page_elapsed += delta
+	if pages.current == &"title" and page_elapsed > 3.0:
+		start_new_journey()
+	elif pages.current == &"complete" and page_elapsed > 3.1:
+		page_action(&"new")
+	elif pages.current == &"confirm" and page_elapsed > 2.35:
+		page_action(&"restart")
+	elif pages.current == &"failure" and page_elapsed > 1.3:
+		page_action(&"retry")
+	elif capture_round > 1 and page_elapsed > 2.2:
+		print("MENU CAPTURE PASS: title, journey, completion, confirmation and clean restart")
+		get_tree().quit()
+
+func settings_path() -> String:
+	return TEST_SETTINGS if get_tree().has_meta(&"page_test") else SETTINGS
+
+func load_settings() -> void:
+	if demo_mode:
+		return
+	var config := ConfigFile.new()
+	if config.load(settings_path()) == OK:
+		master_volume = clampf(float(config.get_value("audio","volume",100.0)),0.0,100.0)
+		fullscreen = bool(config.get_value("display","fullscreen",false))
+	apply_settings()
+
+func apply_settings() -> void:
+	var master := AudioServer.get_bus_index("Master")
+	AudioServer.set_bus_mute(master,master_volume <= 0.0)
+	AudioServer.set_bus_volume_db(master,linear_to_db(maxf(0.001,master_volume/100.0)))
+	if DisplayServer.get_name() != "headless":
+		var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+		if DisplayServer.window_get_mode() != mode:
+			DisplayServer.window_set_mode(mode)
+
+func change_volume(value: float) -> void:
+	master_volume = value
+	apply_settings()
+	save_settings()
+
+func change_fullscreen(enabled: bool) -> void:
+	fullscreen = enabled
+	apply_settings()
+	save_settings()
+
+func save_settings() -> void:
+	var config := ConfigFile.new()
+	config.set_value("audio","volume",master_volume)
+	config.set_value("display","fullscreen",fullscreen)
+	if config.save(settings_path()) != OK:
+		pages.feedback("设置已应用，无法保存到本机。")
 
 func save_game(announce := true) -> bool:
-	var path := DEMO_SAVE if demo_mode else SAVE
 	var data := {"version":1,"position":[player.position.x,player.position.z],
 		"party":pack_keys(party),"seen":seen.keys(),"claimed":claimed.keys(),"seals":seals.keys(),
 		"active":active,"fruit":fruit,"tokens":tokens,"hp":hp,"checkpoint":checkpoint,
 		"victory":victory}
+	var ok := write_journey(data)
+	if announce:
+		notify("旅程已保存" if ok else "存档写入失败")
+	return ok
+
+func save_path() -> String:
+	if get_tree().has_meta(&"page_test"):
+		return TEST_SAVE
+	if menu_capture:
+		return MENU_SAVE
+	return DEMO_SAVE if demo_mode else SAVE
+
+func write_journey(data: Dictionary) -> bool:
+	var path := save_path()
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file == null:
-		if announce:
-			notify("存档写入失败")
 		return false
 	file.store_string(JSON.stringify(data))
 	file.flush()
@@ -757,8 +929,6 @@ func save_game(announce := true) -> bool:
 	file.close()
 	if ok:
 		ok = DirAccess.rename_absolute(path+".tmp",path) == OK
-	if announce:
-		notify("旅程已保存" if ok else "存档写入失败")
 	return ok
 
 func pack_keys(source: Dictionary) -> Dictionary:
@@ -768,14 +938,22 @@ func pack_keys(source: Dictionary) -> Dictionary:
 	return result
 
 func load_game() -> bool:
-	var path := DEMO_SAVE if demo_mode else SAVE
-	if not demo_mode and not FileAccess.file_exists(path):
+	var path := save_path()
+	if path == SAVE and not FileAccess.file_exists(path):
 		path = PREVIOUS_SAVE
 	if not FileAccess.file_exists(path):
 		return false
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not data is Dictionary or data.get("version",0) != 1:
 		return false
+	if not data.get("position",[]) is Array or not data.get("party",{}) is Dictionary:
+		return false
+	for section in ["seen","claimed","seals"]:
+		if not data.get(section,[]) is Array:
+			return false
+	for record in data.get("party",{}).values():
+		if not record is Dictionary:
+			return false
 	var coords: Array = data.get("position",[L.START.x,L.START.z])
 	if coords.size() == 2:
 		player.position = L.ground(clampf(float(coords[0]),-53,53),clampf(float(coords[1]),-119,38))
@@ -784,7 +962,7 @@ func load_game() -> bool:
 		var i := int(k)
 		if i in [0,1,2]:
 			var record: Dictionary = data.party[k]
-			party[i] = {"level":int(record.level),"xp":int(record.xp),"bond":int(record.bond)}
+			party[i] = {"level":maxi(1,int(record.get("level",1))),"xp":maxi(0,int(record.get("xp",0))),"bond":maxi(1,int(record.get("bond",1)))}
 	for pair in [[seen,"seen"],[claimed,"claimed"],[seals,"seals"]]:
 		pair[0].clear()
 		for k in data.get(pair[1],[]):
@@ -797,13 +975,6 @@ func load_game() -> bool:
 	checkpoint = clampi(int(data.get("checkpoint",0)),0,3)
 	victory = data.get("victory",false)
 	return true
-
-func exit_game() -> void:
-	if save_game(false):
-		get_tree().quit()
-	else:
-		toggle_pause()
-		notify("存档写入失败，旅程仍在运行。")
 
 func effect(at: Vector3, hue: Color, radius: float, life: float, burst := true) -> void:
 	var node := F.pivot(self,at+Vector3.UP*0.10)

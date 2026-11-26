@@ -55,6 +55,7 @@ func update(delta: float) -> Vector3:
 			if flat_distance(exit) > 0.97:
 				return toward(exit)
 			crossed_gap = world.mounted and world.active == 0
+			print("JOURNEY EMBER PATH %.2fs" % elapsed)
 			go(4)
 		4:
 			var deer := lookup(4)
@@ -90,6 +91,7 @@ func update(delta: float) -> Vector3:
 			if flat_distance(exit) > 1.15:
 				return follow_path(exit,delta)
 			crossed_wind = world.mounted and world.active == 1
+			print("JOURNEY WIND PATH %.2fs" % elapsed)
 			go(8)
 		8:
 			var sentry := lookup(7)
@@ -113,6 +115,7 @@ func update(delta: float) -> Vector3:
 		10:
 			world.yaw = lerpf(world.yaw,0.56,delta)
 			if world.victory:
+				print("JOURNEY GUARDIAN CLEARED %.2fs" % elapsed)
 				go(11)
 				return Vector3.ZERO
 			var guardian := lookup(8)
@@ -167,6 +170,7 @@ func duel(enemy: Node3D, threshold: float, distance: float) -> Vector3:
 
 func climb(next: int) -> Vector3:
 	if world.mounted:
+		print("JOURNEY SADDLE %d %.2fs" % [world.active,elapsed])
 		go(next)
 		return Vector3.ZERO
 	if world.boarding():

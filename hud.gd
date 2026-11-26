@@ -18,11 +18,6 @@ var status: Label
 var camera_help: Label
 var health: ProgressBar
 var target_hp: ProgressBar
-var modal: PanelContainer
-var book: Label
-var save_button: Button
-var continue_button: Button
-var quit_button: Button
 var portrait := false
 
 func style(color: Color, border: Color, radius: int) -> StyleBoxFlat:
@@ -96,7 +91,7 @@ func build(is_portrait: bool) -> void:
 	party = label(bottom,16,GOLD)
 	health = bar(bottom,Color("#df8e71"),145)
 	camera_help = label(bottom,13)
-	camera_help.text = "Tab 图鉴   F5 存档   F9 取景"
+	camera_help.text = "Tab 手札   F5 存档   F9 取景"
 	var center := block(Vector4(0.5,1,0.5,1),Vector4(-171,-182,171,-182))
 	target = label(center,19)
 	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -113,27 +108,6 @@ func build(is_portrait: bool) -> void:
 	status.offset_top = -53
 	status.offset_right = -21
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var menu := block(Vector4(0.5,0.5,0.5,0.5),Vector4(-238,-181,238,195))
-	modal = menu.get_parent().get_parent() as PanelContainer
-	modal.mouse_filter = Control.MOUSE_FILTER_STOP
-	label(menu,14,GOLD).text = "山 海 驭 兽 录"
-	label(menu,29).text = "旅人手札"
-	book = label(menu,17)
-	book.custom_minimum_size = Vector2(420,240)
-	book.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var buttons := HBoxContainer.new()
-	menu.add_child(buttons)
-	continue_button = button(buttons,"继续旅程")
-	save_button = button(buttons,"保存旅程")
-	quit_button = button(buttons,"存档并退出")
-	modal.hide()
-
-func button(parent: Control, caption: String) -> Button:
-	var node := Button.new()
-	node.text = caption
-	node.custom_minimum_size = Vector2(135,38)
-	parent.add_child(node)
-	return node
 
 func show_toast(message: String) -> void:
 	toast.text = message
