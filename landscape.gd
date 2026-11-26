@@ -1,0 +1,207 @@
+extends RefCounted
+
+const F = preload("res://forms.gd")
+const START = Vector3(0,0,18)
+const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96)]
+const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门"]
+
+static func elevation(x: float, z: float) -> float:
+	return 1.23*sin(x*0.081+z*0.051)+0.84*cos(z*0.114)+0.45*sin(x*0.17-z*0.09)+2.0*exp(-pow((z+62.0)/22,2)-pow((x-27.0)/23,2))
+
+static func ground(x: float, z: float) -> Vector3:
+	return Vector3(x,elevation(x,z),z)
+
+static func grounded(p: Vector3) -> Vector3:
+	return ground(p.x,p.z)
+
+static func make(root: Node3D) -> Array[Node3D]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7726
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	var sky := ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color("#286482")
+	sky.sky_horizon_color = Color("#f9bc9e")
+	sky.ground_horizon_color = Color("#e7ab95")
+	sky.ground_bottom_color = Color("#426f80")
+	env.sky.sky_material = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#b9d3ec")
+	env.ambient_light_energy = 0.48
+	env.fog_enabled = true
+	env.fog_light_color = Color("#d4b8b7")
+	env.fog_density = 0.007
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	root.add_child(world_env)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("#ffdab0")
+	sun.light_energy = 0.76
+	sun.rotation_degrees = Vector3(-30,-57,0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 74
+	root.add_child(sun)
+	var terrain := SurfaceTool.new()
+	terrain.begin(Mesh.PRIMITIVE_TRIANGLES)
+	terrain.set_smooth_group(0)
+	for x in range(-58,58,2):
+		for z in range(-124,43,2):
+			for p in [Vector2(x,z),Vector2(x+2,z),Vector2(x,z+2),Vector2(x+2,z),Vector2(x+2,z+2),Vector2(x,z+2)]:
+				var path_center := 9.0*sin((p.y-13)*0.07)
+				var path := smoothstep(5.5,0.7,absf(p.x-path_center))
+				var noise := 0.5+0.34*sin(p.x*0.19+p.y*0.16)+0.15*cos(p.x*0.53-p.y*0.21)
+				var grass := Color("#214d50").lerp(Color("#66865f"),noise)
+				terrain.set_color(grass.lerp(Color("#bc9066"),path*0.84))
+				terrain.add_vertex(ground(p.x,p.y))
+	terrain.index()
+	terrain.generate_normals()
+	var land := F.shape(root,terrain.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+	var land_mat := StandardMaterial3D.new()
+	land_mat.vertex_color_use_as_albedo = true
+	land_mat.roughness = 0.97
+	land.material_override = land_mat
+	var water := PlaneMesh.new()
+	water.size = Vector2(490,490)
+	var pool := F.shape(root,water,Vector3(0,-2.4,-46),Vector3.ONE,Color.WHITE)
+	var water_mat := ShaderMaterial.new()
+	water_mat.shader = preload("res://water.gdshader")
+	pool.material_override = water_mat
+	for i in range(49):
+		var x := rng.randf_range(-164,164)
+		var z := rng.randf_range(-198,-114)
+		if i < 22:
+			x = rng.randf_range(55,132)*(1 if i%2==0 else -1)
+			z = rng.randf_range(-132,43)
+		pillar(root,rng,Vector3(x,-3,z),rng.randf_range(5,18),rng.randf_range(11,54),Color("#355267").lerp(Color("#825b67"),rng.randf()))
+	for i in range(56):
+		var x := rng.randf_range(-51,51)
+		var z := rng.randf_range(-116,35)
+		if absf(x-9*sin((z-13)*0.07)) < 7.0 or absf(x)<10 and z < -80:
+			continue
+		var near_shrine := false
+		for site in SHRINES:
+			near_shrine = near_shrine or Vector2(x-site.x,z-site.z).length() < 8
+		if not near_shrine:
+			tree(root,rng,ground(x,z),rng.randf_range(0.68,1.33))
+	tree(root,rng,ground(-8,9),1.55)
+	tree(root,rng,ground(10,-2),1.72)
+	for i in range(69):
+		var x := rng.randf_range(-54,54)
+		var z := rng.randf_range(-119,38)
+		if absf(x-9*sin((z-13)*0.07))>5.5:
+			var s := rng.randf_range(0.35,1.4)
+			F.oval(root,ground(x,z),Vector3(s,s*0.52,s*0.85),Color("#415d64")).rotation.y = rng.randf()*TAU
+	meadow(root,rng)
+	var markers: Array[Node3D] = []
+	for i in range(SHRINES.size()):
+		markers.append(shrine(root,grounded(SHRINES[i]),i))
+	return markers
+
+static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius: float, height: float, color: Color) -> void:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array[PackedVector3Array] = []
+	var sides := 8
+	var angular := rng.randf()*TAU
+	for layer in range(5):
+		var ring := PackedVector3Array()
+		var f: float = [1.0,0.83,0.62,0.56,0.19][layer]
+		for j in range(sides):
+			var a := TAU*j/sides+angular
+			var r := radius*f*rng.randf_range(0.8,1.22)
+			ring.append(Vector3(cos(a)*r+layer*radius*0.12,height*(layer*0.25)+rng.randf_range(-1,1),sin(a)*r))
+		rings.append(ring)
+	for k in range(4):
+		for j in range(sides):
+			var n := (j+1)%sides
+			for p in [rings[k][j],rings[k+1][n],rings[k][n],rings[k][j],rings[k+1][j],rings[k+1][n]]:
+				mesh.add_vertex(p)
+	for j in range(1,sides-1):
+		for p in [rings[4][0],rings[4][j],rings[4][j+1]]:
+			mesh.add_vertex(p)
+	mesh.generate_normals()
+	var mountain := F.shape(root,mesh.commit(),at,Vector3.ONE,color)
+	var mountain_mat := F.material(color).duplicate() as StandardMaterial3D
+	mountain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mountain.material_override = mountain_mat
+
+static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
+	var t := F.pivot(root,at)
+	t.scale = Vector3.ONE*s
+	t.rotation.y = rng.randf()*TAU
+	var bark := Color("#51363e")
+	var end := Vector3(0.36,4.45,0)
+	F.beam(t,Vector3.ZERO,Vector3(-0.44,2.25,0.12),0.34,0.22,bark)
+	F.beam(t,Vector3(-0.44,2.25,0.12),end,0.24,0.11,bark)
+	for i in range(5):
+		var angle := TAU*i/5.0
+		var v := Vector3(cos(angle)*rng.randf_range(1.4,2.5),rng.randf_range(3.3,5.4),sin(angle)*rng.randf_range(1.4,2.5))
+		F.beam(t,Vector3(-0.38,2.12+i*0.26,0),v,0.105,0.04,bark)
+		for n in range(3):
+			var hue := Color("#943d42").lerp(Color("#ff8f58"),rng.randf())
+			F.oval(t,v+Vector3(rng.randf_range(-0.8,0.8),n*0.24,rng.randf_range(-0.8,0.8)),Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54)),hue)
+
+static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(12300):
+		var x := rng.randf_range(-55,55)
+		var z := rng.randf_range(-120,37)
+		if absf(x-9*sin((z-13)*0.07)) < rng.randf_range(2.6,5.7):
+			continue
+		var p := ground(x,z)
+		var colors := [Color("#3e6c56"),Color("#87a678"),Color("#dea289"),Color("#b96865")]
+		var color: Color = colors[rng.randi_range(0,3)]
+		var h := rng.randf_range(0.18,0.75)
+		var a := rng.randf()*TAU
+		var v := Vector3(cos(a),0,sin(a))*rng.randf_range(0.04,0.1)
+		st.set_color(Color("#2d5449"))
+		st.add_vertex(p-v)
+		st.add_vertex(p+v)
+		st.set_color(color)
+		st.add_vertex(p+Vector3(0.19,h,0.08))
+	st.generate_normals()
+	var mi := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
+	var p := F.pivot(root,at)
+	var stone := Color("#405965")
+	var trim := Color("#bb9467")
+	F.beam(p,Vector3(0,-0.24,0),Vector3(0,0.12,0),3.3,3.1,stone,12)
+	F.beam(p,Vector3(0,0.12,0),Vector3(0,0.28,0),2.75,2.63,trim,12)
+	for s in [-1.0,1.0]:
+		var a := Vector3(s*2.05,0.21,0)
+		var b := Vector3(s*1.72,4.2+(1 if i==3 else 0),0)
+		F.beam(p,a,b,0.42,0.34,stone,5)
+		F.beam(p,b,b+Vector3(s*0.1,0.67,0),0.38,0.10,trim,5)
+	var top := 3.75+(1 if i==3 else 0)
+	F.beam(p,Vector3(-2.56,top,0),Vector3(2.56,top,0),0.20,0.20,stone,6)
+	F.beam(p,Vector3(-2.86,top+0.44,0),Vector3(2.86,top+0.44,0),0.12,0.12,trim,6)
+	var orb := F.pivot(p,Vector3(0,1.83,0))
+	F.oval(orb,Vector3.ZERO,Vector3(0.31,0.53,0.31),Color("#8dffe0"))
+	var light := OmniLight3D.new()
+	light.light_color = Color("#7fffe0")
+	light.omni_range = 7
+	light.light_energy = 0.56
+	orb.add_child(light)
+	var label := Label3D.new()
+	label.text = REGIONS[i]
+	label.font_size = 45
+	label.pixel_size = 0.014
+	label.modulate = Color("#fff0c7")
+	label.outline_size = 10
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	p.add_child(label)
+	label.position.y = top+1.1
+	for side in [-1.0,1.0]:
+		F.arc(p,[Vector3(0,top+0.65,0),Vector3(side*1.25,top+0.56,0),Vector3(side*2.48,top+0.61,0),Vector3(side*3.14,top+0.96,0)],0.21,Color("#823d45"))
+		F.beam(p,Vector3(side*2.36,top+0.40,0),Vector3(side*2.36,top-0.01,0),0.033,0.033,trim)
+		F.oval(p,Vector3(side*2.36,top-0.19,0),Vector3(0.16,0.22,0.16),Color("#ff9d69"))
+	return orb
