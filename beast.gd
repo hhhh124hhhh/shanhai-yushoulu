@@ -1,6 +1,7 @@
 extends Node3D
 
 const F = preload("res://forms.gd")
+const Fox = preload("res://candle_fox.gd")
 const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰"]
 const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩"]
 const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。"]
@@ -24,15 +25,26 @@ var tails: Array[Node3D] = []
 var moving := 0.0
 var lunge := 0.0
 var gait := 0.0
+var fox: Fox
+var bank := 0.0
+var slope := 0.0
+var recovery := 0.0
+var ember_mark := 0.0
 
-func build(species: int) -> void:
+func build(species: int, companion := false) -> void:
 	kind = species
 	hp = HEALTH[kind]
+	owned = companion
+	rig = F.pivot(self, Vector3.ZERO)
+	if kind == 0:
+		fox = Fox.new()
+		rig.add_child(fox)
+		fox.build(companion)
+		return
 	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#422d58")][kind]
 	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#ae78bd")][kind]
 	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#281d35")][kind]
 	var gold: Color = COLORS[kind]
-	rig = F.pivot(self, Vector3.ZERO)
 	var tall: float = [1.23,1.53,1.36][kind]
 	F.oval(rig, Vector3(0,tall,0), Vector3(0.61,0.54,1.03), fur)
 	F.oval(rig, Vector3(0,tall,-0.59), Vector3(0.62,0.67,0.59), fur)
@@ -86,6 +98,11 @@ func animate(delta: float) -> void:
 	phase += delta
 	gait += delta*(3.0+moving*1.3)
 	var stride := clampf(moving*0.21,0,0.78)
+	if is_instance_valid(fox):
+		fox.pose(phase, gait, stride, windup, lunge, hit, slope, bank)
+		hit = move_toward(hit,0,delta*3.8)
+		lunge = move_toward(lunge,0,delta*3.6)
+		return
 	rig.position.y = sin(phase*2.5)*0.032 + absf(sin(gait))*stride*0.13
 	rig.rotation.x = (0.19 if windup > 0 else 0.0)-lunge*0.19
 	rig.rotation.z = sin(gait)*stride*0.054+hit*0.18
@@ -97,3 +114,8 @@ func animate(delta: float) -> void:
 		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13
 	hit = move_toward(hit,0,delta*3.8)
 	lunge = move_toward(lunge,0,delta*3.6)
+
+func seat() -> Vector3:
+	if is_instance_valid(fox):
+		return fox.socket.to_global(Vector3(0,1.08,-0.11))
+	return global_position+Vector3.UP*([1.60,2.22,2.64][kind]+rig.position.y)

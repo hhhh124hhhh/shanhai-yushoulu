@@ -11,7 +11,11 @@ static func play(parent: Node) -> void:
 	data.resize(samples*2)
 	for i in range(samples):
 		var time := float(i)/RATE
-		var wave := 0.07*sin(TAU*73.333333*time) + 0.038*sin(TAU*110.0*time)
+		var breath := 0.52+0.32*sin(TAU*time/8.0)+0.16*sin(TAU*time/3.0)
+		var wave := 0.062*sin(TAU*73.333333*time) + 0.026*sin(TAU*110.0*time)
+		for i_wind in range(7):
+			var wind_freq := 36.0+float(i_wind*i_wind)*3.0
+			wave += breath*0.009*sin(TAU*wind_freq*time+0.71*sin(TAU*time/6.0+float(i_wind)))
 		for echo in range(3):
 			var previous := fposmod(time-float(echo)*0.31,LENGTH)
 			var beat := int(previous)
@@ -30,5 +34,5 @@ static func play(parent: Node) -> void:
 	var player := AudioStreamPlayer.new()
 	parent.add_child(player)
 	player.stream = loop
-	player.volume_db = -5
+	player.volume_db = -7
 	player.play()

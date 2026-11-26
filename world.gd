@@ -7,6 +7,7 @@ const Traveler = preload("res://traveler.gd")
 const Hud = preload("res://hud.gd")
 const Demo = preload("res://showcase.gd")
 const Score = preload("res://score.gd")
+const Routes = preload("res://valley_routes.gd")
 const SPAWNS = [
 	Vector3(-2,0,3),Vector3(-15,0,-8),Vector3(-28,0,-32),Vector3(14,0,-40),
 	Vector3(25,0,-51),Vector3(34,0,-62),Vector3(-25,0,-59),Vector3(32,0,-78),
@@ -14,8 +15,8 @@ const SPAWNS = [
 ]
 const SPECIES = [0,0,0,0,1,1,1,2,2,2,2]
 const SKILLS = ["烛火旋","风枝回响","玄岩崩"]
-const SAVE = "user://journey.json"
-const DEMO_SAVE = "user://showcase-test.json"
+const SAVE = "user://journey-v03.json"
+const DEMO_SAVE = "user://showcase-v03.json"
 
 var player: Traveler
 var hud: Hud
@@ -56,8 +57,14 @@ var pitch := 0.29
 var camera_distance := 7.5
 var velocity := Vector3.ZERO
 var capture_on := false
-var audio: AudioStreamPlayer
+var voices: Array[AudioStreamPlayer3D] = []
+var voice_index := 0
 var tones := {}
+var mount_time := 0.0
+var mount_origin := Vector3.ZERO
+var presentation_yaw := 0.0
+var footstep_time := 0.0
+var bond_settle := 0.0
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -66,6 +73,7 @@ func _ready() -> void:
 	if portrait:
 		get_tree().root.content_scale_size = Vector2i(540,960)
 	orbs = L.make(self)
+	Routes.build(self)
 	player = Traveler.new()
 	add_child(player)
 	player.build()
@@ -83,8 +91,12 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	if DisplayServer.get_name() != "headless":
-		audio = AudioStreamPlayer.new()
-		add_child(audio)
+		for i in range(8):
+			var voice := AudioStreamPlayer3D.new()
+			voice.unit_size = 11.0
+			voice.volume_db = -5.0
+			add_child(voice)
+			voices.append(voice)
 		prepare_audio()
 		Score.play(self)
 	if not demo_mode:
@@ -161,6 +173,7 @@ func _physics_process(delta: float) -> void:
 	action = maxf(0,action-delta*3.8)
 	toast_time = maxf(0,toast_time-delta)
 	focus_time = maxf(0,focus_time-delta)
+	bond_settle = maxf(0,bond_settle-delta)
 	var direction := Vector3.ZERO
 	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
 	if demo_mode:
@@ -178,6 +191,12 @@ func _physics_process(delta: float) -> void:
 	var speed := 5.9 if sprint else 3.9
 	if mounted:
 		speed = [11.4,14.6,10.2][active] if sprint else [8.0,9.7,7.4][active]
+		if mount_time < 0.42:
+			speed *= smoothstep(0.12,0.42,mount_time)
+	var in_wind := Routes.in_crosswind(player.position)
+	if in_wind and not (mounted and active == 1):
+		speed *= 0.57
+		direction = direction.lerp(Vector3.LEFT,direction.length()*0.18)
 	if dodge_time > 0:
 		speed = 14.5
 	velocity = velocity.lerp(direction*speed,1.0-exp(-delta*13.0))
@@ -186,11 +205,18 @@ func _physics_process(delta: float) -> void:
 	var next := player.position+velocity*delta
 	next.x = clampf(next.x,-53,53)
 	next.z = clampf(next.z,-119,38)
+	next = Routes.constrain(player.position,next,mounted and active == 0)
 	var floor_pos := L.grounded(next)
 	player.position = floor_pos
 	if is_instance_valid(companion):
 		update_companion(delta,floor_pos)
-	player.animate(delta,velocity.length(),mounted,action)
+	player.animate(delta,velocity.length(),mounted,action,clampf(mount_time/0.42,0,1))
+	if not mounted:
+		mount_time = 0.0
+	footstep_time -= delta
+	if velocity.length() > 1.6 and footstep_time <= 0.0:
+		footstep_time = 0.38 if mounted else 0.29
+		play_sound("hoof" if mounted else "foot",floor_pos)
 	update_wild(delta,floor_pos)
 	update_camera(delta)
 	update_effects(delta)
@@ -204,10 +230,10 @@ func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
 func update_camera(delta: float, instant := false) -> void:
-	var look := player.position+Vector3(0,1.25,0)
+	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
 	if is_instance_valid(target) and demo_mode and focus_time > 0:
 		look = look.lerp(target.position+Vector3(0,1.7,0),0.52)
-	var distance := camera_distance+(1.7 if mounted else 0.0)
+	var distance := camera_distance+(0.70 if mounted else 0.0)
 	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance).rotated(Vector3.UP,yaw)
 	var desired := look+orbit
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
@@ -219,20 +245,34 @@ func update_camera(delta: float, instant := false) -> void:
 
 func update_companion(delta: float, floor_pos: Vector3) -> void:
 	if mounted:
-		companion.position = floor_pos
+		mount_time += delta
+		var blend := smoothstep(0.0,0.34,mount_time)
+		var angular_change := angle_difference(presentation_yaw,player.rotation.y)
+		companion.position = mount_origin.lerp(floor_pos,blend)
+		companion.bank = lerpf(companion.bank,clampf(angular_change*1.45,-0.23,0.23),1.0-exp(-delta*9.0))
 		companion.rotation.y = player.rotation.y
+		presentation_yaw = player.rotation.y
 		companion.moving = velocity.length()
-		player.position.y += [1.60,2.22,2.64][active]+companion.rig.position.y
+		var ahead := floor_pos+Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)*0.9
+		companion.slope = lerpf(companion.slope,atan2(L.elevation(ahead.x,ahead.z)-floor_pos.y,0.9),1.0-exp(-delta*9.0))
+		companion.animate(delta)
+		var seat := companion.seat()
+		player.position.y = lerpf(floor_pos.y,seat.y,blend)+sin(PI*blend)*0.55
+		player.set_saddle_offset((seat-floor_pos).rotated(Vector3.UP,-player.rotation.y)*blend,companion.slope*blend,companion.bank*blend)
+		return
 	else:
+		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
+		companion.bank = lerpf(companion.bank,0.0,delta*8.0)
+		companion.slope = lerpf(companion.slope,0.0,delta*8.0)
 		var behind := L.grounded(floor_pos+Vector3(2.1,0,1.3).rotated(Vector3.UP,player.rotation.y))
 		var d := companion.position.distance_to(behind)
 		companion.moving = 0.0
-		if d > 0.45:
+		if d > 0.45 and bond_settle <= 0.0:
 			var v := behind-companion.position
 			companion.moving = minf(10,d*3.7)
 			companion.position = L.grounded(companion.position.move_toward(behind,delta*companion.moving))
 			companion.rotation.y = lerp_angle(companion.rotation.y,heading(v),delta*7.0)
-	companion.animate(delta)
+		companion.animate(delta)
 
 func update_wild(delta: float, floor_pos: Vector3) -> void:
 	target = null
@@ -248,15 +288,18 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 				seen[beast.kind] = true
 				notify("图鉴发现 · "+Beast.NAMES[beast.kind])
 		beast.cooldown = maxf(0,beast.cooldown-delta)
+		beast.recovery = maxf(0,beast.recovery-delta)
+		beast.ember_mark = maxf(0,beast.ember_mark-delta)
 		var aggro: bool = d < (14.0 if beast.kind == 2 else 11.0) and (beast.kind == 2 or beast.hp < Beast.HEALTH[beast.kind]-1)
 		if beast.windup > 0:
 			beast.windup -= delta
 			beast.moving = 0
 			if beast.windup <= 0:
 				beast.lunge = 1
+				beast.recovery = 1.85 if beast.kind == 0 else 1.10
 				beast.cooldown = 2.2 if beast.kind == 2 else 2.9
 				effect(beast.position,Color("#e67a69"),3.0 if beast.kind != 2 else 4.0,0.42)
-				play_sound("beat")
+				play_sound("beat",beast.position)
 				if d < (4.1 if beast.kind == 2 else 3.1) and invuln <= 0:
 					hp -= 22 if beast.kind == 2 else 13
 					invuln = 0.48
@@ -267,7 +310,7 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 			beast.rotation.y = lerp_angle(beast.rotation.y,heading(v),delta*7)
 			beast.moving = 0
 			if d > 2.55:
-				beast.moving = 4.0 if beast.kind == 2 else 2.35
+				beast.moving = (4.0 if beast.kind == 2 else 2.35)*(0.56 if beast.ember_mark > 0 else 1.0)
 				beast.position = L.grounded(beast.position.move_toward(floor_pos,beast.moving*delta))
 			elif beast.cooldown <= 0:
 				beast.windup = 0.72 if beast.kind == 2 else 0.89
@@ -291,7 +334,13 @@ func strike() -> void:
 	play_sound("strike")
 	effect(around,Color("#ffce84"),2.8,0.32)
 	if is_instance_valid(target) and around.distance_to(target.position) < 4.0:
-		damage(target,24.0 if mounted else 21.0)
+		var combo := target.ember_mark > 0
+		if combo:
+			target.ember_mark = 0.0
+			effect(target.position,Color("#ffd58c"),2.25,0.48)
+			play_sound("ember",target.position)
+			notify("击破余烬 · 追击",1.3)
+		damage(target,(24.0 if mounted else 21.0)+(13.0 if combo else 0.0))
 
 func skill() -> void:
 	if not is_instance_valid(companion) or skill_cd > 0:
@@ -309,8 +358,11 @@ func skill() -> void:
 	effect(enemy.position,Beast.COLORS[active],4.1,0.63)
 	effect(companion.position,Beast.COLORS[active],2.4,0.37)
 	projectile(companion.position+Vector3.UP*1.1,enemy.position+Vector3.UP*1.05,Beast.COLORS[active],0.26)
-	play_sound("skill")
-	notify(Beast.NAMES[active]+" · "+SKILLS[active],1.2)
+	play_sound(["ember","wind","beat"][active],enemy.position)
+	var hint: String = [" · 杖击引爆余烬"," · 恢复旅人体力"," · 打断蓄力"][active]
+	notify(SKILLS[active]+hint,1.6)
+	if active == 0:
+		enemy.ember_mark = 2.4
 	if active == 1:
 		hp = minf(100,hp+12)
 	if active == 2:
@@ -354,6 +406,9 @@ func attempt_bond() -> void:
 	if target.hp/Beast.HEALTH[target.kind] > 0.43:
 		notify("先将异兽的体力降至四成。")
 		return
+	if target.kind == 0 and target.recovery <= 0.0:
+		notify("等烛尾狐扑击落地，再用契印。")
+		return
 	if tokens <= 0:
 		notify("契印耗尽，前往一处驿火补给。")
 		return
@@ -363,7 +418,7 @@ func attempt_bond() -> void:
 	projectile(player.position+Vector3.UP*1.25,point+Vector3.UP*1.15,Color("#ffce82"),0.30)
 	effect(point,Color("#ffce82"),4.4,0.8)
 	effect(point,Beast.COLORS[species],2.5,1.05)
-	play_sound("bond")
+	play_sound("bond",point)
 	if party.has(species):
 		gain_xp(species,2)
 	else:
@@ -372,9 +427,22 @@ func attempt_bond() -> void:
 		victory = true
 	claimed[target.id] = true
 	seen[species] = true
-	remove_beast(target)
-	if active < 0:
-		set_companion(species)
+	var first := active < 0
+	var bonded := target
+	if first:
+		beasts.erase(bonded)
+		target = null
+		bonded.owned = true
+		bonded.lunge = 0.0
+		bonded.moving = 0.0
+		bonded.windup = 0.0
+		if is_instance_valid(bonded.fox):
+			bonded.fox.add_tack(bonded.fox.socket)
+		companion = bonded
+		active = species
+		bond_settle = 0.75
+	else:
+		remove_beast(bonded)
 	notify("结契成功 · "+Beast.NAMES[species],3.6)
 
 func remove_beast(enemy: Beast) -> void:
@@ -417,8 +485,7 @@ func set_companion(species: int) -> void:
 	if active >= 0:
 		companion = Beast.new()
 		add_child(companion)
-		companion.build(active)
-		companion.owned = true
+		companion.build(active,true)
 		companion.position = L.grounded(player.position+Vector3(1.9,0,0.8))
 		companion.rotation.y = player.rotation.y
 
@@ -436,6 +503,12 @@ func ride() -> void:
 		notify("结契后即可骑乘。")
 		return
 	mounted = not mounted
+	mount_time = 0.0
+	if mounted:
+		mount_origin = companion.position
+		presentation_yaw = player.rotation.y
+	else:
+		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
 	play_sound("step")
 	if mounted:
 		effect(L.grounded(player.position),Beast.COLORS[active],2.8,0.52)
@@ -512,16 +585,29 @@ func update_hud() -> void:
 	hud.resources.text = "契印 %d   灵果 %d" % [tokens,fruit]
 	hud.health.value = hp
 	hud.party.text = "旅人    /    尚无异兽伙伴" if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
-	hud.status.text = "图鉴 %d / 3    驿火 %d / 4" % [seen.size(),seals.size()]
+	hud.status.text = "驿火 %d / 4" % seals.size()
+	if active >= 0:
+		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s    R  %s" % [SKILLS[active],"下鞍" if mounted else "上鞍"]
 	var shrine := nearby_shrine()
+	var close_target := is_instance_valid(target) and L.grounded(player.position).distance_to(target.position) < 5.0
 	if shrine >= 0:
 		hud.show_target(L.REGIONS[shrine],"E  点亮驿火 / 补给 / 存档",-1)
+	elif not close_target and Routes.near_ember_gap(player.position):
+		hud.show_target("余烬窄径","尾火可引路" if mounted and active == 0 else "烛尾狐骑乘可穿行 · 步道向东",-1)
+	elif not close_target and Routes.in_crosswind(player.position):
+		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
 	elif is_instance_valid(target):
 		var ratio: float = target.hp/Beast.HEALTH[target.kind]
 		var hint := "E  结契" if ratio <= 0.43 else "左键 / J  杖击   F  伙伴技"
+		var title: String = Beast.NAMES[target.kind]
+		if target.kind == 0 and ratio <= 0.43:
+			hint = "E  趁落地结契" if target.recovery > 0.0 else "等它扑击落地"
+		if target.ember_mark > 0.0:
+			hint = "J  杖击引爆余烬"
+			title += " · 余烬"
 		if target.windup > 0:
 			hint = "异兽蓄力   Space  闪避"
-		hud.show_target(Beast.NAMES[target.kind]+"  ·  "+Beast.TITLES[target.kind].get_slice(" · ",1),hint,ratio)
+		hud.show_target(title,hint,ratio)
 	else:
 		hud.show_target("","",-1)
 
@@ -650,7 +736,14 @@ func update_effects(delta: float) -> void:
 				spark.position.y = 0.12+sin(f*PI)*1.2
 
 func prepare_audio() -> void:
-	var specs := {"strike":[230.0,0.17],"skill":[440.0,0.36],"bond":[575.0,0.53],"beat":[96.0,0.3],"step":[148.0,0.12]}
+	var specs := {
+		"strike":[196.0,0.19,0.38], "bond":[392.0,0.79,0.04],
+		"beat":[87.0,0.33,0.27], "step":[158.0,0.24,0.27],
+		"ember":[234.0,0.45,0.39], "wind":[312.0,0.59,0.28],
+		"hoof":[110.0,0.15,0.48], "foot":[122.0,0.093,0.81],
+	}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7303
 	for key in specs:
 		var bytes := PackedByteArray()
 		var freq: float = specs[key][0]
@@ -658,16 +751,25 @@ func prepare_audio() -> void:
 		bytes.resize(int(22050*duration)*2)
 		for i in range(bytes.size()/2):
 			var x := float(i)/22050
-			var env := minf(x*140,1.0)*pow(1.0-x/duration,2.4)
-			var wave := sin(TAU*x*freq*(1.0-x*0.56))+0.42*sin(TAU*x*freq*1.51)
-			bytes.encode_s16(i*2,int(wave*env*8400))
+			var env := minf(x*155,1.0)*pow(1.0-x/duration,2.5)
+			var noise: float = rng.randf_range(-1.0,1.0)*float(specs[key][2])*pow(1.0-x/duration,3.0)
+			var wave := 0.51*sin(TAU*x*freq*(1.0-x*0.56))+0.21*sin(TAU*x*freq*1.51)
+			if key == "bond" or key == "wind":
+				wave += 0.29*sin(TAU*x*freq*2.01)+0.13*sin(TAU*x*freq*3.02)
+			if key == "foot" or key == "hoof":
+				wave *= 0.35
+			bytes.encode_s16(i*2,int((wave+noise)*env*9800))
 		var sample := AudioStreamWAV.new()
 		sample.format = AudioStreamWAV.FORMAT_16_BITS
 		sample.mix_rate = 22050
 		sample.data = bytes
 		tones[key] = sample
 
-func play_sound(key: String) -> void:
-	if is_instance_valid(audio):
-		audio.stream = tones[key]
-		audio.play()
+func play_sound(key: String, at := Vector3.INF) -> void:
+	if voices.is_empty():
+		return
+	var voice := voices[voice_index]
+	voice_index = (voice_index+1)%voices.size()
+	voice.global_position = player.position if at == Vector3.INF else at
+	voice.stream = tones[key]
+	voice.play()

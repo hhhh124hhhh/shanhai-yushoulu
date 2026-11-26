@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const INK = Color("#142a36")
+const INK = Color("#17282e")
 const CREAM = Color("#f9ead1")
 const GOLD = Color("#eebe83")
 const MINT = Color("#a3efe0")
@@ -84,7 +84,7 @@ func build(is_portrait: bool) -> void:
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var header := block(Vector4(0,0,0,0),Vector4(21,20,21,20))
-	label(header,13,GOLD).text = "山 海 驭 兽 录   /   青丘雾谷"
+	label(header,13,GOLD).text = "山海驭兽录"
 	area = label(header,25)
 	objective = label(header,16,MINT)
 	waypoint = label(header,13,GOLD)

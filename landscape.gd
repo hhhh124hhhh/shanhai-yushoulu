@@ -21,24 +21,24 @@ static func make(root: Node3D) -> Array[Node3D]:
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("#286482")
-	sky.sky_horizon_color = Color("#f9bc9e")
-	sky.ground_horizon_color = Color("#e7ab95")
-	sky.ground_bottom_color = Color("#426f80")
+	sky.sky_top_color = Color("#2b5667")
+	sky.sky_horizon_color = Color("#e6b9a2")
+	sky.ground_horizon_color = Color("#cc9a86")
+	sky.ground_bottom_color = Color("#4d656e")
 	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#b9d3ec")
-	env.ambient_light_energy = 0.48
+	env.ambient_light_energy = 0.61
 	env.fog_enabled = true
-	env.fog_light_color = Color("#d4b8b7")
-	env.fog_density = 0.007
+	env.fog_light_color = Color("#b9b8b9")
+	env.fog_density = 0.0085
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	root.add_child(world_env)
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color("#ffdab0")
-	sun.light_energy = 0.76
+	sun.light_energy = 0.91
 	sun.rotation_degrees = Vector3(-30,-57,0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 74
@@ -52,15 +52,14 @@ static func make(root: Node3D) -> Array[Node3D]:
 				var path_center := 9.0*sin((p.y-13)*0.07)
 				var path := smoothstep(5.5,0.7,absf(p.x-path_center))
 				var noise := 0.5+0.34*sin(p.x*0.19+p.y*0.16)+0.15*cos(p.x*0.53-p.y*0.21)
-				var grass := Color("#214d50").lerp(Color("#66865f"),noise)
-				terrain.set_color(grass.lerp(Color("#bc9066"),path*0.84))
+				var grass := Color("#294a48").lerp(Color("#6b7b56"),noise)
+				terrain.set_color(grass.lerp(Color("#a88565"),path*0.84))
 				terrain.add_vertex(ground(p.x,p.y))
 	terrain.index()
 	terrain.generate_normals()
 	var land := F.shape(root,terrain.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
-	var land_mat := StandardMaterial3D.new()
-	land_mat.vertex_color_use_as_albedo = true
-	land_mat.roughness = 0.97
+	var land_mat := ShaderMaterial.new()
+	land_mat.shader = preload("res://valley_ground.gdshader")
 	land.material_override = land_mat
 	var water := PlaneMesh.new()
 	water.size = Vector2(490,490)

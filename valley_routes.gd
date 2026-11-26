@@ -1,0 +1,56 @@
+extends RefCounted
+
+const L = preload("res://landscape.gd")
+const F = preload("res://forms.gd")
+const EMBER_GAP := Vector3(-20,0,-31)
+const WIND_ENTRY := Vector3(27,0,-59)
+
+static func build(world: Node3D) -> void:
+	var slate := Color("#344e59")
+	var moss := Color("#7f8170")
+	for i in range(12):
+		var x := -32.0+i*2.18
+		if absf(x-EMBER_GAP.x) < 2.3:
+			continue
+		var at := L.ground(x,EMBER_GAP.z+sin(i*2.3)*0.35)
+		F.oval(world,at+Vector3.UP*0.66,Vector3(1.39,1.17+0.42*sin(i*1.7),1.27),slate).rotation.z = sin(i*2.0)*0.24
+		F.oval(world,at+Vector3(0.26,1.27,0.09),Vector3(0.78,0.44,0.75),moss)
+	for side in [-1.0,1.0]:
+		var post := L.grounded(EMBER_GAP+Vector3(side*1.30,0,0))
+		F.beam(world,post,post+Vector3.UP*1.42,0.19,0.14,Color("#7c4538"))
+		F.oval(world,post+Vector3.UP*1.54,Vector3(0.22,0.27,0.22),Color("#f6ae59"))
+		var lantern := OmniLight3D.new()
+		lantern.position = post+Vector3.UP*1.64
+		lantern.light_color = Color("#ff945b")
+		lantern.light_energy = 0.82
+		lantern.omni_range = 3.5
+		world.add_child(lantern)
+	for i in range(15):
+		var offset := Vector3(sin(i*2.39)*0.72,0,(i-7)*0.75)
+		var at := L.grounded(EMBER_GAP+offset)+Vector3.UP*0.075
+		F.oval(world,at,Vector3(0.13,0.045,0.28),Color("#f4b274"))
+	for i in range(8):
+		var at := L.grounded(WIND_ENTRY+Vector3(i*0.57-3.7,0,-i*2.8))
+		F.beam(world,at,at+Vector3(0,1.43,0),0.11,0.065,slate)
+		F.arc(world,[at+Vector3(0,1.39,0),at+Vector3(0.39,1.35,0),at+Vector3(0.76,1.48,0)],0.068,Color("#9bd7c6"))
+
+static func in_crosswind(at: Vector3) -> bool:
+	return at.x > 23.0 and at.x < 36.0 and at.z < -59.0 and at.z > -79.0
+
+static func near_ember_gap(at: Vector3) -> bool:
+	return absf(at.z-EMBER_GAP.z) < 6.0 and absf(at.x-EMBER_GAP.x) < 7.0
+
+static func constrain(from: Vector3, next: Vector3, fox_mounted: bool) -> Vector3:
+	var sign_at_entry := signf(from.z-EMBER_GAP.z)
+	if sign_at_entry == 0:
+		sign_at_entry = 1.0
+	var edge := EMBER_GAP.z+sign_at_entry*0.22
+	if (from.z-edge)*sign_at_entry < 0.0 or (next.z-edge)*sign_at_entry >= 0.0:
+		return next
+	var crossing_x := lerpf(from.x,next.x,(edge-from.z)/(next.z-from.z))
+	if crossing_x < -33.3 or crossing_x > -6.7:
+		return next
+	if fox_mounted and absf(crossing_x-EMBER_GAP.x) < 1.18:
+		return next
+	next.z = edge
+	return next
