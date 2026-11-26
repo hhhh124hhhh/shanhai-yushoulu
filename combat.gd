@@ -93,7 +93,13 @@ func turn(beast: Beast, angle: float, delta: float) -> void:
 			return
 	beast.rotation.y = yaw
 
+func cancel_staff() -> void:
+	staff_age = -1.0
+	recovery_hold = 0.0
+
 func start_staff() -> void:
+	if guardian.hero_stun > 0.0:
+		return
 	if world.attack_cd > 0.0 or world.boarding() or world.dodge_time > 0.01 or (world.mounted and world.companion.move_age >= 0.0):
 		return
 	world.attack_cd = Traveler.STAFF_DURATION+0.025
@@ -438,6 +444,8 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		vfx.weapon_hit(enemy.position+Vector3.UP*1.45,direction,true)
 		world.play_sound("break_stone",enemy.position)
 		world.notify("玄岩崩 · 打断蓄力",1.65)
+	if enemy.id == 8 and beast.kind == 0:
+		guardian.fox_pressure(enemy,beast)
 	if autonomous:
 		if enemy.id == 8:
 			guardian.add_posture(enemy,14.0 if beast.kind == 0 else 27.0)

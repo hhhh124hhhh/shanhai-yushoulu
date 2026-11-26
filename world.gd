@@ -7,6 +7,7 @@ const Traveler = preload("res://traveler.gd")
 const Hud = preload("res://hud.gd")
 const Pages = preload("res://game_pages.gd")
 const Demo = preload("res://showcase.gd")
+const DuelDemo = preload("res://duel_showcase.gd")
 const PartnerDemo = preload("res://partner_showcase.gd")
 const GuardianDemo = preload("res://guardian_showcase.gd")
 const CombatDemo = preload("res://combat_showcase.gd")
@@ -113,9 +114,10 @@ func _ready() -> void:
 	var combat_demo := "--combat-showcase" in args
 	var guardian_demo := "--guardian-showcase" in args
 	var partner_demo := "--partner-showcase" in args
-	hide_combat_hud = (guardian_demo or partner_demo) and "--clean-combat" in args
+	var duel_demo := "--duel-showcase" in args or "--fox-duel-showcase" in args
+	hide_combat_hud = duel_demo or ((guardian_demo or partner_demo) and "--clean-combat" in args)
 	menu_capture = "--menu-showcase" in args
-	demo_mode = "--showcase" in args or combat_demo or guardian_demo or partner_demo or menu_capture
+	demo_mode = "--showcase" in args or combat_demo or guardian_demo or partner_demo or duel_demo or menu_capture
 	practice = get_tree().has_meta(ENTER_PRACTICE)
 	if practice:
 		get_tree().remove_meta(ENTER_PRACTICE)
@@ -129,6 +131,7 @@ func _ready() -> void:
 	orbs = L.make(self)
 	Routes.build(self)
 	combat = Combat.new(self)
+	combat.guardian.controlled_drill = combat_demo or guardian_demo or partner_demo
 	player = Traveler.new()
 	add_child(player)
 	player.build()
@@ -165,14 +168,16 @@ func _ready() -> void:
 		seen = {0:true,1:true,2:true}
 		seals = {0:true,1:true,2:true}
 		checkpoint = 3
-		active = 0
+		active = -1
 		player.position = L.grounded(Vector3(0.0,0,-84.7))
 		camera_distance = 6.8
-	spawn_world()
+	spawn_world(duel_demo)
 	set_companion(active)
 	update_camera(0.0,true)
 	if demo_mode and not menu_capture:
-		if partner_demo:
+		if duel_demo:
+			showcase = DuelDemo.new()
+		elif partner_demo:
 			showcase = PartnerDemo.new()
 		elif guardian_demo:
 			showcase = GuardianDemo.new()
@@ -181,7 +186,7 @@ func _ready() -> void:
 		showcase.start(self)
 	elif practice:
 		resume_play()
-		notify("归墟试战 · Q 换伙伴，R 骑乘，F 出招",3.0)
+		notify("归墟试战 · 步战开局，Q 唤异兽",3.0)
 	elif fresh:
 		resume_play()
 		if menu_capture:
@@ -192,9 +197,9 @@ func _ready() -> void:
 	else:
 		open_page(&"title")
 
-func spawn_world() -> void:
+func spawn_world(guardian_only := false) -> void:
 	for i in range(SPAWNS.size()):
-		if claimed.has(i) or (practice and i != 8):
+		if claimed.has(i) or ((practice or guardian_only) and i != 8):
 			continue
 		spawn_beast(i)
 
@@ -281,7 +286,8 @@ func _physics_process(delta: float) -> void:
 		direction = local.normalized().rotated(Vector3.UP,yaw)
 	if dodge_time > 0:
 		direction = dodge_dir
-	var speed := 5.9 if sprint else 3.9
+	var duel := combat.guardian.nearby() and not mounted
+	var speed := (5.35 if sprint else 3.75) if duel else (5.9 if sprint else 3.9)
 	if mounted:
 		speed = [11.4,14.6,10.2][active] if sprint else [8.0,9.7,7.4][active]
 	var in_wind := Routes.in_crosswind(player.position)
@@ -289,7 +295,7 @@ func _physics_process(delta: float) -> void:
 		speed *= 0.57
 		direction = direction.lerp(Vector3.LEFT,direction.length()*0.18)
 	if dodge_time > 0:
-		speed = 14.5
+		speed = (10.6+3.8*sin(PI*clampf(dodge_time/0.28,0.0,1.0))) if duel else 14.5
 	var locked := combat.staff_age >= 0.0
 	if locked and dodge_time <= 0.0:
 		speed *= 0.27
@@ -299,7 +305,12 @@ func _physics_process(delta: float) -> void:
 		direction = combat.mounted_rush(companion)
 		rushing = direction.length_squared() > 0.01
 		speed = 11.8 if rushing else 0.0
-	velocity = velocity.lerp(direction*speed,1.0-exp(-delta*13.0))
+	if combat.guardian.hero_stun > 0.0:
+		speed *= 0.17
+	var traction := 13.0
+	if duel:
+		traction = 18.0 if dodge_time > 0.0 else (8.0 if direction.dot(velocity) < 0.0 else 10.5)
+	velocity = velocity.lerp(direction*speed,1.0-exp(-delta*traction))
 	if direction.length_squared() > 0.01 and not locked:
 		player.rotation.y = lerp_angle(player.rotation.y,heading(direction),1.0-exp(-delta*13.0))
 	var floor_pos := L.grounded(companion.position if mounted else player.position)
@@ -318,7 +329,7 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(companion):
 			update_companion(delta,floor_pos,Space.flat(floor_pos-old_floor).length()/delta,rushing)
 	var traveled := Space.flat(floor_pos-old_floor).length()/delta if not boarding() else 0.0
-	var evade := sin(PI*clampf(dodge_time/0.23,0.0,1.0)) if not mounted else 0.0
+	var evade := sin(PI*clampf(dodge_time/(0.28 if duel else 0.23),0.0,1.0)) if not mounted else 0.0
 	player.dodge_weight = lerpf(player.dodge_weight,evade,1.0-exp(-delta*23.0))
 	var rush_pose := 1.0 if rushing else (0.27 if mounted and active == 0 and velocity.length() > 7.5 else 0.0)
 	player.mount_weight = lerpf(player.mount_weight,rush_pose,1.0-exp(-delta*17.0))
@@ -343,7 +354,7 @@ func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
 func update_camera(delta: float, instant := false) -> void:
-	combat_view = practice or showcase is GuardianDemo or showcase is PartnerDemo or (is_instance_valid(target) and target.id == 8)
+	combat_view = practice or showcase is GuardianDemo or showcase is PartnerDemo or showcase is DuelDemo or (is_instance_valid(target) and target.id == 8)
 	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
 	var pulse := sin(PI*camera_contact)*camera_contact
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
@@ -652,6 +663,7 @@ func attune(index: int) -> void:
 		open_page(&"complete")
 
 func retreat() -> void:
+	combat.guardian.reset_transient()
 	player.position = L.grounded(L.SHRINES[checkpoint]+Vector3(0,0,4))
 	hp = 100
 	mounted = false
@@ -836,14 +848,17 @@ func gain_xp(species: int, amount: int) -> void:
 		record.level += 1
 
 func dodge() -> void:
-	if dodge_cd > 0 or boarding():
+	if dodge_cd > 0 or boarding() or combat.guardian.hero_stun > 0.0:
 		return
+	var duel := combat.guardian.nearby() and not mounted
 	if combat.staff_age >= 0.0 and not mounted:
-		combat.staff_age = -1.0
-		combat.recovery_hold = 0.0
-	dodge_cd = 0.85
-	dodge_time = 0.23
-	invuln = 0.35
+		if duel and combat.staff_age < Traveler.STAFF_CONTACT_END+0.13:
+			combat.guardian.denied_cancel += 1
+			return
+		combat.cancel_staff()
+	dodge_cd = 0.91 if duel else 0.85
+	dodge_time = 0.28 if duel else 0.23
+	invuln = maxf(invuln,0.205 if duel else 0.35)
 	dodge_dir = velocity.normalized() if velocity.length() > 0.8 else Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
 	effect(L.grounded(player.position),Color("#caf4de"),1.7,0.32)
 	play_sound("step")
@@ -890,7 +905,7 @@ func update_hud() -> void:
 		hud.waypoint.text = "已完成雾谷之旅"
 	hud.resources.text = "契印 %d   灵果 %d" % [tokens,fruit]
 	hud.health.value = hp
-	hud.party.text = "旅人    /    尚无异兽伙伴" if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
+	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
 	hud.status.text = "驿火 %d / 4" % seals.size()
 	if active >= 0:
 		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s    R  %s" % [SKILLS[active],"下鞍" if mounted else "上鞍"]

@@ -53,6 +53,12 @@ func hostile(at: Vector3) -> Beast:
 
 func step(partner: Beast, floor_pos: Vector3, delta: float) -> void:
 	var enemy := hostile(floor_pos)
+	if partner == combat.guardian.cornered_fox and combat.guardian.fox_disrupted > 0.0 and is_instance_valid(enemy):
+		intent = Intent.EVADE
+		observe(partner,enemy.position,true,delta)
+		var away := (partner.position-enemy.position).slide(Vector3.UP).normalized()
+		combat.move_beast(partner,partner.position+away*3.6*delta,delta)
+		return
 	var in_danger := false
 	if is_instance_valid(enemy):
 		observed[partner.kind] += delta
