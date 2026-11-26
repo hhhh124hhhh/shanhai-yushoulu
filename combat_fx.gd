@@ -237,8 +237,49 @@ func wind_guard(at: Vector3, caught: bool) -> void:
 		var facing := Vector3.FORWARD.rotated(Vector3.UP,TAU*float(i)/3.0)
 		guardian_arc(at,facing,1.55 if caught else 0.95,hue,0.47,null,true)
 
-func vault_flash(at: Vector3, forward: Vector3) -> void:
+# Effects originate at the contact sample, so a visible flash is evidence of a hit.
+func contact_stamp(style: int, point: Vector3, heading: Vector3) -> void:
+	var forward := heading.slide(Vector3.UP).normalized()
+	if forward.length_squared() < 0.001:
+		forward = Vector3.FORWARD
 	var side := forward.cross(Vector3.UP)
-	ribbon([at-side*1.7+Vector3.UP*1.25,at-side*0.55+Vector3.UP*0.6,at+side*0.55,at+side*1.3-Vector3.UP*0.4],
-		[at-side*1.65+Vector3.UP*1.41,at-side*0.4+Vector3.UP*0.88,at+side*0.7+Vector3.UP*0.25,at+side*1.28-Vector3.UP*0.28],AMBER,0.37)
-	weapon_hit(at,forward,true)
+	match style:
+		0, 4:
+			var reach := 0.58 if style == 0 else 0.35
+			var hue := Color("#fff2cc") if style == 0 else Color("#b4ccdd")
+			hit_brush(point,side*reach+Vector3.UP*0.34,hue,0.13)
+		1:
+			hit_brush(point,side*0.58-Vector3.UP*1.17,Color("#fff1ba"),0.24)
+			hit_brush(point+forward*0.26+Vector3.UP*0.15,side*0.72-Vector3.UP*1.36,Color("#d95e2d"),0.29)
+		2:
+			for scale_factor in [0.72,1.21]:
+				air_ring(point+forward*(scale_factor-0.55),forward,scale_factor,Color("#b7fff4"),0.31)
+		3:
+			var floor_point := L.grounded(point)
+			for i in range(3):
+				var length := 0.86+float(i)*0.42
+				var tip := floor_point+forward*length+side*(0.3-float(i)*0.3)
+				line(floor_point+side*(0.45-float(i)*0.38),tip,0.17,Color("#e6cbf7"),0.30)
+			air_ring(floor_point+Vector3.UP*0.24,Vector3.UP,1.21,Color("#c4a2e6"),0.27)
+		5:
+			hit_brush(point,forward*1.06+Vector3.UP*0.14,Color("#ffeab0"),0.17)
+
+func hit_brush(at: Vector3, span: Vector3, color: Color, life: float) -> void:
+	var narrow := span.cross(Vector3.UP).normalized()*0.076
+	var ends: Array[Vector3] = [at-span*0.71,at-narrow+span*0.05,at+span*0.75]
+	var opposite: Array[Vector3] = [at-span*0.71,at+narrow+span*0.05,at+span*0.75]
+	ribbon(ends,opposite,color,life)
+
+func air_ring(center: Vector3, normal: Vector3, radius: float, color: Color, life: float) -> void:
+	var reference := Vector3.RIGHT if absf(normal.dot(Vector3.UP)) > 0.92 else Vector3.UP
+	var horizontal := normal.cross(reference).normalized()
+	var vertical := normal.cross(horizontal).normalized()
+	var inside: Array[Vector3] = []
+	var outside: Array[Vector3] = []
+	for i in range(25):
+		var angle := TAU*float(i)/24.0
+		var ray := horizontal*cos(angle)+vertical*sin(angle)
+		var taper := 0.05+0.045*absf(sin(angle))
+		inside.append(center+ray*(radius-taper))
+		outside.append(center+ray*radius)
+	ribbon(inside,outside,color,life)

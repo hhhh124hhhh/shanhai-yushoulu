@@ -77,6 +77,12 @@ var voice_index := 0
 var tones := {}
 var presentation_yaw := 0.0
 var camera_shoulder := 0.0
+var combat_view := false
+var camera_contact := 0.0
+var camera_contact_style := 0
+var hide_combat_hud := false
+var companion_clear_time := 0.0
+var companion_clear_lane := Vector3.ZERO
 var footstep_time := 0.0
 var bond_settle := 0.0
 var spatial_obstacles: Array[Vector3] = []
@@ -105,6 +111,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var combat_demo := "--combat-showcase" in args
 	var guardian_demo := "--guardian-showcase" in args
+	hide_combat_hud = guardian_demo and "--clean-combat" in args
 	menu_capture = "--menu-showcase" in args
 	demo_mode = "--showcase" in args or combat_demo or guardian_demo or menu_capture
 	practice = get_tree().has_meta(ENTER_PRACTICE)
@@ -304,6 +311,10 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(companion):
 			update_companion(delta,floor_pos,Space.flat(floor_pos-old_floor).length()/delta,rushing)
 	var traveled := Space.flat(floor_pos-old_floor).length()/delta if not boarding() else 0.0
+	var evade := sin(PI*clampf(dodge_time/0.23,0.0,1.0)) if not mounted else 0.0
+	player.dodge_weight = lerpf(player.dodge_weight,evade,1.0-exp(-delta*23.0))
+	var rush_pose := 1.0 if rushing else (0.27 if mounted and active == 0 and velocity.length() > 7.5 else 0.0)
+	player.mount_weight = lerpf(player.mount_weight,rush_pose,1.0-exp(-delta*17.0))
 	player.animate(delta,traveled,rider_blend,combat.staff_pose(delta),recoil,board_side if boarding() else 0.0)
 	combat.trace_staff()
 	footstep_time -= delta
@@ -325,6 +336,9 @@ func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
 func update_camera(delta: float, instant := false) -> void:
+	combat_view = practice or showcase is GuardianDemo or (is_instance_valid(target) and target.id == 8)
+	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
+	var pulse := sin(PI*camera_contact)*camera_contact
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
 	if is_instance_valid(target):
 		if demo_mode and focus_time > 0 and not showcase is GuardianDemo:
@@ -334,10 +348,13 @@ func update_camera(delta: float, instant := false) -> void:
 			if offset.length() < 9.0 and offset.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw)) > 0.54:
 				look += offset.limit_length(4.0)*0.23
 	var distance := camera_distance+(0.70 if mounted else 0.0)
+	if combat_view:
+		distance += 0.30 if not portrait else 0.95
+		distance += pulse*[0.06,0.14,-0.10,0.20,0.0,0.09][camera_contact_style]
 	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
-	var shoulder := 0.0
-	if practice or showcase is GuardianDemo or (is_instance_valid(target) and target.id == 8):
-		shoulder = choose_combat_shoulder(look,orbit)
+	if combat_view:
+		orbit.y += 0.76+(0.26*pulse if camera_contact_style == 3 else 0.0)
+	var shoulder := choose_combat_shoulder(look,orbit) if combat_view else 0.0
 	camera_shoulder = lerpf(camera_shoulder,shoulder,1.0 if instant else 1.0-exp(-delta*6.0))
 	var desired := look+orbit.rotated(Vector3.UP,yaw+camera_shoulder)
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
@@ -355,18 +372,24 @@ func choose_combat_shoulder(look: Vector3, orbit: Vector3) -> float:
 	var candidates: Array[Beast] = [companion,target]
 	var best_angle := 0.0
 	var best_cost := INF
-	for angle: float in [0.0,-0.52,0.52,-0.94,0.94]:
+	for angle: float in [0.0,-0.46,0.46,-0.86,0.86,-1.16,1.16]:
 		var destination := look+orbit.rotated(Vector3.UP,yaw+angle)
-		var start := look+(destination-look).normalized()*2.0
-		var cost := absf(angle)*0.17+absf(angle-camera_shoulder)*0.09
+		var open_fraction := camera_clearance(look,destination)
+		var clipping := (1.0-open_fraction)*1.3
+		destination = look.lerp(destination,open_fraction)
+		var cost := clipping+absf(angle)*0.14+absf(angle-camera_shoulder)*0.19
 		for actor in candidates:
 			if not is_instance_valid(actor):
 				continue
 			var height := 1.0 if actor.kind == 0 else 1.43
 			var body := actor.position+Vector3.UP*height
-			cost += screen_obstruction(body,start,destination,1.2)
-			var tail := body+actor.global_basis.z*(1.65 if actor.kind == 0 else 1.48)
-			cost += screen_obstruction(tail,start,destination,1.64 if actor.kind == 0 else 1.16)
+			var start := look+(destination-look).normalized()*(1.45 if actor == companion and mounted else 0.68)
+			cost += screen_obstruction(body,start,destination,1.12)
+			var rear := actor.global_basis.z.normalized()
+			var head := body-rear*(1.31 if actor.kind == 0 else 1.68)+Vector3.UP*0.55
+			cost += screen_obstruction(head,start,destination,0.92)*0.86
+			var tail := body+rear*(2.2 if actor.kind == 0 else 1.71)+Vector3.UP*0.56
+			cost += screen_obstruction(tail,start,destination,1.70 if actor.kind == 0 else 1.18)
 		if cost < best_cost:
 			best_cost = cost
 			best_angle = angle
@@ -377,6 +400,9 @@ func screen_obstruction(point: Vector3, start: Vector3, end: Vector3, radius: fl
 	return maxf(0.0,radius-closest.distance_to(point))
 
 func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: bool) -> void:
+	var clear := companion_clear_time > 0.0 and not mounted
+	companion_clear_time = maxf(0.0,companion_clear_time-delta)
+	companion.tail_focus = lerpf(companion.tail_focus,1.0 if clear or rushing else 0.0,1.0-exp(-delta*10.0))
 	if mounted:
 		var angular_change := angle_difference(presentation_yaw,player.rotation.y)
 		companion.position = floor_pos
@@ -396,7 +422,17 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
 		companion.bank = lerpf(companion.bank,0.0,delta*8.0)
 		var behind := L.grounded(floor_pos+Vector3(2.48,0,1.79).rotated(Vector3.UP,player.rotation.y))
-		combat.follow(companion,behind,delta)
+		if is_instance_valid(target) and target.id == 8:
+			var forward := (target.position-floor_pos).slide(Vector3.UP).normalized()
+			var side := forward.cross(Vector3.UP)
+			var lane := side.dot(companion.position-floor_pos)
+			var side_sign := -1.0 if lane < -0.15 else 1.0
+			behind = L.grounded(floor_pos-forward*2.38+side*side_sign*3.25)
+		if clear and companion.move_age < 0.0:
+			var step := companion_clear_lane*3.8*delta
+			combat.move_beast(companion,companion.position+step,delta)
+		else:
+			combat.follow(companion,behind,delta)
 		update_beast_pose(companion,delta)
 		rider_blend = 0.0
 
@@ -465,9 +501,16 @@ func skill() -> void:
 func damage(enemy: Beast, amount: float, direction: Vector3, force: float) -> void:
 	enemy.hp = maxf(0,enemy.hp-amount)
 	enemy.hit = minf(1.25,force+0.37)
+	if enemy.id == 8:
+		enemy.recoil_axis = enemy.global_basis.inverse()*direction
+		enemy.contact_recoil = maxf(enemy.contact_recoil,minf(1.2,force*0.77))
 	var flank := enemy.global_basis.x.dot(direction)
 	enemy.hit_from = clampf(flank+0.47,-1.0,1.0)
-	enemy.pose_hold = 0.041 if force >= 0.51 and enemy.move_age < 0.0 else 0.0
+	var hold := 0.041 if force >= 0.51 and enemy.move_age < 0.0 else 0.0
+	if enemy.id == 8:
+		enemy.pending_pose_hold = hold
+	else:
+		enemy.pose_hold = hold
 	var braced := enemy.kind == 2 and enemy.move_age >= 0.0
 	if not braced and enemy.move_age < 0.0 and (enemy.id != 8 or force > 0.3):
 		enemy.stagger = 0.19+force*0.16
@@ -621,6 +664,7 @@ func retreat() -> void:
 	notify("驿火把你唤回 · 旅程继续",3.6)
 
 func set_companion(species: int) -> void:
+	companion_clear_time = 0.0
 	mounted = false
 	board_t = -1.0
 	rider_blend = 0.0
@@ -704,6 +748,8 @@ func begin_boarding(up: bool) -> bool:
 		board_vault = vaulting
 		if board_vault:
 			companion.move_age = -1.0
+			combat.ally_target = null
+			combat.ally_wait = 0.0
 			companion.move_phase = 0.0
 			companion.windup = 0.0
 			play_sound("staff_air",companion.position)
@@ -738,9 +784,15 @@ func advance_boarding(delta: float) -> Vector3:
 	if progress >= 1.0:
 		mounted = board_up
 		board_t = -1.0
+		if not mounted and combat_view:
+			companion_clear_time = 0.53 if board_vault else 0.43
+			companion_clear_lane = companion.global_basis.x.normalized()*(-board_side)
+			bond_settle = minf(bond_settle,0.26)
 		if board_vault:
 			board_vault = false
 			combat.guardian.landed_vault = true
+			player.vault_landing = 1.0
+			play_sound("vault_land",board_ground)
 			attack_cd = 0.0
 		presentation_yaw = companion.rotation.y
 		play_sound("saddle" if mounted else "foot",player.position)
@@ -791,7 +843,7 @@ func notify(message: String, seconds := 2.6) -> void:
 	toast_time = seconds
 
 func update_hud() -> void:
-	hud.view.visible = not cinematic and not paused
+	hud.view.visible = not cinematic and not paused and not hide_combat_hud
 	if toast_time <= 0:
 		hud.show_toast("")
 	var here := 0
@@ -1122,6 +1174,12 @@ func update_effects(delta: float) -> void:
 			for spark in entry.embers:
 				spark.position.y = 0.12+sin(f*PI)*1.2
 
+func contact_feedback(style: int, at: Vector3, direction: Vector3) -> void:
+	combat.vfx.contact_stamp(style,at,direction)
+	play_sound(["wood_contact","ember_contact","wind_contact","bedrock_contact","armor_contact","fox_contact"][style],at)
+	camera_contact = 1.0
+	camera_contact_style = style
+
 func prepare_audio() -> void:
 	var specs := {
 		"bond":[392.0,0.79,0.04,0.40], "step":[158.0,0.24,0.27,0.50],
@@ -1136,7 +1194,10 @@ func prepare_audio() -> void:
 		"pounce_draw":[79.0,0.40,0.42,0.62], "pounce_hit":[101.0,0.27,0.79,0.87],
 		"sweep_draw":[166.0,0.52,0.90,0.60], "sweep_hit":[146.0,0.31,0.83,0.88],
 		"guard_tik":[400.0,0.15,0.31,0.62], "ward_catch":[620.0,0.50,0.06,0.82],
-		"hurt_light":[127.0,0.16,0.38,0.52], "hurt_stone":[56.0,0.37,0.46,0.75],
+		"wood_contact":[181.0,0.16,0.54,0.92], "ember_contact":[355.0,0.27,0.72,0.90],
+		"wind_contact":[407.0,0.43,0.12,0.82], "bedrock_contact":[48.0,0.49,0.78,1.0],
+		"armor_contact":[410.0,0.14,0.44,0.63], "fox_contact":[306.0,0.20,0.83,0.70],
+		"vault_land":[77.0,0.17,0.67,0.49], "hurt_light":[127.0,0.16,0.38,0.52], "hurt_stone":[56.0,0.37,0.46,0.75],
 	}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7303
@@ -1165,6 +1226,17 @@ func prepare_audio() -> void:
 				noise *= 0.58
 			if key == "staff_rock" or key == "staff_hit":
 				wave += 0.29*sin(TAU*x*freq*3.96)*exp(-x*38.0)
+			match key:
+				"wood_contact", "armor_contact":
+					wave += sin(TAU*x*freq*4.6)*exp(-x*91.0)*0.52
+				"ember_contact", "fox_contact":
+					wave = wave*0.40+sin(TAU*x*freq*(1.3-0.7*u))*exp(-u*3.8)*0.24
+					noise += (raw-memory)*exp(-u*4.0)*0.45
+				"wind_contact":
+					wave = sin(TAU*x*freq)*0.34+sin(TAU*x*freq*1.495)*0.29+sin(TAU*x*105.0)*exp(-u*11.0)*0.44
+				"bedrock_contact":
+					wave += sin(TAU*x*(57.0-26.0*u))*0.46
+					noise += memory*exp(-pow((u-0.24)*14.0,2))*0.66
 			var value := clampf((wave+noise)*env*float(specs[key][3]),-1.0,1.0)
 			bytes.encode_s16(i*2,int(value*23900.0))
 		var sample := AudioStreamWAV.new()

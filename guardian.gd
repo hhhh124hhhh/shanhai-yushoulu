@@ -130,8 +130,12 @@ func resolve(enemy: Beast, floor_pos: Vector3) -> void:
 		riposte = 3.25
 		braces += 1
 		enemy.recovery = maxf(enemy.recovery,0.85)
+		world.player.impact_weight = 1.0
+		world.player.impact_direction = clampf(world.player.global_basis.x.dot(facing),-0.8,0.8)
+		if is_instance_valid(world.companion):
+			world.companion.brace_pose = 1.0
 		combat.vfx.wind_guard(floor_pos,true)
-		world.play_sound("ward_catch",floor_pos)
+		world.contact_feedback(2,floor_pos+Vector3.UP*1.30,-facing)
 		world.notify("踏风化劲 · 接一记杖反",2.35)
 		return
 	enemy.move_hit = true
@@ -146,15 +150,12 @@ func staff_damage(enemy: Beast, point: Vector3, direction: Vector3, marked: bool
 	if marked and landed_vault and vault > 0.0 and world.active == 0:
 		vault_contacts += 1
 		vault = 0.0
-		combat.vfx.vault_flash(point,direction)
 		world.notify("跃鞍截击 · 余烬破势",2.15)
 		add_posture(enemy,61.0)
 		return Vector2(43.0,1.35)
 	if riposte > 0.0 and world.active == 1:
 		riposte = 0.0
 		ripostes += 1
-		combat.vfx.wind_guard(point,true)
-		world.play_sound("ward_catch",point)
 		world.notify("回风杖反 · 震开护势",2.15)
 		add_posture(enemy,63.0)
 		return Vector2(38.0,1.22)
@@ -164,7 +165,6 @@ func staff_damage(enemy: Beast, point: Vector3, direction: Vector3, marked: bool
 		add_posture(enemy,42.0 if marked else (30.0 if flank else 24.0))
 		return Vector2(33.0 if marked else 23.0,0.93 if punish else 0.64)
 	combat.vfx.weapon_hit(point,direction,false)
-	world.play_sound("guard_tik",point)
 	world.notify("正面护势 · 绕侧或等落地",0.85)
 	return Vector2(5.0,0.15)
 
@@ -205,5 +205,3 @@ func hint(enemy: Beast) -> String:
 	if enemy.recovery > 0.0:
 		return "落地空当 · 贴身杖击"
 	return "护势 %d%%   ·   绕侧进攻" % roundi(posture)
-
-

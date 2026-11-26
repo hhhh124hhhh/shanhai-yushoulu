@@ -17,6 +17,7 @@ var origins: Array[Vector3] = []
 var geometry: SurfaceTool
 var neck: int
 var skull: int
+var tail_focus := 0.0
 var tail_joints: Array[Vector3i] = []
 var leg_joints: Array[Vector2i] = []
 var socket: BoneAttachment3D
@@ -210,9 +211,10 @@ func add_tack(saddle: Node3D) -> void:
 		forms.arc(saddle,[Vector3(side*0.25,1.83,-0.21),Vector3(side*0.31,2.18,-0.46),Vector3(side*0.28,2.02,-0.71),Vector3(side*0.25,1.86,-1.11)],0.021,LEATHER)
 
 func pose(phase: float, gait: float, stride: float, windup: float, lunge: float, hit: float, slope: float, bank: float) -> void:
-	var crouch := smoothstep(0.0,0.55,windup)
-	position.y = sin(phase*3.0)*0.025 + sin(gait*2.0)*stride*0.050-crouch*0.15+lunge*0.12
-	rotation = Vector3(slope+crouch*0.16-lunge*0.21, 0, bank+hit*0.12)
+	var crouch := smoothstep(0.0,0.65,windup)
+	var streaming := maxf(tail_focus,lunge)
+	position.y = sin(phase*3.0)*0.025 + sin(gait*2.0)*stride*0.050-crouch*0.23+lunge*0.19
+	rotation = Vector3(slope+crouch*0.19-lunge*0.27, 0, bank+hit*0.12)
 	set_bone_pose_rotation(neck, Quaternion(Vector3.RIGHT,0.09*sin(phase*2.8)-crouch*0.27+lunge*0.20))
 	set_bone_pose_rotation(skull, Quaternion(Vector3.UP,0.08*sin(phase*1.7)) * Quaternion(Vector3.RIGHT,0.06*sin(phase*3.2)+crouch*0.14))
 	for i in range(leg_joints.size()):
@@ -224,8 +226,8 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 	for i in range(tail_joints.size()):
 		var pair := tail_joints[i]
 		var wave := phase*3.1+i*0.56
-		set_bone_pose_rotation(pair.x, Quaternion.from_euler(Vector3(sin(wave)*0.09+stride*0.15,cos(wave*0.8)*0.12-bank*0.9,sin(wave)*0.075)))
-		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18,cos(wave-0.7)*0.12,0.0)))
+		set_bone_pose_rotation(pair.x, Quaternion.from_euler(Vector3(sin(wave)*0.09+stride*0.15+streaming*0.35,cos(wave*0.8)*0.12-bank*0.9+streaming*(i-4)*0.09,sin(wave)*0.075)))
+		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18+streaming*0.24,cos(wave-0.7)*0.12,0.0)))
 		set_bone_pose_rotation(pair.z, Quaternion(Vector3.RIGHT,sin(wave-1.5)*0.23))
 
 func plant_on_ground(gait: float, stride: float, push: float) -> void:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Space = preload("res://combat_space.gd")
+const Motion = preload("res://combat_motion.gd")
 const Guardian = preload("res://guardian.gd")
 const FX = preload("res://combat_fx.gd")
 const Land = preload("res://landscape.gd")
@@ -157,20 +158,26 @@ func staff_collision(segment: PackedVector3Array) -> void:
 		return
 	staff_hit = true
 	staff_contacts += 1
-	recovery_hold = 0.041
+	recovery_hold = Motion.STOP[0]
 	var marked := nearest.ember_mark > 0.0
 	var special := Vector2.ZERO
 	if nearest.id == 8:
 		special = guardian.staff_damage(nearest,best,direction,marked)
 		if special.y < 0.2:
 			recovery_hold = 0.016
+			world.contact_feedback(4,best,direction)
 			world.damage(nearest,special.x,direction,special.y)
 			return
-		recovery_hold = 0.065 if special.y > 1.0 else recovery_hold
+		if special.y > 1.0:
+			recovery_hold = Motion.STOP[world.player.staff_style]
+	var signature: int = world.player.staff_style if nearest.id == 8 and special.y > 1.0 else 0
+	if nearest.id == 8:
+		world.contact_feedback(signature,best,direction)
 	nearest.ember_mark = 0.0
 	vfx.update_mark(nearest,0.0)
 	vfx.weapon_hit(best,direction,marked)
-	world.play_sound("ember_break" if marked else ("staff_rock" if nearest.kind == 2 else "staff_hit"),best)
+	if nearest.id != 8:
+		world.play_sound("ember_break" if marked else ("staff_rock" if nearest.kind == 2 else "staff_hit"),best)
 	if nearest.id == 8:
 		world.damage(nearest,special.x,direction,special.y)
 	else:
@@ -390,6 +397,12 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 	if not motion_contact(beast,body[0],radius) and not motion_contact(beast,body[1],radius):
 		return
 	arts_hit[beast.kind] += 1
+	if enemy.id == 8 and beast.kind != 1:
+		var facing_contact := enemy.position-direction*0.77
+		var point := facing_contact+Vector3.UP*(0.44 if beast.kind == 2 else 1.25)
+		world.contact_feedback(3 if beast.kind == 2 else 5,point,direction)
+		if beast.kind == 2:
+			beast.pending_pose_hold = Motion.STOP[3]
 	if beast.kind == 0:
 		enemy.ember_mark = 3.1 if enemy.id == 8 else 2.4
 		vfx.update_mark(enemy,enemy.ember_mark)

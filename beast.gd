@@ -43,8 +43,13 @@ var stagger := 0.0
 var impulse := Vector3.ZERO
 var hit_from := 0.0
 var pose_hold := 0.0
+var pending_pose_hold := 0.0
 var guard_style := -1
 var guard_pose := 0.0
+var contact_recoil := 0.0
+var recoil_axis := Vector3.ZERO
+var brace_pose := 0.0
+var tail_focus := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -60,6 +65,11 @@ func build(species: int, companion := false) -> void:
 	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#ae78bd")][kind]
 	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#281d35")][kind]
 	var gold: Color = COLORS[kind]
+	if kind == 2 and owned:
+		fur = Color("#243e4e")
+		pale = Color("#698f92")
+		dark = Color("#17282d")
+		gold = Color("#e8b976")
 	var tall: float = [1.23,1.53,1.36][kind]
 	F.oval(rig, Vector3(0,tall,0), Vector3(0.61,0.54,1.03), fur)
 	F.oval(rig, Vector3(0,tall,-0.59), Vector3(0.62,0.67,0.59), fur)
@@ -132,10 +142,17 @@ func animate(delta: float) -> void:
 	phase += delta
 	gait += delta*(3.0+moving*1.3)
 	var stride := clampf(moving*0.21,0,0.78)
+	var mirrored := signf(hit_from) if absf(hit_from) > 0.06 else 1.0
+	var recoil_amount := contact_recoil
+	contact_recoil = move_toward(contact_recoil,0.0,delta*2.55)
+	brace_pose = move_toward(brace_pose,0.0,delta*1.95)
+	rig.position.x = recoil_axis.x*recoil_amount*0.23
+	rig.position.z = recoil_axis.z*recoil_amount*0.26
 	var anticipation := move_phase if move_phase >= 0.0 else 0.0
 	var follow_through := -move_phase if move_phase < 0.0 else 0.0
 	if is_instance_valid(fox):
-		fox.pose(phase,gait,stride,anticipation*0.5,follow_through,hit*hit_from,slope,bank)
+		fox.tail_focus = tail_focus
+		fox.pose(phase,gait,stride,anticipation*0.75,follow_through,hit*hit_from,slope,bank)
 		fox.plant_on_ground(gait,stride,follow_through)
 		hit = move_toward(hit,0,delta*3.8)
 		lunge = move_toward(lunge,0,delta*3.6)
@@ -148,9 +165,20 @@ func animate(delta: float) -> void:
 		lift = anticipation*0.12-follow_through*0.14
 	rig.position.y = -guard_pose+sin(phase*2.5)*0.024+absf(sin(gait))*stride*0.08+lift
 	rig.rotation.x = slope+anticipation*(0.21 if deer else 0.38)-follow_through*(0.10 if deer else 0.24)
-	rig.rotation.z = bank+sin(gait)*stride*0.043+hit*hit_from*0.14
+	rig.rotation.z = bank+sin(gait)*stride*0.043+hit*hit_from*0.14+mirrored*recoil_amount*0.19
+	rig.position.y -= recoil_amount*0.21+brace_pose*0.20
+	rig.rotation.x += recoil_amount*0.18-brace_pose*0.14
+	if deer and owned:
+		rig.position.z += anticipation*0.18
+		rig.rotation.x -= anticipation*0.14
+	elif kind == 2 and owned:
+		# Drop the chest over the paws while keeping the horn behind the front collision proxy.
+		rig.position.z += anticipation*0.22+follow_through*0.27
+		rig.rotation.x = slope+anticipation*0.56-follow_through*0.08
+		rig.position.y -= follow_through*0.12
 	head.rotation.x = sin(phase*2.9)*0.04+anticipation*(0.29 if deer else -0.25)-follow_through*(0.32 if deer else 0.10)
-	head.rotation.y = sin(phase*2.3)*follow_through*0.26 if deer else -hit*hit_from*0.22
+	head.rotation.y = sin(phase*2.3)*follow_through*0.26 if deer else -hit*hit_from*0.37
+	head.rotation.x += recoil_amount*0.35+brace_pose*0.31
 	if guard_style == 0:
 		rig.rotation.x = slope-anticipation*0.29+follow_through*0.26
 		head.rotation.x = anticipation*0.32-follow_through*0.22
@@ -165,6 +193,13 @@ func animate(delta: float) -> void:
 		var step := sin(gait+(PI if i == 1 or i == 2 else 0.0))*stride
 		legs[i].rotation.x = step+(anticipation*(0.91 if deer else 0.82)-follow_through*0.37 if fore else -anticipation*0.19)
 		knees[i].rotation.x = maxf(0.0,-step)*0.63+(anticipation*(-0.92 if deer else -0.71) if fore else 0.0)
+		if kind == 2 and owned and fore:
+			var plant := follow_through*(0.48 if i == 0 else 0.67)
+			legs[i].rotation.x -= plant
+			knees[i].rotation.x += plant*0.52
+		if deer and owned:
+			legs[i].rotation.x += brace_pose*(0.27 if fore else -0.24)
+			knees[i].rotation.x += brace_pose*(0.45 if fore else 0.19)
 		if guard_style == 0:
 			legs[i].rotation.x = anticipation*(-0.48 if fore else 0.34)+follow_through*(0.63 if fore else -0.35)
 			knees[i].rotation.x = anticipation*0.76+follow_through*0.27
@@ -172,9 +207,13 @@ func animate(delta: float) -> void:
 			legs[i].rotation.x = (anticipation-follow_through)*(-0.33 if i < 2 else 0.26)
 	for i in range(tails.size()):
 		tails[i].rotation.x = sin(phase*3.2+i*0.55)*0.15-stride*0.20-anticipation*0.27
-		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16
+		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16-mirrored*recoil_amount*0.32
+		if owned and kind == 2:
+			tails[i].rotation.x += (anticipation+follow_through)*0.28+tail_focus*0.18
 	hit = move_toward(hit,0,delta*3.8)
 	lunge = move_toward(lunge,0,delta*3.6)
+	pose_hold = pending_pose_hold
+	pending_pose_hold = 0.0
 
 func seat() -> Vector3:
 	if is_instance_valid(fox):

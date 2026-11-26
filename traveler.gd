@@ -1,6 +1,7 @@
 extends Node3D
 
 const F = preload("res://forms.gd")
+const Motion = preload("res://combat_motion.gd")
 const STAFF_LENGTH := 1.43
 const STAFF_WINDUP := 0.18
 const STAFF_CONTACT_END := 0.33
@@ -20,6 +21,12 @@ var saddle_kind := 0
 
 enum StaffStyle { SWING, VAULT, RIPOSTE }
 var staff_style := StaffStyle.SWING
+var dodge_weight := 0.0
+var mount_weight := 0.0
+var impact_weight := 0.0
+var impact_direction := 0.0
+var vault_landing := 0.0
+var hip_pose := Vector3.ZERO
 
 func build() -> void:
 	var ink := Color("#172e42")
@@ -83,12 +90,28 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	var recover := smoothstep(STAFF_CONTACT_END,STAFF_DURATION,attack)
 	var in_hand := prepared*(1.0-recover)
 	var moving_attack := prepared*(1.0-recover)
+	var cursor := Motion.cursor(attack,STAFF_WINDUP,STAFF_CONTACT_END,STAFF_DURATION)
+	var key := mini(3,floori(cursor))
+	var path: Array = Motion.STAFF_PATH[staff_style]
+	var bank_path: Array = Motion.STAFF_BANK[staff_style]
+	var fraction := cursor-float(key)
+	var target_hips: Vector3 = path[key].lerp(path[key+1],fraction)*(1.0-seated*0.82)
+	hip_pose = hip_pose.lerp(target_hips,1.0-exp(-delta*31.0))
+	var roll := lerpf(bank_path[key],bank_path[key+1],fraction)
+	var plant := (1.0-recover)*prepared*(1.0-seated)
+	var counter_load := impact_weight*(1.0-seated*0.35)
+	impact_weight = move_toward(impact_weight,0.0,delta*3.0)
+	vault_landing = move_toward(vault_landing,0.0,delta*4.2)
 	upper.position = saddle_offset+Vector3.UP*(absf(sin(gait))*stride*lerpf(0.08,0.016,seated)-moving_attack*0.075)
+	upper.position += hip_pose+Vector3(impact_direction*counter_load*0.045,-counter_load*0.13-vault_landing*0.16-dodge_weight*0.18,0.04*counter_load)
 	upper.rotation.x = -stride*0.12+saddle_slope*0.63+recoil*0.26-moving_attack*0.16
 	upper.rotation.y = lerpf(0.0,lerpf(-0.55,0.64,sweep),moving_attack)
-	upper.rotation.z = saddle_bank*0.82+boarding_side*0.28*sin(PI*seated)-recoil*0.13
+	upper.rotation.z = saddle_bank*0.82+boarding_side*0.36*sin(PI*seated)-recoil*0.13+roll*(1.0-seated*0.86)
+	upper.rotation.x += dodge_weight*0.54-mount_weight*0.38+vault_landing*0.36+counter_load*0.25
+	upper.rotation.z += impact_direction*counter_load*0.17
 	scarf.rotation.x = sin(gait*0.6)*0.25-stride*0.37
-	scarf.rotation.y = sin(gait*0.4)*0.18
+	scarf.rotation.y = sin(gait*0.4)*0.18-roll*2.1
+	scarf.rotation.x -= mount_weight*0.82+dodge_weight*0.42
 	var swing_angle := lerpf(-1.34,1.30,sweep)
 	var stick_direction := Vector3(sin(-swing_angle),lerpf(0.31,-0.15,sweep),-cos(swing_angle)).normalized()
 	var grip := Vector3(0.51,1.27,0.10).lerp(Vector3(0.31,1.25,-0.36),sweep)
@@ -113,9 +136,11 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	for i in range(2):
 		var side := -1.0 if i == 0 else 1.0
 		var step := sin(gait+PI*i)*stride
+		step = lerpf(step,-0.30 if i == 0 else 0.24,plant)
+		var flex := plant*(0.34 if i == 0 else 0.19)+dodge_weight*0.37+vault_landing*(0.56 if i == 0 else 0.38)
 		legs[i].rotation.x = lerpf(step,-0.91,seated)
-		legs[i].rotation.z = seated*(0.90+0.08*saddle_kind)*side
-		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57,1.24,seated)
+		legs[i].rotation.z = seated*(0.90+0.08*saddle_kind)*side+plant*side*0.11
+		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57+flex,1.24,seated)
 		var hand := Vector3(side*0.32,0.89,-step*0.38).lerp(Vector3(side*0.31,1.05,-0.39),seated)
 		if i == 1:
 			hand = hand.lerp(grip,in_hand)
