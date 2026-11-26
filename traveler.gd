@@ -1,6 +1,10 @@
 extends Node3D
 
 const F = preload("res://forms.gd")
+const STAFF_LENGTH := 1.43
+const STAFF_WINDUP := 0.18
+const STAFF_CONTACT_END := 0.33
+const STAFF_DURATION := 0.62
 var upper: Node3D
 var arms: Array[Node3D] = []
 var legs: Array[Node3D] = []
@@ -11,6 +15,8 @@ var saddle_slope := 0.0
 var saddle_bank := 0.0
 var staff: Node3D
 var knees: Array[Node3D] = []
+var forearms: Array[Node3D] = []
+var saddle_kind := 0
 
 func build() -> void:
 	var ink := Color("#172e42")
@@ -39,16 +45,19 @@ func build() -> void:
 	F.arc(scarf,[Vector3.ZERO,Vector3(0.10,-0.04,0.31),Vector3(0.18,0.01,0.65),Vector3(0.10,0.12,0.98)],0.12,red)
 	F.oval(upper,Vector3(0.01,1.17,0.19),Vector3(0.23,0.26,0.15),Color("#906046"))
 	staff = F.pivot(upper,Vector3(0.0,1.2,0.24))
-	F.beam(staff,Vector3(-0.35,-0.73,0),Vector3(0.42,0.89,-0.03),0.035,0.048,Color("#ad7d54"))
-	F.oval(staff,Vector3(0.42,0.89,-0.03),Vector3(0.083,0.14,0.078),Color("#99ded0"))
-	F.beam(staff,Vector3(0.32,0.69,-0.03),Vector3(0.39,0.82,-0.03),0.056,0.054,silk)
+	F.beam(staff,Vector3.DOWN*0.42,Vector3.UP*STAFF_LENGTH,0.036,0.044,Color("#ad7d54"))
+	F.oval(staff,Vector3.UP*(STAFF_LENGTH-0.04),Vector3(0.074,0.115,0.073),Color("#99ded0"))
+	F.beam(staff,Vector3.UP*1.20,Vector3.UP*1.33,0.054,0.054,silk)
 	for side in [-1.0,1.0]:
 		F.arc(upper,[Vector3(0,1.39,-0.15),Vector3(side*0.16,1.22,-0.22),Vector3(side*0.24,0.91,-0.25)],0.024,silk)
 		F.oval(upper,Vector3(side*0.28,0.96,0.025),Vector3(0.091,0.15,0.13),Color("#926345"))
 		var arm := F.pivot(upper,Vector3(side*0.28,1.42,0))
-		F.oval(arm,Vector3(side*0.045,-0.19,0),Vector3(0.12,0.275,0.12),blue)
-		F.oval(arm,Vector3(side*0.062,-0.34,-0.01),Vector3(0.097,0.063,0.09),silk)
-		F.oval(arm,Vector3(side*0.068,-0.41,-0.015),Vector3(0.08,0.11,0.08),face)
+		F.oval(arm,Vector3(0,-0.135,0),Vector3(0.114,0.196,0.115),blue)
+		var elbow := F.pivot(upper,arm.position+Vector3.DOWN*0.285)
+		F.oval(elbow,Vector3(0,-0.112,0),Vector3(0.09,0.156,0.084),blue)
+		F.oval(elbow,Vector3(0,-0.221,0),Vector3(0.086,0.048,0.083),silk)
+		F.oval(elbow,Vector3(0,-0.282,0),Vector3(0.069,0.075,0.071),face)
+		forearms.append(elbow)
 		arms.append(arm)
 		var leg := F.pivot(upper,Vector3(side*0.15,0.79,0))
 		F.oval(leg,Vector3(0,-0.22,0),Vector3(0.12,0.31,0.12),ink)
@@ -63,20 +72,68 @@ func set_saddle_offset(offset: Vector3, slope: float, bank: float) -> void:
 	saddle_slope = slope
 	saddle_bank = bank
 
-func animate(delta: float, speed: float, mounted: bool, action: float, transition: float) -> void:
+func animate(delta: float, speed: float, seated: float, attack: float, recoil: float, boarding_side := 0.0) -> void:
 	gait += delta*(3.3+speed*1.1)
 	var stride := clampf(speed*0.19,0,0.87)
-	var seat_blend := smoothstep(0.0,0.81,transition) if mounted else 0.0
-	upper.position = (saddle_offset if mounted else Vector3.ZERO)+Vector3.UP*absf(sin(gait))*stride*lerpf(0.12,0.023,seat_blend)
-	upper.rotation.x = -stride*0.13-action*0.20+saddle_slope*0.63
-	upper.rotation.z = saddle_bank*0.82
+	var prepared := smoothstep(0.0,STAFF_WINDUP,maxf(0,attack))
+	var sweep := smoothstep(STAFF_WINDUP,STAFF_CONTACT_END,attack)
+	var recover := smoothstep(STAFF_CONTACT_END,STAFF_DURATION,attack)
+	var in_hand := prepared*(1.0-recover)
+	var moving_attack := prepared*(1.0-recover)
+	upper.position = saddle_offset+Vector3.UP*(absf(sin(gait))*stride*lerpf(0.08,0.016,seated)-moving_attack*0.075)
+	upper.rotation.x = -stride*0.12+saddle_slope*0.63+recoil*0.26-moving_attack*0.16
+	upper.rotation.y = lerpf(0.0,lerpf(-0.55,0.64,sweep),moving_attack)
+	upper.rotation.z = saddle_bank*0.82+boarding_side*0.28*sin(PI*seated)-recoil*0.13
 	scarf.rotation.x = sin(gait*0.6)*0.25-stride*0.37
 	scarf.rotation.y = sin(gait*0.4)*0.18
-	staff.position = Vector3(0.0,1.2,0.24).lerp(Vector3(0.46,1.06,-0.55),smoothstep(0.0,0.28,action))
-	staff.rotation = Vector3(-action*1.24,action*2.4,action*1.06)
+	var swing_angle := lerpf(-1.34,1.30,sweep)
+	var stick_direction := Vector3(sin(-swing_angle),lerpf(0.31,-0.15,sweep),-cos(swing_angle)).normalized()
+	var grip := Vector3(0.51,1.27,0.10).lerp(Vector3(0.31,1.25,-0.36),sweep)
+	staff.position = Vector3(-0.09,1.22,0.26).lerp(grip,in_hand)
+	var rest_direction := Vector3(0.52,0.83,0.11).normalized()
+	staff.quaternion = Quaternion(Vector3.UP,rest_direction).slerp(Quaternion(Vector3.UP,stick_direction),in_hand)
 	for i in range(2):
+		var side := -1.0 if i == 0 else 1.0
 		var step := sin(gait+PI*i)*stride
-		legs[i].rotation.x = lerpf(step,-0.66,seat_blend)
-		legs[i].rotation.z = seat_blend*(0.64 if i == 1 else -0.64)
-		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.45,1.03,seat_blend)
-		arms[i].rotation.x = lerpf(-step*0.66,-0.92,seat_blend)-action*(1.04 if i == 1 else 0.34)
+		legs[i].rotation.x = lerpf(step,-0.91,seated)
+		legs[i].rotation.z = seated*(0.90+0.08*saddle_kind)*side
+		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57,1.24,seated)
+		var hand := Vector3(side*0.32,0.89,-step*0.38).lerp(Vector3(side*0.31,1.05,-0.39),seated)
+		if i == 1:
+			hand = hand.lerp(grip,in_hand)
+		else:
+			hand = hand.lerp(Vector3(-0.47,1.21,0.12),moving_attack*0.65)
+		point_arm(i,hand,side)
+		if saddle_kind == 0 and seated > 0.1:
+			stirrup_pose(i,side,seated)
+
+func point_arm(index: int, hand: Vector3, side: float) -> void:
+	var shoulder := arms[index].position
+	var distance := clampf(shoulder.distance_to(hand),0.07,0.558)
+	var axis := (hand-shoulder).normalized()
+	var bend := Vector3(side*0.68,-1.0,0.27).slide(axis).normalized()
+	var elbow_at := shoulder+axis*distance*0.50+bend*sqrt(maxf(0.0,0.285*0.285-pow(distance*0.50,2)))
+	arms[index].quaternion = Quaternion(Vector3.DOWN,(elbow_at-shoulder).normalized())
+	forearms[index].position = elbow_at
+	forearms[index].quaternion = Quaternion(Vector3.DOWN,(shoulder+axis*distance-elbow_at).normalized())
+
+func weapon_segment() -> PackedVector3Array:
+	return PackedVector3Array([staff.global_position,staff.to_global(Vector3.UP*STAFF_LENGTH)])
+
+func stirrup_pose(index: int, side: float, seated: float) -> void:
+	var thigh := legs[index]
+	var shin := knees[index]
+	var hip := thigh.position
+	var ankle := Vector3(side*0.56,0.30,0.055)
+	var lower_rest := Vector3(0,-0.35,-0.08)
+	var lower_length := lower_rest.length()
+	var axis := (ankle-hip).normalized()
+	var distance := clampf(hip.distance_to(ankle),0.28,0.36+lower_length-0.012)
+	var along := (0.36*0.36+distance*distance-lower_length*lower_length)/(2.0*distance)
+	var bend := Vector3(0,0,-1).slide(axis).normalized()
+	var thigh_axis := axis*along+bend*sqrt(maxf(0.0,0.36*0.36-along*along))
+	var a := Quaternion(Vector3.DOWN,thigh_axis.normalized())
+	var b := Quaternion(lower_rest.normalized(),(a.inverse()*(axis*distance-thigh_axis)).normalized())
+	var blend := smoothstep(0.22,0.98,seated)
+	thigh.quaternion = thigh.quaternion.slerp(a,blend)
+	shin.quaternion = shin.quaternion.slerp(b,blend)

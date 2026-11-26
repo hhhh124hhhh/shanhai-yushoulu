@@ -1,0 +1,388 @@
+extends RefCounted
+
+const Space = preload("res://combat_space.gd")
+const FX = preload("res://combat_fx.gd")
+const Land = preload("res://landscape.gd")
+const Traveler = preload("res://traveler.gd")
+const Beast = preload("res://beast.gd")
+const IMPACT := [0.48,0.63,0.79]
+const FINISH := [0.90,1.15,1.46]
+const WIDTH := [0.68,0.76,2.25]
+const REACH := [2.85,7.25,1.37]
+const START_RANGE := [3.03,5.3,3.45]
+const ALLY_START_RANGE := [3.75,5.3,4.65]
+
+var world: Node3D
+var vfx: FX
+var staff_age := -1.0
+var staff_yaw := 0.0
+var staff_hit := false
+var staff_whoosh := false
+var blade := PackedVector3Array()
+var ally_target: Beast
+var ally_wait := 0.0
+var staff_contacts := 0
+var staff_whiffs := 0
+var arts_cast := [0,0,0]
+var arts_hit := [0,0,0]
+var interrupts := 0
+var avoided := [0,0,0]
+var recovery_hold := 0.0
+
+func _init(host: Node3D) -> void:
+	world = host
+	vfx = FX.new()
+	world.add_child(vfx)
+
+func blockers(at: Vector3, omit: Node3D, include_player := true) -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	for obstacle in world.spatial_obstacles:
+		if Space.flat(at-obstacle).length_squared() < 49.0:
+			result.append(obstacle)
+	for beast in world.beasts:
+		if beast != omit and Space.flat(at-beast.position).length_squared() < 49.0:
+			result.append_array(Space.body(beast.position,beast.rotation.y,beast.kind))
+	if is_instance_valid(world.companion) and world.companion != omit and (not world.mounted or include_player):
+		var ally: Beast = world.companion
+		result.append_array(Space.body(ally.position,ally.rotation.y,ally.kind))
+	if include_player and not world.mounted:
+		result.append(Space.disc(world.player.position,Space.WALK_RADIUS))
+	return result
+
+func player_move(from: Vector3, to: Vector3, mounted: bool) -> Vector3:
+	var obstacles := blockers(from,world.companion if mounted else null,false)
+	if not mounted:
+		return Space.move(from,to,Space.WALK_RADIUS,obstacles)
+	return body_move(from,to,world.companion.rotation.y,world.active,obstacles)
+
+func foot_clearance(at: Vector3) -> float:
+	var clearance := INF
+	for shape in blockers(at,null,false):
+		clearance = minf(clearance,Space.flat(at-shape).length()-shape.y-Space.WALK_RADIUS)
+	return clearance
+
+func body_move(from: Vector3, to: Vector3, yaw: float, kind: int, obstacles: Array[Vector3]) -> Vector3:
+	var frame := Space.body(Vector3.ZERO,yaw,kind)
+	var result := to
+	for sample in frame:
+		var offset := Vector3(sample.x,0,sample.z)
+		result = Space.move(from+offset,result+offset,sample.y,obstacles)-offset
+	return result
+
+func move_beast(beast: Beast, goal: Vector3, delta: float) -> void:
+	var before := beast.position
+	var moved := body_move(before,goal,beast.rotation.y,beast.kind,blockers(before,beast))
+	beast.position = Land.grounded(moved)
+	beast.moving = Space.flat(moved-before).length()/maxf(delta,0.001)
+
+func turn(beast: Beast, angle: float, delta: float) -> void:
+	var yaw := lerp_angle(beast.rotation.y,angle,1.0-exp(-delta*11.0))
+	var obstacles := blockers(beast.position,beast)
+	var samples := Space.body(beast.position,yaw,beast.kind)
+	for sphere in samples:
+		if not Space.clear(sphere,sphere.y,obstacles):
+			return
+	beast.rotation.y = yaw
+
+func start_staff() -> void:
+	if world.attack_cd > 0.0 or world.boarding() or world.dodge_time > 0.01:
+		return
+	world.attack_cd = Traveler.STAFF_DURATION+0.025
+	staff_age = 0.0
+	staff_yaw = world.player.rotation.y
+	if is_instance_valid(world.target):
+		var toward: Vector3 = (world.target.position-world.player.position).slide(Vector3.UP)
+		var facing := Vector3.FORWARD.rotated(Vector3.UP,staff_yaw)
+		if toward.length() < 3.55 and facing.dot(toward.normalized()) > 0.40:
+			staff_yaw = world.heading(toward)
+	staff_hit = false
+	staff_whoosh = false
+	blade = world.player.weapon_segment()
+	world.play_sound("grip")
+
+func staff_pose(delta: float) -> float:
+	if staff_age < 0.0:
+		return -1.0
+	if recovery_hold > 0.0:
+		recovery_hold = maxf(0.0,recovery_hold-delta)
+		return staff_age
+	staff_age += delta
+	if staff_age >= Traveler.STAFF_DURATION:
+		if not staff_hit:
+			staff_whiffs += 1
+		staff_age = -1.0
+	return staff_age
+
+func trace_staff() -> void:
+	if staff_age < 0.0:
+		return
+	var segment: PackedVector3Array = world.player.weapon_segment()
+	if staff_age >= Traveler.STAFF_WINDUP and staff_age <= Traveler.STAFF_CONTACT_END:
+		if not staff_whoosh:
+			world.play_sound("staff_air",segment[0])
+			staff_whoosh = true
+		vfx.weapon_trail(blade[0],blade[1],segment[0],segment[1])
+		if not staff_hit:
+			staff_collision(segment)
+	blade = segment
+
+func staff_collision(segment: PackedVector3Array) -> void:
+	var direction := Vector3.FORWARD.rotated(Vector3.UP,staff_yaw)
+	var nearest: Beast
+	var best := Vector3.INF
+	var distance := INF
+	for enemy in world.beasts:
+		var offset: Vector3 = (enemy.position-world.player.position).slide(Vector3.UP)
+		if offset.length_squared() > 18.0 or direction.dot(offset) < -0.20:
+			continue
+		for i in range(1,5):
+			var ratio := float(i)/4.0
+			var grip := blade[0].lerp(segment[0],ratio)
+			var tip := blade[1].lerp(segment[1],ratio)
+			var hit := target_contact(enemy,grip,tip)
+			if hit != Vector3.INF and grip.distance_squared_to(hit) < distance:
+				nearest = enemy
+				best = hit
+				distance = grip.distance_squared_to(hit)
+	if nearest == null:
+		return
+	staff_hit = true
+	staff_contacts += 1
+	recovery_hold = 0.041
+	var marked := nearest.ember_mark > 0.0
+	nearest.ember_mark = 0.0
+	vfx.update_mark(nearest,0.0)
+	vfx.weapon_hit(best,direction,marked)
+	world.play_sound("ember_break" if marked else ("staff_rock" if nearest.kind == 2 else "staff_hit"),best)
+	world.damage(nearest,(24.0 if world.mounted else 21.0)+(13.0 if marked else 0.0),direction,1.0 if marked else 0.52)
+	if marked:
+		world.notify("击破余烬 · 追击",1.2)
+
+func target_contact(beast: Beast, from: Vector3, tip: Vector3) -> Vector3:
+	var axis := Vector3.FORWARD.rotated(Vector3.UP,beast.rotation.y)
+	var radius: float = Space.BODY_RADIUS[beast.kind]
+	var top: float = Space.HEAD_HEIGHT[beast.kind]
+	var forward_extent: float = Space.BODY_HALF_LENGTH[beast.kind]
+	var head := beast.position+axis*forward_extent
+	var rear := beast.position-axis*forward_extent*0.55
+	var point := Space.blade_contact(from,tip,head,top,radius*0.82)
+	return point if point != Vector3.INF else Space.blade_contact(from,tip,rear,top*0.81,radius)
+
+func request_art() -> void:
+	if not is_instance_valid(world.companion) or world.skill_cd > 0.0 or world.boarding():
+		return
+	if not is_instance_valid(world.target) or Space.flat(world.target.position-world.player.position).length() > 10.0:
+		world.notify("靠近异兽，再唤伙伴出招。")
+		return
+	var partner: Beast = world.companion
+	if partner.move_age >= 0.0:
+		return
+	var skill_wait: float = [3.0,3.8,4.5][partner.kind]
+	world.skill_cd = skill_wait
+	ally_target = world.target
+	ally_wait = 1.85
+	if world.mounted:
+		start_move(partner,ally_target.position,ally_target)
+
+func follow(partner: Beast, destination: Vector3, delta: float) -> void:
+	if partner.move_age >= 0.0:
+		advance_move(partner,world.player.position,delta)
+		return
+	if is_instance_valid(ally_target) and ally_wait > 0.0:
+		var away := (ally_target.position-partner.position).slide(Vector3.UP)
+		if away.length() <= float(ALLY_START_RANGE[partner.kind]):
+			start_move(partner,ally_target.position,ally_target)
+			return
+		ally_wait -= delta
+		destination = ally_target.position
+	elif ally_target != null or ally_wait > 0.0:
+		ally_target = null
+		ally_wait = 0.0
+	if world.bond_settle > 0.0:
+		partner.moving = 0.0
+		return
+	var path := (destination-partner.position).slide(Vector3.UP)
+	if path.length() < 0.35:
+		partner.moving = 0.0
+		return
+	turn(partner,world.heading(path),delta)
+	var motion := minf(path.length(),minf(10.2,maxf(1.8,path.length()*4))*delta)
+	move_beast(partner,partner.position+path.normalized()*motion,delta)
+
+func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
+	beast.cooldown = maxf(0.0,beast.cooldown-delta)
+	beast.recovery = maxf(0.0,beast.recovery-delta)
+	beast.ember_mark = maxf(0.0,beast.ember_mark-delta)
+	beast.stagger = maxf(0.0,beast.stagger-delta)
+	vfx.update_mark(beast,beast.ember_mark)
+	if beast.stagger > 0.0 and beast.move_age < 0.0:
+		move_beast(beast,beast.position+beast.impulse*delta,delta)
+		beast.impulse = beast.impulse.move_toward(Vector3.ZERO,27.0*delta)
+		beast.moving = 0.0
+		return
+	if beast.move_age >= 0.0:
+		advance_move(beast,floor_pos,delta)
+		return
+	if beast.recovery > 0.0:
+		beast.moving = 0.0
+		return
+	var to_player := (floor_pos-beast.position).slide(Vector3.UP)
+	var distance := to_player.length()
+	var aggro: bool = distance < (13.5 if beast.kind == 2 else 10.5) and (beast.kind == 2 or beast.hp < Beast.HEALTH[beast.kind]-1)
+	if aggro:
+		turn(beast,world.heading(to_player),delta)
+		var range_limit: float = START_RANGE[beast.kind]
+		var cue_distance := player_gap(beast.position,floor_pos,distance)
+		var facing := (-beast.global_basis.z.normalized()).dot(to_player.normalized())
+		if cue_distance <= range_limit and facing > 0.60 and beast.cooldown <= 0.0:
+			start_move(beast,floor_pos)
+		elif cue_distance > range_limit*0.75:
+			var speed := (3.75 if beast.kind == 2 else 2.55)*(0.63 if beast.ember_mark > 0.0 else 1.0)
+			move_beast(beast,beast.position+to_player.normalized()*speed*delta,delta)
+		else:
+			beast.moving = 0.0
+		return
+	var a: float = world.t*0.33+beast.id
+	var goal := beast.home+Vector3(cos(a),0,sin(a))*1.8
+	var path := (goal-beast.position).slide(Vector3.UP)
+	if path.length_squared() > 0.05 and distance > 5.4:
+		turn(beast,world.heading(path),delta*0.36)
+	move_beast(beast,beast.position+path.normalized()*minf(path.length()*1.2,1.2)*delta,delta)
+
+func start_move(beast: Beast, goal: Vector3, victim: Beast = null) -> void:
+	var direction := (goal-beast.position).slide(Vector3.UP).normalized()
+	if direction.length_squared() < 0.01:
+		direction = -beast.global_basis.z.normalized()
+	var desired_yaw: float = world.heading(direction)
+	if world.body_fits(beast.position,desired_yaw,beast.kind,blockers(beast.position,beast)):
+		beast.rotation.y = desired_yaw
+	else:
+		direction = -beast.global_basis.z.normalized()
+	beast.move_age = 0.0
+	beast.move_phase = 0.0
+	beast.move_impact = false
+	beast.move_hit = false
+	beast.windup = IMPACT[beast.kind]
+	beast.move_from = beast.position
+	beast.move_end = Land.grounded(beast.position+direction*float(REACH[beast.kind]))
+	beast.move_target = victim
+	beast.moving = 0.0
+	if not beast.owned:
+		vfx.tell(beast.kind,beast.move_from,beast.move_end,WIDTH[beast.kind],beast.windup,beast)
+	world.play_sound(["fox_draw","deer_draw","stone_draw"][beast.kind],beast.position)
+
+func mounted_rush(partner: Beast) -> Vector3:
+	if partner.kind == 0 and partner.move_age >= 0.25 and partner.move_age < float(IMPACT[0]):
+		return (partner.move_end-partner.move_from).slide(Vector3.UP).normalized()
+	return Vector3.ZERO
+
+func advance_move(beast: Beast, floor_pos: Vector3, delta: float) -> void:
+	var prev := beast.move_age
+	beast.move_age += delta
+	var impact: float = IMPACT[beast.kind]
+	var finish: float = FINISH[beast.kind]
+	beast.windup = maxf(0.0,impact-beast.move_age)
+	beast.moving = 0.0
+	if beast.move_age < impact:
+		beast.move_phase = smoothstep(0.0,impact*0.72,beast.move_age)
+	else:
+		beast.move_phase = -(1.0-smoothstep(impact,finish,beast.move_age))
+	if beast.kind == 0 and beast.move_age >= 0.26 and prev < impact:
+		if not (beast.owned and world.mounted):
+			var progress := smoothstep(0.24,impact,beast.move_age)
+			move_beast(beast,beast.move_from.lerp(beast.move_end,progress),delta)
+		beast.move_phase = -0.77
+	if not beast.move_impact and beast.move_age >= impact:
+		beast.move_impact = true
+		contact(beast,floor_pos)
+	if beast.move_age >= finish:
+		beast.move_age = -1.0
+		beast.move_phase = 0.0
+		beast.windup = 0.0
+		beast.cooldown = [1.25,1.7,1.45][beast.kind]
+		beast.recovery = 1.82 if beast.kind == 0 and not beast.owned else 0.16
+		if beast.owned:
+			ally_target = null
+			ally_wait = 0.0
+
+func motion_contact(beast: Beast, at: Vector3, radius: float) -> bool:
+	var facing := (beast.move_end-beast.move_from).slide(Vector3.UP).normalized()
+	match beast.kind:
+		0:
+			var muzzle := beast.position+facing*0.98
+			return Space.lane_contact(at,beast.move_from+facing*0.34,muzzle,WIDTH[0],radius)
+		1:
+			return Space.lane_contact(at,beast.move_from+facing*0.92,beast.move_end,WIDTH[1],radius)
+	return Space.flat(at-beast.move_end).length_squared() <= pow(float(WIDTH[2])+radius,2)
+
+func contact(beast: Beast, floor_pos: Vector3) -> void:
+	var direction := (beast.move_end-beast.move_from).slide(Vector3.UP).normalized()
+	var sound_at := beast.position
+	match beast.kind:
+		0:
+			vfx.fox_rush(beast.move_from,beast.position+direction*1.03)
+		1:
+			vfx.deer_wave(beast.move_from,beast.move_end,world.player.position if beast.owned else Vector3.INF)
+		2:
+			sound_at = beast.move_end
+			vfx.stone_slam(sound_at,WIDTH[2])
+	world.play_sound(["fox_slice","deer_ring","stone_slam"][beast.kind],sound_at)
+	if beast.owned:
+		resolve_ally_art(beast,direction)
+	elif reaches_player(beast,floor_pos) and world.invuln <= 0.0:
+		beast.move_hit = true
+		world.take_hit([13.0,13.0,22.0][beast.kind],direction,beast.kind)
+	else:
+		avoided[beast.kind] += 1
+
+func reaches_player(beast: Beast, floor_pos: Vector3) -> bool:
+	if world.mounted:
+		for shape in Space.body(floor_pos,world.companion.rotation.y,world.active):
+			if motion_contact(beast,shape,shape.y):
+				return true
+		return false
+	return motion_contact(beast,floor_pos,Space.WALK_RADIUS)
+
+func player_gap(from: Vector3, at: Vector3, distance: float) -> float:
+	if world.mounted:
+		for shape in Space.body(at,world.companion.rotation.y,world.active):
+			var gap := Space.flat(from-shape).length()-shape.y+Space.WALK_RADIUS
+			distance = minf(distance,gap)
+	return distance
+
+func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
+	arts_cast[beast.kind] += 1
+	if beast.kind == 1:
+		world.hp = minf(100.0,world.hp+12.0)
+	var enemy: Beast = beast.move_target
+	if not is_instance_valid(enemy) or not world.beasts.has(enemy):
+		return
+	var radius: float = Space.BODY_RADIUS[enemy.kind]
+	var body := Space.body(enemy.position,enemy.rotation.y,enemy.kind)
+	if not motion_contact(beast,body[0],radius) and not motion_contact(beast,body[1],radius):
+		return
+	arts_hit[beast.kind] += 1
+	if beast.kind == 0:
+		enemy.ember_mark = 2.4
+		vfx.update_mark(enemy,2.4)
+	elif beast.kind == 2 and enemy.windup > 0.0:
+		interrupts += 1
+		enemy.move_age = -1.0
+		enemy.windup = 0.0
+		enemy.move_phase = 0.0
+		enemy.cooldown = 1.35
+		vfx.cancel_tell(enemy)
+		vfx.weapon_hit(enemy.position+Vector3.UP*1.45,direction,true)
+		world.play_sound("break_stone",enemy.position)
+		world.notify("玄岩崩 · 打断蓄力",1.65)
+	var record: Dictionary = world.party[beast.kind]
+	var amount: float = [29.0,25.0,41.0][beast.kind]
+	var force: float = [0.80,0.28,1.48][beast.kind]
+	world.damage(enemy,amount+float(record.level-1)*7.0,direction,force)
+	world.gain_xp(beast.kind,1)
+
+func reset_input() -> void:
+	staff_age = -1.0
+	recovery_hold = 0.0
+	ally_target = null
+	ally_wait = 0.0

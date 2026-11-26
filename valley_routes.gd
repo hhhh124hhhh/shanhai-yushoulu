@@ -15,6 +15,7 @@ static func build(world: Node3D) -> void:
 		var at := L.ground(x,EMBER_GAP.z+sin(i*2.3)*0.35)
 		F.oval(world,at+Vector3.UP*0.66,Vector3(1.39,1.17+0.42*sin(i*1.7),1.27),slate).rotation.z = sin(i*2.0)*0.24
 		F.oval(world,at+Vector3(0.26,1.27,0.09),Vector3(0.78,0.44,0.75),moss)
+		world.register_obstacle(at,1.05)
 	for side in [-1.0,1.0]:
 		var post := L.grounded(EMBER_GAP+Vector3(side*1.30,0,0))
 		F.beam(world,post,post+Vector3.UP*1.42,0.19,0.14,Color("#7c4538"))

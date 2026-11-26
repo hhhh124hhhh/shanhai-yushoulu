@@ -7,6 +7,7 @@ const SOOT = Color("#30202d")
 const BRASS = Color("#efa757")
 const LEATHER = Color("#252c37")
 const PALETTE = preload("res://fox_coat.gdshader")
+const LAND = preload("res://landscape.gd")
 
 static var shared_mesh: ArrayMesh
 static var shared_skin: Skin
@@ -204,9 +205,9 @@ func add_tack(saddle: Node3D) -> void:
 	forms.oval(saddle,Vector3(0,1.75,-0.07),Vector3(0.43,0.12,0.56),BRASS)
 	forms.oval(saddle,Vector3(0,1.82,-0.08),Vector3(0.39,0.115,0.46),LEATHER)
 	for side in [-1.0,1.0]:
-		forms.arc(saddle,[Vector3(side*0.34,1.78,0.09),Vector3(side*0.46,1.42,0.09),Vector3(side*0.42,1.13,0.02)],0.026,BRASS)
-		forms.oval(saddle,Vector3(side*0.43,1.13,0.015),Vector3(0.085,0.056,0.13),LEATHER)
-		forms.arc(saddle,[Vector3(side*0.25,1.82,-0.35),Vector3(side*0.28,1.96,-0.65),Vector3(side*0.26,1.86,-0.99)],0.020,LEATHER)
+		forms.arc(saddle,[Vector3(side*0.31,1.80,0.11),Vector3(side*0.51,1.56,0.07),Vector3(side*0.56,1.36,-0.02)],0.026,BRASS)
+		forms.oval(saddle,Vector3(side*0.56,1.36,-0.02),Vector3(0.082,0.044,0.13),LEATHER)
+		forms.arc(saddle,[Vector3(side*0.25,1.83,-0.21),Vector3(side*0.31,2.18,-0.46),Vector3(side*0.28,2.02,-0.71),Vector3(side*0.25,1.86,-1.11)],0.021,LEATHER)
 
 func pose(phase: float, gait: float, stride: float, windup: float, lunge: float, hit: float, slope: float, bank: float) -> void:
 	var crouch := smoothstep(0.0,0.55,windup)
@@ -226,3 +227,34 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 		set_bone_pose_rotation(pair.x, Quaternion.from_euler(Vector3(sin(wave)*0.09+stride*0.15,cos(wave*0.8)*0.12-bank*0.9,sin(wave)*0.075)))
 		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18,cos(wave-0.7)*0.12,0.0)))
 		set_bone_pose_rotation(pair.z, Quaternion(Vector3.RIGHT,sin(wave-1.5)*0.23))
+
+func plant_on_ground(gait: float, stride: float, push: float) -> void:
+	if push > 0.63:
+		return
+	var influence := 1.0-smoothstep(0.12,0.64,push)
+	# Solve the bent leg toward a terrain-sampled stance or the lifted swing path.
+	for i in range(leg_joints.size()):
+		var pair := leg_joints[i]
+		var hip := origins[pair.x]
+		var knee := origins[pair.y]
+		var paw := Vector3(knee.x,0.12,hip.z-0.06)
+		var u := fposmod((gait+(PI if i in [1,2] else 0.0))/TAU,1.0)
+		var lift := sin(PI*smoothstep(0.59,1.0,u))*stride*0.38
+		var foot_z := lerpf(-0.46,0.46,u/0.59) if u < 0.59 else lerpf(0.46,-0.46,smoothstep(0.59,1.0,u))
+		var wanted := to_global(paw+Vector3(0,0,foot_z*stride))
+		wanted.y = LAND.elevation(wanted.x,wanted.z)+0.115+lift
+		var offset := to_local(wanted)-hip
+		var upper_rest := knee-hip
+		var lower_rest := paw-knee
+		var upper_length := upper_rest.length()
+		var lower_length := lower_rest.length()
+		var axis := offset.normalized()
+		var distance := clampf(offset.length(),0.28,upper_length+lower_length-0.016)
+		var along := (upper_length*upper_length+distance*distance-lower_length*lower_length)/(2.0*distance)
+		var knee_side := Vector3(0,0,-1.0 if i%2 == 1 else 1.0).slide(axis).normalized()
+		var upper_axis := axis*along+knee_side*sqrt(maxf(0.0,upper_length*upper_length-along*along))
+		var lower_axis := axis*distance-upper_axis
+		var upper_rotation := Quaternion(upper_rest.normalized(),upper_axis.normalized())
+		var lower_rotation := Quaternion(lower_rest.normalized(),(upper_rotation.inverse()*lower_axis).normalized())
+		set_bone_pose_rotation(pair.x,get_bone_pose_rotation(pair.x).slerp(upper_rotation,influence))
+		set_bone_pose_rotation(pair.y,get_bone_pose_rotation(pair.y).slerp(lower_rotation,influence))

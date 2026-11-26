@@ -92,6 +92,8 @@ static func make(root: Node3D) -> Array[Node3D]:
 		if absf(x-9*sin((z-13)*0.07))>5.5:
 			var s := rng.randf_range(0.35,1.4)
 			F.oval(root,ground(x,z),Vector3(s,s*0.52,s*0.85),Color("#415d64")).rotation.y = rng.randf()*TAU
+			if s >= 0.62:
+				root.register_obstacle(ground(x,z),s*0.76)
 	meadow(root,rng)
 	var markers: Array[Node3D] = []
 	for i in range(SHRINES.size()):
@@ -127,9 +129,12 @@ static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius
 	mountain.material_override = mountain_mat
 
 static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
+	root.register_obstacle(at,0.26*s)
 	var t := F.pivot(root,at)
 	t.scale = Vector3.ONE*s
 	t.rotation.y = rng.randf()*TAU
+	var trunk := Transform3D(Basis.from_scale(Vector3(0.34,2.35,0.34)*s),t.to_global(Vector3(-0.18,2.12,0.04)))
+	root.register_camera_volume(trunk)
 	var bark := Color("#51363e")
 	var end := Vector3(0.36,4.45,0)
 	F.beam(t,Vector3.ZERO,Vector3(-0.44,2.25,0.12),0.34,0.22,bark)
@@ -140,7 +145,8 @@ static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float
 		F.beam(t,Vector3(-0.38,2.12+i*0.26,0),v,0.105,0.04,bark)
 		for n in range(3):
 			var hue := Color("#943d42").lerp(Color("#ff8f58"),rng.randf())
-			F.oval(t,v+Vector3(rng.randf_range(-0.8,0.8),n*0.24,rng.randf_range(-0.8,0.8)),Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54)),hue)
+			var crown := F.oval(t,v+Vector3(rng.randf_range(-0.8,0.8),n*0.24,rng.randf_range(-0.8,0.8)),Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54)),hue)
+			root.register_camera_volume(crown.global_transform)
 
 static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 	var st := SurfaceTool.new()

@@ -6,8 +6,11 @@ const Beast = preload("res://beast.gd")
 const Traveler = preload("res://traveler.gd")
 const Hud = preload("res://hud.gd")
 const Demo = preload("res://showcase.gd")
+const CombatDemo = preload("res://combat_showcase.gd")
 const Score = preload("res://score.gd")
 const Routes = preload("res://valley_routes.gd")
+const Combat = preload("res://combat.gd")
+const Space = preload("res://combat_space.gd")
 const SPAWNS = [
 	Vector3(-2,0,3),Vector3(-15,0,-8),Vector3(-28,0,-32),Vector3(14,0,-40),
 	Vector3(25,0,-51),Vector3(34,0,-62),Vector3(-25,0,-59),Vector3(32,0,-78),
@@ -15,18 +18,21 @@ const SPAWNS = [
 ]
 const SPECIES = [0,0,0,0,1,1,1,2,2,2,2]
 const SKILLS = ["烛火旋","风枝回响","玄岩崩"]
-const SAVE = "user://journey-v03.json"
-const DEMO_SAVE = "user://showcase-v03.json"
+const SAVE = "user://journey-combat.json"
+const PREVIOUS_SAVE = "user://journey-v03.json"
+const DEMO_SAVE = "user://showcase-combat.json"
 
 var player: Traveler
 var hud: Hud
 var camera: Camera3D
 var showcase: Demo
+var combat: Combat
 var beasts: Array[Beast] = []
 var companion: Beast
 var target: Beast
 var orbs: Array[Node3D]
 var effects: Array[Dictionary] = []
+var falling: Array[Dictionary] = []
 var party := {}
 var seen := {}
 var claimed := {}
@@ -49,7 +55,6 @@ var dodge_cd := 0.0
 var dodge_time := 0.0
 var dodge_dir := Vector3.ZERO
 var invuln := 0.0
-var action := 0.0
 var toast_time := 0.0
 var focus_time := 0.0
 var yaw := 0.0
@@ -60,20 +65,31 @@ var capture_on := false
 var voices: Array[AudioStreamPlayer3D] = []
 var voice_index := 0
 var tones := {}
-var mount_time := 0.0
-var mount_origin := Vector3.ZERO
 var presentation_yaw := 0.0
 var footstep_time := 0.0
 var bond_settle := 0.0
+var spatial_obstacles: Array[Vector3] = []
+var camera_volumes: Array[Dictionary] = []
+var board_t := -1.0
+var board_up := true
+var board_origin := Vector3.ZERO
+var board_ground := Vector3.ZERO
+var board_side := 0.0
+var rider_blend := 0.0
+var queued_partner := -1
+var recoil := 0.0
+var knock := Vector3.ZERO
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	demo_mode = "--showcase" in args
+	var combat_demo := "--combat-showcase" in args
+	demo_mode = "--showcase" in args or combat_demo
 	portrait = "--portrait" in args
 	if portrait:
 		get_tree().root.content_scale_size = Vector2i(540,960)
 	orbs = L.make(self)
 	Routes.build(self)
+	combat = Combat.new(self)
 	player = Traveler.new()
 	add_child(player)
 	player.build()
@@ -94,7 +110,7 @@ func _ready() -> void:
 		for i in range(8):
 			var voice := AudioStreamPlayer3D.new()
 			voice.unit_size = 11.0
-			voice.volume_db = -5.0
+			voice.volume_db = -2.0
 			add_child(voice)
 			voices.append(voice)
 		prepare_audio()
@@ -105,7 +121,7 @@ func _ready() -> void:
 	set_companion(active)
 	update_camera(0.0,true)
 	if demo_mode:
-		showcase = Demo.new()
+		showcase = CombatDemo.new() if combat_demo else Demo.new()
 		showcase.start(self)
 	else:
 		if party.is_empty():
@@ -170,7 +186,8 @@ func _physics_process(delta: float) -> void:
 	dodge_cd = maxf(0,dodge_cd-delta)
 	dodge_time = maxf(0,dodge_time-delta)
 	invuln = maxf(0,invuln-delta)
-	action = maxf(0,action-delta*3.8)
+	recoil = move_toward(recoil,0.0,delta*4.0)
+	knock = knock.move_toward(Vector3.ZERO,delta*21.0)
 	toast_time = maxf(0,toast_time-delta)
 	focus_time = maxf(0,focus_time-delta)
 	bond_settle = maxf(0,bond_settle-delta)
@@ -191,35 +208,51 @@ func _physics_process(delta: float) -> void:
 	var speed := 5.9 if sprint else 3.9
 	if mounted:
 		speed = [11.4,14.6,10.2][active] if sprint else [8.0,9.7,7.4][active]
-		if mount_time < 0.42:
-			speed *= smoothstep(0.12,0.42,mount_time)
 	var in_wind := Routes.in_crosswind(player.position)
 	if in_wind and not (mounted and active == 1):
 		speed *= 0.57
 		direction = direction.lerp(Vector3.LEFT,direction.length()*0.18)
 	if dodge_time > 0:
 		speed = 14.5
+	var locked := combat.staff_age >= 0.0
+	if locked and dodge_time <= 0.0:
+		speed *= 0.27
+		player.rotation.y = lerp_angle(player.rotation.y,combat.staff_yaw,1.0-exp(-delta*23.0))
+	var rushing := false
+	if mounted and not boarding() and companion.move_age >= 0.0 and dodge_time <= 0.0:
+		direction = combat.mounted_rush(companion)
+		rushing = direction.length_squared() > 0.01
+		speed = 11.8 if rushing else 0.0
 	velocity = velocity.lerp(direction*speed,1.0-exp(-delta*13.0))
-	if direction.length_squared() > 0.01:
+	if direction.length_squared() > 0.01 and not locked:
 		player.rotation.y = lerp_angle(player.rotation.y,heading(direction),1.0-exp(-delta*13.0))
-	var next := player.position+velocity*delta
+	var floor_pos := L.grounded(companion.position if mounted else player.position)
+	var old_floor := floor_pos
+	var next := floor_pos+(velocity+knock)*delta
 	next.x = clampf(next.x,-53,53)
 	next.z = clampf(next.z,-119,38)
-	next = Routes.constrain(player.position,next,mounted and active == 0)
-	var floor_pos := L.grounded(next)
-	player.position = floor_pos
-	if is_instance_valid(companion):
-		update_companion(delta,floor_pos)
-	player.animate(delta,velocity.length(),mounted,action,clampf(mount_time/0.42,0,1))
-	if not mounted:
-		mount_time = 0.0
+	if boarding():
+		velocity = Vector3.ZERO
+		floor_pos = advance_boarding(delta)
+	else:
+		next = combat.player_move(floor_pos,next,mounted)
+		next = Routes.constrain(floor_pos,next,mounted and active == 0)
+		floor_pos = L.grounded(next)
+		player.position = floor_pos
+		if is_instance_valid(companion):
+			update_companion(delta,floor_pos,Space.flat(floor_pos-old_floor).length()/delta,rushing)
+	var traveled := Space.flat(floor_pos-old_floor).length()/delta if not boarding() else 0.0
+	player.animate(delta,traveled,rider_blend,combat.staff_pose(delta),recoil,board_side if boarding() else 0.0)
+	combat.trace_staff()
 	footstep_time -= delta
-	if velocity.length() > 1.6 and footstep_time <= 0.0:
+	if traveled > 1.6 and footstep_time <= 0.0:
 		footstep_time = 0.38 if mounted else 0.29
 		play_sound("hoof" if mounted else "foot",floor_pos)
 	update_wild(delta,floor_pos)
 	update_camera(delta)
 	update_effects(delta)
+	update_falls(delta)
+	combat.vfx.advance(delta)
 	update_hud()
 	for i in range(orbs.size()):
 		orbs[i].position.y = 1.82+sin(t*2.3+i)*0.29
@@ -237,143 +270,112 @@ func update_camera(delta: float, instant := false) -> void:
 	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance).rotated(Vector3.UP,yaw)
 	var desired := look+orbit
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
+	var open_fraction := camera_clearance(look,desired)
+	desired = look.lerp(desired,open_fraction)
 	var blend := 1.0 if instant else 1.0-exp(-delta*9.0)
+	if open_fraction < 0.99:
+		blend = maxf(blend,0.74)
 	camera.position = camera.position.lerp(desired,blend)
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
 	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0),blend)
 
-func update_companion(delta: float, floor_pos: Vector3) -> void:
+func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: bool) -> void:
 	if mounted:
-		mount_time += delta
-		var blend := smoothstep(0.0,0.34,mount_time)
 		var angular_change := angle_difference(presentation_yaw,player.rotation.y)
-		companion.position = mount_origin.lerp(floor_pos,blend)
-		companion.bank = lerpf(companion.bank,clampf(angular_change*1.45,-0.23,0.23),1.0-exp(-delta*9.0))
-		companion.rotation.y = player.rotation.y
-		presentation_yaw = player.rotation.y
-		companion.moving = velocity.length()
-		var ahead := floor_pos+Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)*0.9
-		companion.slope = lerpf(companion.slope,atan2(L.elevation(ahead.x,ahead.z)-floor_pos.y,0.9),1.0-exp(-delta*9.0))
-		companion.animate(delta)
-		var seat := companion.seat()
-		player.position.y = lerpf(floor_pos.y,seat.y,blend)+sin(PI*blend)*0.55
-		player.set_saddle_offset((seat-floor_pos).rotated(Vector3.UP,-player.rotation.y)*blend,companion.slope*blend,companion.bank*blend)
-		return
+		companion.position = floor_pos
+		if companion.move_age < 0.0:
+			combat.turn(companion,player.rotation.y,delta*2.8)
+		else:
+			combat.advance_move(companion,floor_pos,delta)
+		presentation_yaw = companion.rotation.y
+		companion.bank = lerpf(companion.bank,clampf(angular_change*1.25,-0.17,0.17),1.0-exp(-delta*9.0))
+		companion.moving = speed if companion.move_age < 0.0 or rushing else 0.0
+		update_beast_pose(companion,delta)
+		player.rotation.y = companion.rotation.y if combat.staff_age < 0.0 else player.rotation.y
+		player.position = rider_root(companion.seat())
+		player.set_saddle_offset(Vector3.ZERO,companion.slope,companion.bank)
+		rider_blend = 1.0
 	else:
 		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
 		companion.bank = lerpf(companion.bank,0.0,delta*8.0)
-		companion.slope = lerpf(companion.slope,0.0,delta*8.0)
-		var behind := L.grounded(floor_pos+Vector3(2.1,0,1.3).rotated(Vector3.UP,player.rotation.y))
-		var d := companion.position.distance_to(behind)
-		companion.moving = 0.0
-		if d > 0.45 and bond_settle <= 0.0:
-			var v := behind-companion.position
-			companion.moving = minf(10,d*3.7)
-			companion.position = L.grounded(companion.position.move_toward(behind,delta*companion.moving))
-			companion.rotation.y = lerp_angle(companion.rotation.y,heading(v),delta*7.0)
-		companion.animate(delta)
+		var behind := L.grounded(floor_pos+Vector3(2.48,0,1.79).rotated(Vector3.UP,player.rotation.y))
+		combat.follow(companion,behind,delta)
+		update_beast_pose(companion,delta)
+		rider_blend = 0.0
+
+func update_beast_pose(beast: Beast, delta: float) -> void:
+	var ahead := Vector3.FORWARD.rotated(Vector3.UP,beast.rotation.y)*0.72
+	var rise := L.grounded(beast.position+ahead).y-L.grounded(beast.position-ahead).y
+	beast.slope = lerpf(beast.slope,atan2(rise,1.44),1.0-exp(-delta*10.0))
+	beast.animate(delta)
+
+func rider_root(seat: Vector3) -> Vector3:
+	return seat-Vector3.UP*0.755
+
+func register_obstacle(at: Vector3, radius: float) -> void:
+	spatial_obstacles.append(Space.disc(at,radius))
+
+func register_camera_volume(shape: Transform3D) -> void:
+	camera_volumes.append({"center":shape.origin,"inverse":shape.affine_inverse()})
+
+func camera_clearance(from: Vector3, to: Vector3) -> float:
+	var ray := to-from
+	var middle := from+ray*0.5
+	var search_radius := pow(ray.length()*0.50+3.1,2)
+	var best := 1.0
+	for volume in camera_volumes:
+		if middle.distance_squared_to(volume.center) > search_radius:
+			continue
+		var inverse: Transform3D = volume.inverse
+		var start: Vector3 = inverse*from
+		var vector: Vector3 = inverse*to-start
+		var c := start.length_squared()-1.0
+		var a := vector.length_squared()
+		var b := start.dot(vector)
+		var discriminant := b*b-a*c
+		if c <= 0.0 or a < 0.001 or b >= 0.0 or discriminant < 0.0:
+			continue
+		var fraction := (-b-sqrt(discriminant))/a
+		if fraction > 0.0 and fraction < best:
+			best = maxf(0.29,fraction-0.06)
+	return best
 
 func update_wild(delta: float, floor_pos: Vector3) -> void:
 	target = null
 	var closest := 12.0
 	for beast in beasts:
 		var d := floor_pos.distance_to(beast.position)
-		if d < closest:
+		var facing := Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
+		var approach := (beast.position-floor_pos).slide(Vector3.UP).normalized()
+		var score := d+(1.65 if facing.dot(approach) < 0.0 else 0.0)
+		if d < 12.0 and score < closest:
 			target = beast
-			closest = d
+			closest = score
 		if d < 9 and not beast.seen:
 			beast.seen = true
 			if not seen.has(beast.kind):
 				seen[beast.kind] = true
 				notify("图鉴发现 · "+Beast.NAMES[beast.kind])
-		beast.cooldown = maxf(0,beast.cooldown-delta)
-		beast.recovery = maxf(0,beast.recovery-delta)
-		beast.ember_mark = maxf(0,beast.ember_mark-delta)
-		var aggro: bool = d < (14.0 if beast.kind == 2 else 11.0) and (beast.kind == 2 or beast.hp < Beast.HEALTH[beast.kind]-1)
-		if beast.windup > 0:
-			beast.windup -= delta
-			beast.moving = 0
-			if beast.windup <= 0:
-				beast.lunge = 1
-				beast.recovery = 1.85 if beast.kind == 0 else 1.10
-				beast.cooldown = 2.2 if beast.kind == 2 else 2.9
-				effect(beast.position,Color("#e67a69"),3.0 if beast.kind != 2 else 4.0,0.42)
-				play_sound("beat",beast.position)
-				if d < (4.1 if beast.kind == 2 else 3.1) and invuln <= 0:
-					hp -= 22 if beast.kind == 2 else 13
-					invuln = 0.48
-					if hp <= 0:
-						retreat()
-		elif aggro:
-			var v := floor_pos-beast.position
-			beast.rotation.y = lerp_angle(beast.rotation.y,heading(v),delta*7)
-			beast.moving = 0
-			if d > 2.55:
-				beast.moving = (4.0 if beast.kind == 2 else 2.35)*(0.56 if beast.ember_mark > 0 else 1.0)
-				beast.position = L.grounded(beast.position.move_toward(floor_pos,beast.moving*delta))
-			elif beast.cooldown <= 0:
-				beast.windup = 0.72 if beast.kind == 2 else 0.89
-				effect(beast.position,Color("#df6b5b"),3.0 if beast.kind != 2 else 4.0,beast.windup,false)
-		else:
-			var a := t*0.33+beast.id
-			var roam := beast.home+Vector3(cos(a),0,sin(a))*1.8
-			var v := roam-beast.position
-			beast.moving = minf(v.length()*1.2,1.2)
-			beast.position = L.grounded(beast.position.move_toward(roam,beast.moving*delta))
-			if v.length_squared() > 0.05 and d > 6:
-				beast.rotation.y = lerp_angle(beast.rotation.y,heading(v),delta*2)
-		beast.animate(delta)
+		combat.update_wild(beast,floor_pos,delta)
+		update_beast_pose(beast,delta)
 
 func strike() -> void:
-	if attack_cd > 0:
-		return
-	attack_cd = 0.55
-	action = 1.0
-	var around := L.grounded(player.position)
-	play_sound("strike")
-	effect(around,Color("#ffce84"),2.8,0.32)
-	if is_instance_valid(target) and around.distance_to(target.position) < 4.0:
-		var combo := target.ember_mark > 0
-		if combo:
-			target.ember_mark = 0.0
-			effect(target.position,Color("#ffd58c"),2.25,0.48)
-			play_sound("ember",target.position)
-			notify("击破余烬 · 追击",1.3)
-		damage(target,(24.0 if mounted else 21.0)+(13.0 if combo else 0.0))
+	combat.start_staff()
 
 func skill() -> void:
-	if not is_instance_valid(companion) or skill_cd > 0:
-		return
-	if not is_instance_valid(target) or L.grounded(player.position).distance_to(target.position) > 10:
-		notify("靠近异兽，再唤伙伴出招。")
-		return
-	var enemy := target
-	var record: Dictionary = party[active]
-	skill_cd = [3.0,3.8,4.5][active]
-	companion.lunge = 1
-	companion.rotation.y = heading(enemy.position-companion.position)
-	if not mounted:
-		companion.position = L.grounded(enemy.position.move_toward(companion.position,1.95))
-	effect(enemy.position,Beast.COLORS[active],4.1,0.63)
-	effect(companion.position,Beast.COLORS[active],2.4,0.37)
-	projectile(companion.position+Vector3.UP*1.1,enemy.position+Vector3.UP*1.05,Beast.COLORS[active],0.26)
-	play_sound(["ember","wind","beat"][active],enemy.position)
-	var hint: String = [" · 杖击引爆余烬"," · 恢复旅人体力"," · 打断蓄力"][active]
-	notify(SKILLS[active]+hint,1.6)
-	if active == 0:
-		enemy.ember_mark = 2.4
-	if active == 1:
-		hp = minf(100,hp+12)
-	if active == 2:
-		enemy.windup = 0
-		enemy.cooldown = 1.3
-	damage(enemy,[29.0,25.0,41.0][active]+float(record.level-1)*7.0)
-	gain_xp(active,1)
+	combat.request_art()
 
-func damage(enemy: Beast, amount: float) -> void:
+func damage(enemy: Beast, amount: float, direction: Vector3, force: float) -> void:
 	enemy.hp = maxf(0,enemy.hp-amount)
-	enemy.hit = 1.0
+	enemy.hit = minf(1.25,force+0.37)
+	var flank := enemy.global_basis.x.dot(direction)
+	enemy.hit_from = clampf(flank+0.47,-1.0,1.0)
+	enemy.pose_hold = 0.041 if force >= 0.51 and enemy.move_age < 0.0 else 0.0
+	var braced := enemy.kind == 2 and enemy.move_age >= 0.0
+	if not braced and enemy.move_age < 0.0:
+		enemy.stagger = 0.19+force*0.16
+		enemy.impulse = direction*(1.7+force*3.2)*(0.64 if enemy.kind == 2 else 1.0)
 	if enemy.hp <= 0:
 		if enemy.id == 8:
 			victory = true
@@ -384,7 +386,16 @@ func damage(enemy: Beast, amount: float) -> void:
 		fruit += 1
 		if active >= 0:
 			gain_xp(active,2)
-		remove_beast(enemy)
+		remove_beast(enemy,true)
+
+func take_hit(amount: float, from: Vector3, species: int) -> void:
+	hp -= amount
+	invuln = 0.50
+	recoil = [0.61,0.40,1.0][species]
+	knock = from*float([3.2,2.0,5.2][species])
+	play_sound("hurt_stone" if species == 2 else "hurt_light")
+	if hp <= 0.0:
+		retreat()
 
 func nearby_shrine() -> int:
 	for i in range(L.SHRINES.size()):
@@ -436,8 +447,9 @@ func attempt_bond() -> void:
 		bonded.lunge = 0.0
 		bonded.moving = 0.0
 		bonded.windup = 0.0
-		if is_instance_valid(bonded.fox):
-			bonded.fox.add_tack(bonded.fox.socket)
+		bonded.move_phase = 0.0
+		bonded.move_age = -1.0
+		bonded.add_tack()
 		companion = bonded
 		active = species
 		bond_settle = 0.75
@@ -445,11 +457,30 @@ func attempt_bond() -> void:
 		remove_beast(bonded)
 	notify("结契成功 · "+Beast.NAMES[species],3.6)
 
-func remove_beast(enemy: Beast) -> void:
+func remove_beast(enemy: Beast, knocked_out := false) -> void:
+	combat.vfx.update_mark(enemy,0.0)
+	combat.vfx.cancel_tell(enemy)
 	beasts.erase(enemy)
 	if target == enemy:
 		target = null
-	enemy.queue_free()
+	if knocked_out:
+		var fall_direction := -1.0 if enemy.hit_from < 0.0 else 1.0
+		falling.append({"beast":enemy,"age":0.0,"direction":fall_direction,"start":enemy.rig.rotation})
+	else:
+		enemy.queue_free()
+
+func update_falls(delta: float) -> void:
+	for index in range(falling.size()-1,-1,-1):
+		var fall := falling[index]
+		fall.age += delta
+		var body: Beast = fall.beast
+		var collapse := smoothstep(0.0,0.36,fall.age)
+		body.rig.rotation = fall.start+Vector3(-0.17,0,0.60*float(fall.direction))*collapse
+		body.rig.position.y = -0.32*collapse
+		body.rig.scale = Vector3.ONE*(1.0-smoothstep(0.36,0.64,fall.age))
+		if fall.age >= 0.64:
+			body.queue_free()
+			falling.remove_at(index)
 
 func attune(index: int) -> void:
 	if index == 3 and not victory:
@@ -472,12 +503,21 @@ func retreat() -> void:
 	player.position = L.grounded(L.SHRINES[checkpoint]+Vector3(0,0,4))
 	hp = 100
 	mounted = false
+	board_t = -1.0
+	rider_blend = 0.0
+	queued_partner = -1
+	velocity = Vector3.ZERO
+	knock = Vector3.ZERO
+	combat.reset_input()
 	invuln = 2.5
 	tokens = maxi(tokens,3)
 	notify("驿火把你唤回 · 旅程继续",3.6)
 
 func set_companion(species: int) -> void:
 	mounted = false
+	board_t = -1.0
+	rider_blend = 0.0
+	combat.reset_input()
 	if is_instance_valid(companion):
 		companion.queue_free()
 		companion = null
@@ -486,33 +526,106 @@ func set_companion(species: int) -> void:
 		companion = Beast.new()
 		add_child(companion)
 		companion.build(active,true)
-		companion.position = L.grounded(player.position+Vector3(1.9,0,0.8))
 		companion.rotation.y = player.rotation.y
+		var center := L.grounded(player.position)
+		var obstacles := combat.blockers(center,companion)
+		for offset in [Vector3(2.48,0,1.69),Vector3(-2.48,0,1.69),Vector3(0,0,3.8),Vector3(0,0,-4.1)]:
+			var spot := L.grounded(center+offset.rotated(Vector3.UP,player.rotation.y))
+			if body_fits(spot,companion.rotation.y,active,obstacles):
+				companion.position = spot
+				return
+		companion.position = L.grounded(center+Vector3(0,0,5.2).rotated(Vector3.UP,player.rotation.y))
 
 func cycle() -> void:
+	if boarding():
+		return
 	for i in range(1,4):
 		var k := posmod(active+i,3)
 		if party.has(k):
 			if k != active:
+				if mounted:
+					if begin_boarding(false):
+						queued_partner = k
+					return
 				set_companion(k)
 				notify(Beast.NAMES[k]+" · 出战")
 			return
 
 func ride() -> void:
-	if active < 0:
+	if not is_instance_valid(companion):
 		notify("结契后即可骑乘。")
 		return
-	mounted = not mounted
-	mount_time = 0.0
-	if mounted:
-		mount_origin = companion.position
-		presentation_yaw = player.rotation.y
+	begin_boarding(not mounted)
+
+func boarding() -> bool:
+	return board_t >= 0.0
+
+func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector3]) -> bool:
+	for sphere in Space.body(at,heading_y,kind):
+		if not Space.clear(sphere,sphere.y,obstacles):
+			return false
+	return true
+
+func begin_boarding(up: bool) -> bool:
+	if boarding() or companion.move_age >= 0.0 or combat.staff_age >= 0.0 or dodge_time > 0.0:
+		return false
+	var from := L.grounded(player.position)
+	if up and Space.flat(from-companion.position).length() > 4.9:
+		notify("先靠近伙伴，再从侧面上鞍。")
+		return false
+	var right := companion.global_basis.x.normalized()
+	var preferred := -1.0 if right.dot(from-companion.position) < 0.0 else 1.0
+	var obstacles := combat.blockers(companion.position,companion,false)
+	for side in [preferred,-preferred]:
+		var point := L.grounded(companion.position+right*side*(float(Space.BODY_RADIUS[active])+0.70))
+		if not Space.clear(point,Space.WALK_RADIUS+0.06,obstacles):
+			continue
+		if up and Space.flat(Space.move(from,point,Space.WALK_RADIUS,combat.blockers(from,null,false))-point).length() > 0.18:
+			continue
+		board_origin = from
+		board_ground = point
+		board_side = side
+		board_up = up
+		board_t = 0.0
+		player.saddle_kind = active
+		velocity = Vector3.ZERO
+		play_sound("grip",companion.position)
+		return true
+	notify("这里侧面受阻，换个位置再上下鞍。")
+	return false
+
+func advance_boarding(delta: float) -> Vector3:
+	board_t += delta
+	var duration := 0.88 if board_up else 0.57
+	var progress := clampf(board_t/duration,0.0,1.0)
+	var approach := 0.32 if board_up else 0.0
+	var climb := smoothstep(approach,1.0,progress) if board_up else 1.0-smoothstep(0.0,1.0,progress)
+	companion.moving = 0.0
+	update_beast_pose(companion,delta)
+	var seat := rider_root(companion.seat())
+	if progress < approach:
+		player.position = L.grounded(board_origin.lerp(board_ground,smoothstep(0.0,approach,progress)))
 	else:
-		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
-	play_sound("step")
-	if mounted:
-		effect(L.grounded(player.position),Beast.COLORS[active],2.8,0.52)
-	notify(("骑乘 · " if mounted else "同行 · ")+Beast.NAMES[active],1.6)
+		player.position = board_ground.lerp(seat,smoothstep(0.34,0.92,climb))
+		player.position.y = lerpf(board_ground.y,seat.y,smoothstep(0.05,0.84,climb))+sin(PI*climb)*0.29
+	var facing := companion.rotation.y
+	if progress < approach and board_origin.distance_squared_to(board_ground) > 0.15:
+		facing = heading(board_ground-board_origin)
+	player.rotation.y = lerp_angle(player.rotation.y,facing,1.0-exp(-delta*20.0))
+	rider_blend = smoothstep(0.22,0.90,climb)
+	player.set_saddle_offset(Vector3.ZERO,companion.slope*rider_blend,companion.bank*rider_blend)
+	if progress >= 1.0:
+		mounted = board_up
+		board_t = -1.0
+		presentation_yaw = companion.rotation.y
+		play_sound("saddle" if mounted else "foot",player.position)
+		notify(("骑乘 · " if mounted else "同行 · ")+Beast.NAMES[active],1.6)
+		if queued_partner >= 0:
+			var species := queued_partner
+			queued_partner = -1
+			set_companion(species)
+			notify(Beast.NAMES[species]+" · 出战")
+	return companion.position if mounted else L.grounded(player.position)
 
 func feed() -> void:
 	if active < 0 or fruit <= 0:
@@ -535,8 +648,11 @@ func gain_xp(species: int, amount: int) -> void:
 		record.level += 1
 
 func dodge() -> void:
-	if dodge_cd > 0:
+	if dodge_cd > 0 or boarding():
 		return
+	if combat.staff_age >= 0.0 and not mounted:
+		combat.staff_age = -1.0
+		combat.recovery_hold = 0.0
 	dodge_cd = 0.85
 	dodge_time = 0.23
 	invuln = 0.35
@@ -606,7 +722,7 @@ func update_hud() -> void:
 			hint = "J  杖击引爆余烬"
 			title += " · 余烬"
 		if target.windup > 0:
-			hint = "异兽蓄力   Space  闪避"
+			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点"][target.kind]
 		hud.show_target(title,hint,ratio)
 	else:
 		hud.show_target("","",-1)
@@ -653,6 +769,8 @@ func pack_keys(source: Dictionary) -> Dictionary:
 
 func load_game() -> bool:
 	var path := DEMO_SAVE if demo_mode else SAVE
+	if not demo_mode and not FileAccess.file_exists(path):
+		path = PREVIOUS_SAVE
 	if not FileAccess.file_exists(path):
 		return false
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -737,10 +855,16 @@ func update_effects(delta: float) -> void:
 
 func prepare_audio() -> void:
 	var specs := {
-		"strike":[196.0,0.19,0.38], "bond":[392.0,0.79,0.04],
-		"beat":[87.0,0.33,0.27], "step":[158.0,0.24,0.27],
-		"ember":[234.0,0.45,0.39], "wind":[312.0,0.59,0.28],
-		"hoof":[110.0,0.15,0.48], "foot":[122.0,0.093,0.81],
+		"bond":[392.0,0.79,0.04,0.40], "step":[158.0,0.24,0.27,0.50],
+		"hoof":[102.0,0.15,0.48,0.35], "foot":[122.0,0.093,0.81,0.27],
+		"grip":[152.0,0.13,0.79,0.27], "saddle":[123.0,0.24,0.68,0.39],
+		"staff_air":[192.0,0.19,0.88,0.50], "staff_hit":[217.0,0.17,0.63,0.87],
+		"staff_rock":[315.0,0.23,0.76,0.82], "ember_break":[481.0,0.31,0.59,0.89],
+		"fox_draw":[218.0,0.29,0.71,0.61], "fox_slice":[321.0,0.31,0.90,0.79],
+		"deer_draw":[348.0,0.50,0.07,0.47], "deer_ring":[518.0,0.73,0.04,0.74],
+		"stone_draw":[54.0,0.64,0.33,0.62], "stone_slam":[79.0,0.64,0.77,1.0],
+		"break_stone":[254.0,0.38,0.82,0.83],
+		"hurt_light":[127.0,0.16,0.38,0.52], "hurt_stone":[56.0,0.37,0.46,0.75],
 	}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7303
@@ -749,16 +873,28 @@ func prepare_audio() -> void:
 		var freq: float = specs[key][0]
 		var duration: float = specs[key][1]
 		bytes.resize(int(22050*duration)*2)
+		var memory := 0.0
 		for i in range(bytes.size()/2):
 			var x := float(i)/22050
-			var env := minf(x*155,1.0)*pow(1.0-x/duration,2.5)
-			var noise: float = rng.randf_range(-1.0,1.0)*float(specs[key][2])*pow(1.0-x/duration,3.0)
-			var wave := 0.51*sin(TAU*x*freq*(1.0-x*0.56))+0.21*sin(TAU*x*freq*1.51)
-			if key == "bond" or key == "wind":
-				wave += 0.29*sin(TAU*x*freq*2.01)+0.13*sin(TAU*x*freq*3.02)
-			if key == "foot" or key == "hoof":
-				wave *= 0.35
-			bytes.encode_s16(i*2,int((wave+noise)*env*9800))
+			var u := x/duration
+			var env := minf(x*230.0,1.0)*pow(1.0-u,2.3)
+			var raw := rng.randf_range(-1.0,1.0)
+			memory = lerpf(memory,raw,0.087)
+			var noise := (raw*0.49+memory*1.4)*float(specs[key][2])
+			var wave := 0.51*sin(TAU*x*freq*(1.0-u*0.44))+0.21*sin(TAU*x*freq*1.51)
+			if key.ends_with("_draw") or key == "staff_air":
+				env = sin(PI*u)*smoothstep(0.0,0.32,u)
+			if key.begins_with("deer") or key == "bond":
+				wave = 0.56*sin(TAU*x*freq)+0.22*sin(TAU*x*freq*1.498+sin(x*12.0))+0.13*sin(TAU*x*freq*2.01)
+			elif key == "stone_slam":
+				wave += 0.56*sin(TAU*x*38.0)*(1.0-u)+noise*sin(TAU*u*7.0)*0.43
+			elif key == "staff_air" or key == "fox_slice" or key == "fox_draw":
+				wave = wave*0.19+(raw-memory)*float(specs[key][2])*0.61
+				noise *= 0.58
+			if key == "staff_rock" or key == "staff_hit":
+				wave += 0.29*sin(TAU*x*freq*3.96)*exp(-x*38.0)
+			var value := clampf((wave+noise)*env*float(specs[key][3]),-1.0,1.0)
+			bytes.encode_s16(i*2,int(value*23900.0))
 		var sample := AudioStreamWAV.new()
 		sample.format = AudioStreamWAV.FORMAT_16_BITS
 		sample.mix_rate = 22050
@@ -771,5 +907,6 @@ func play_sound(key: String, at := Vector3.INF) -> void:
 	var voice := voices[voice_index]
 	voice_index = (voice_index+1)%voices.size()
 	voice.global_position = player.position if at == Vector3.INF else at
+	voice.pitch_scale = 0.98+float(voice_index%5)*0.016
 	voice.stream = tones[key]
 	voice.play()

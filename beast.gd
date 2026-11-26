@@ -30,6 +30,19 @@ var bank := 0.0
 var slope := 0.0
 var recovery := 0.0
 var ember_mark := 0.0
+var knees: Array[Node3D] = []
+var saddle: Node3D
+var move_age := -1.0
+var move_phase := 0.0
+var move_from := Vector3.ZERO
+var move_end := Vector3.ZERO
+var move_target: Node3D
+var move_impact := false
+var move_hit := false
+var stagger := 0.0
+var impulse := Vector3.ZERO
+var hit_from := 0.0
+var pose_hold := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -72,8 +85,10 @@ func build(species: int, companion := false) -> void:
 			var leg := F.pivot(rig, Vector3(0.37*side,tall-0.10,rear*0.60))
 			var length := tall-0.18
 			F.oval(leg, Vector3(0,-length*0.29,0), Vector3(0.22,0.41,0.25),fur)
-			F.beam(leg,Vector3(0,-length*0.87,0.06),Vector3(0,-length*0.35,0.13),0.10,0.16,dark)
-			F.oval(leg,Vector3(0,-length,-0.06),Vector3(0.15,0.12,0.23),dark)
+			var knee := F.pivot(leg,Vector3(0,-length*0.42,0.10))
+			F.beam(knee,Vector3(0,-length*0.45,-0.04),Vector3.ZERO,0.10,0.16,dark)
+			F.oval(knee,Vector3(0,-length*0.58,-0.16),Vector3(0.15,0.12,0.23),dark)
+			knees.append(knee)
 			legs.append(leg)
 		for i in range(3):
 			F.oval(rig,Vector3(side*(0.54-i*0.023),tall+0.22-i*0.13,0.16+i*0.23),Vector3(0.07,0.083,0.16),gold)
@@ -93,29 +108,55 @@ func build(species: int, companion := false) -> void:
 		F.oval(tail, tip+Vector3(0,-0.22,-0.15),Vector3(0.114,0.32,0.14),gold).rotation.x = 0.58
 		tails.append(tail)
 	scale = Vector3.ONE * [1.12,1.26,1.53][kind]
+	saddle = F.pivot(rig,Vector3(0,tall+0.51,0.02))
+	if companion:
+		add_tack()
+
+func add_tack() -> void:
+	if is_instance_valid(fox):
+		fox.add_tack(fox.socket)
+		return
+	var leather := Color("#32313a")
+	var brass := Color("#d99b60")
+	F.oval(saddle,Vector3(0,-0.075,0),Vector3(0.56,0.10,0.47),brass)
+	F.oval(saddle,Vector3(0,-0.015,-0.02),Vector3(0.48,0.088,0.43),leather)
+	for side in [-1.0,1.0]:
+		F.arc(saddle,[Vector3(side*0.31,-0.03,-0.24),Vector3(side*0.37,0.06,-0.61),Vector3(side*0.30,0.18,-0.94)],0.025,leather)
 
 func animate(delta: float) -> void:
+	if pose_hold > 0.0:
+		pose_hold = maxf(0.0,pose_hold-delta)
+		return
 	phase += delta
 	gait += delta*(3.0+moving*1.3)
 	var stride := clampf(moving*0.21,0,0.78)
+	var anticipation := move_phase if move_phase >= 0.0 else 0.0
+	var follow_through := -move_phase if move_phase < 0.0 else 0.0
 	if is_instance_valid(fox):
-		fox.pose(phase, gait, stride, windup, lunge, hit, slope, bank)
+		fox.pose(phase,gait,stride,anticipation*0.5,follow_through,hit*hit_from,slope,bank)
+		fox.plant_on_ground(gait,stride,follow_through)
 		hit = move_toward(hit,0,delta*3.8)
 		lunge = move_toward(lunge,0,delta*3.6)
 		return
-	rig.position.y = sin(phase*2.5)*0.032 + absf(sin(gait))*stride*0.13
-	rig.rotation.x = (0.19 if windup > 0 else 0.0)-lunge*0.19
-	rig.rotation.z = sin(gait)*stride*0.054+hit*0.18
-	head.rotation.x = sin(phase*2.9)*0.04-windup*0.18+lunge*0.25
+	var deer := kind == 1
+	var lift := anticipation*(0.34 if deer else 0.51)-follow_through*(0.03 if deer else 0.28)
+	rig.position.y = sin(phase*2.5)*0.024+absf(sin(gait))*stride*0.08+lift
+	rig.rotation.x = slope+anticipation*(0.21 if deer else 0.38)-follow_through*(0.10 if deer else 0.24)
+	rig.rotation.z = bank+sin(gait)*stride*0.043+hit*hit_from*0.14
+	head.rotation.x = sin(phase*2.9)*0.04+anticipation*(0.29 if deer else -0.25)-follow_through*(0.32 if deer else 0.10)
+	head.rotation.y = sin(phase*2.3)*follow_through*0.26 if deer else -hit*hit_from*0.22
 	for i in range(legs.size()):
-		legs[i].rotation.x = sin(gait+(PI if i == 1 or i == 2 else 0.0))*stride
+		var fore := i%2 == 0
+		var step := sin(gait+(PI if i == 1 or i == 2 else 0.0))*stride
+		legs[i].rotation.x = step+(anticipation*(0.91 if deer else 0.82)-follow_through*0.37 if fore else -anticipation*0.19)
+		knees[i].rotation.x = maxf(0.0,-step)*0.63+(anticipation*(-0.92 if deer else -0.71) if fore else 0.0)
 	for i in range(tails.size()):
-		tails[i].rotation.x = sin(phase*3.2+i*0.55)*0.15-stride*0.20
-		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13
+		tails[i].rotation.x = sin(phase*3.2+i*0.55)*0.15-stride*0.20-anticipation*0.27
+		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16
 	hit = move_toward(hit,0,delta*3.8)
 	lunge = move_toward(lunge,0,delta*3.6)
 
 func seat() -> Vector3:
 	if is_instance_valid(fox):
-		return fox.socket.to_global(Vector3(0,1.08,-0.11))
-	return global_position+Vector3.UP*([1.60,2.22,2.64][kind]+rig.position.y)
+		return fox.socket.to_global(Vector3(0,1.89,-0.07))
+	return saddle.to_global(Vector3.UP*0.063)
