@@ -18,6 +18,8 @@ var geometry: SurfaceTool
 var neck: int
 var skull: int
 var tail_focus := 0.0
+var attention := 0.0
+var vigilance := 0.0
 var tail_joints: Array[Vector3i] = []
 var leg_joints: Array[Vector2i] = []
 var socket: BoneAttachment3D
@@ -215,8 +217,8 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 	var streaming := maxf(tail_focus,lunge)
 	position.y = sin(phase*3.0)*0.025 + sin(gait*2.0)*stride*0.050-crouch*0.23+lunge*0.19
 	rotation = Vector3(slope+crouch*0.19-lunge*0.27, 0, bank+hit*0.12)
-	set_bone_pose_rotation(neck, Quaternion(Vector3.RIGHT,0.09*sin(phase*2.8)-crouch*0.27+lunge*0.20))
-	set_bone_pose_rotation(skull, Quaternion(Vector3.UP,0.08*sin(phase*1.7)) * Quaternion(Vector3.RIGHT,0.06*sin(phase*3.2)+crouch*0.14))
+	set_bone_pose_rotation(neck, Quaternion(Vector3.RIGHT,0.09*sin(phase*2.8)-crouch*0.27+lunge*0.20-vigilance*0.095))
+	set_bone_pose_rotation(skull, Quaternion(Vector3.UP,0.08*sin(phase*1.7)+attention*(1.0-crouch*0.76)) * Quaternion(Vector3.RIGHT,0.06*sin(phase*3.2)+crouch*0.14))
 	for i in range(leg_joints.size()):
 		var pair := leg_joints[i]
 		var hind := i%2 == 1

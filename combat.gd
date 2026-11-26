@@ -2,6 +2,7 @@ extends RefCounted
 
 const Space = preload("res://combat_space.gd")
 const Motion = preload("res://combat_motion.gd")
+const PartnerBrain = preload("res://partner_brain.gd")
 const Guardian = preload("res://guardian.gd")
 const FX = preload("res://combat_fx.gd")
 const Land = preload("res://landscape.gd")
@@ -17,6 +18,7 @@ const ALLY_START_RANGE := [3.75,5.3,4.65]
 var world: Node3D
 var vfx: FX
 var guardian: Guardian
+var brain: PartnerBrain
 var staff_age := -1.0
 var staff_yaw := 0.0
 var staff_hit := false
@@ -38,6 +40,8 @@ func _init(host: Node3D) -> void:
 	world.add_child(vfx)
 	guardian = Guardian.new(world,self)
 	world.add_child(guardian)
+	brain = PartnerBrain.new(world,self)
+	world.add_child(brain)
 
 func blockers(at: Vector3, omit: Node3D, include_player := true) -> Array[Vector3]:
 	var result: Array[Vector3] = []
@@ -202,7 +206,7 @@ func request_art() -> void:
 		world.notify("靠近异兽，再唤伙伴出招。")
 		return
 	var partner: Beast = world.companion
-	if partner.move_age >= 0.0:
+	if partner.move_age >= 0.0 and not partner.autonomous_move:
 		return
 	var skill_wait: float = [3.0,3.8,4.5][partner.kind]
 	world.skill_cd = skill_wait
@@ -279,7 +283,7 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		turn(beast,world.heading(path),delta*0.36)
 	move_beast(beast,beast.position+path.normalized()*minf(path.length()*1.2,1.2)*delta,delta)
 
-func start_move(beast: Beast, goal: Vector3, victim: Beast = null) -> void:
+func start_move(beast: Beast, goal: Vector3, victim: Beast = null, autonomous := false) -> void:
 	var direction := (goal-beast.position).slide(Vector3.UP).normalized()
 	if direction.length_squared() < 0.01:
 		direction = -beast.global_basis.z.normalized()
@@ -299,6 +303,7 @@ func start_move(beast: Beast, goal: Vector3, victim: Beast = null) -> void:
 	beast.move_from = beast.position
 	beast.move_end = Land.grounded(beast.position+direction*float(REACH[beast.kind]))
 	beast.move_target = victim
+	beast.autonomous_move = autonomous
 	beast.moving = 0.0
 	if not beast.owned:
 		vfx.tell(beast.kind,beast.move_from,beast.move_end,WIDTH[beast.kind],beast.windup,beast)
@@ -334,9 +339,10 @@ func advance_move(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		beast.windup = 0.0
 		beast.cooldown = [1.25,1.7,1.45][beast.kind]
 		beast.recovery = 1.82 if beast.kind == 0 and not beast.owned else 0.16
-		if beast.owned:
+		if beast.owned and not beast.autonomous_move:
 			ally_target = null
 			ally_wait = 0.0
+		beast.autonomous_move = false
 
 func motion_contact(beast: Beast, at: Vector3, radius: float) -> bool:
 	var facing := (beast.move_end-beast.move_from).slide(Vector3.UP).normalized()
@@ -384,7 +390,13 @@ func player_gap(from: Vector3, at: Vector3, distance: float) -> float:
 	return distance
 
 func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
-	arts_cast[beast.kind] += 1
+	var autonomous := beast.autonomous_move
+	if not autonomous:
+		arts_cast[beast.kind] += 1
+	if autonomous and beast.kind == 1:
+		if is_instance_valid(beast.move_target) and beast.move_target.id == 8 and Space.flat(beast.position-world.player.position).length() < 4.65:
+			guardian.arm_ward(world.player.position,true)
+		return
 	if beast.kind == 1:
 		world.hp = minf(100.0,world.hp+12.0)
 		if is_instance_valid(beast.move_target) and beast.move_target.id == 8:
@@ -396,14 +408,17 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 	var body := Space.body(enemy.position,enemy.rotation.y,enemy.kind)
 	if not motion_contact(beast,body[0],radius) and not motion_contact(beast,body[1],radius):
 		return
-	arts_hit[beast.kind] += 1
+	if autonomous:
+		brain.hits[beast.kind] += 1
+	else:
+		arts_hit[beast.kind] += 1
 	if enemy.id == 8 and beast.kind != 1:
 		var facing_contact := enemy.position-direction*0.77
 		var point := facing_contact+Vector3.UP*(0.44 if beast.kind == 2 else 1.25)
 		world.contact_feedback(3 if beast.kind == 2 else 5,point,direction)
 		if beast.kind == 2:
 			beast.pending_pose_hold = Motion.STOP[3]
-	if beast.kind == 0:
+	if beast.kind == 0 and not autonomous:
 		enemy.ember_mark = 3.1 if enemy.id == 8 else 2.4
 		vfx.update_mark(enemy,enemy.ember_mark)
 		if enemy.id == 8 and world.mounted:
@@ -411,7 +426,10 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 			guardian.landed_vault = false
 			world.notify("余烬命中 · R 跃鞍，J 截击",2.0)
 	elif beast.kind == 2 and enemy.windup > 0.0:
-		interrupts += 1
+		if autonomous:
+			brain.interrupts += 1
+		else:
+			interrupts += 1
 		enemy.move_age = -1.0
 		enemy.windup = 0.0
 		enemy.move_phase = 0.0
@@ -420,6 +438,11 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		vfx.weapon_hit(enemy.position+Vector3.UP*1.45,direction,true)
 		world.play_sound("break_stone",enemy.position)
 		world.notify("玄岩崩 · 打断蓄力",1.65)
+	if autonomous:
+		if enemy.id == 8:
+			guardian.add_posture(enemy,14.0 if beast.kind == 0 else 27.0)
+		world.damage(enemy,9.0 if beast.kind == 0 else 16.0,direction,0.42 if beast.kind == 0 else 1.04)
+		return
 	if enemy.id == 8:
 		guardian.add_posture(enemy,[31.0,18.0,66.0][beast.kind])
 	var record: Dictionary = world.party[beast.kind]
@@ -430,6 +453,7 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 
 func reset_input() -> void:
 	guardian.ward = 0.0
+	guardian.autonomous_ward = false
 	guardian.riposte = 0.0
 	guardian.vault = 0.0
 	guardian.landed_vault = false

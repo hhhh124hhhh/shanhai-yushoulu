@@ -50,6 +50,10 @@ var contact_recoil := 0.0
 var recoil_axis := Vector3.ZERO
 var brace_pose := 0.0
 var tail_focus := 0.0
+var autonomous_move := false
+var attention := 0.0
+var vigilance := 0.0
+var yield_pose := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -151,7 +155,9 @@ func animate(delta: float) -> void:
 	var anticipation := move_phase if move_phase >= 0.0 else 0.0
 	var follow_through := -move_phase if move_phase < 0.0 else 0.0
 	if is_instance_valid(fox):
-		fox.tail_focus = tail_focus
+		fox.tail_focus = maxf(tail_focus,yield_pose*0.93)
+		fox.attention = attention
+		fox.vigilance = vigilance
 		fox.pose(phase,gait,stride,anticipation*0.75,follow_through,hit*hit_from,slope,bank)
 		fox.plant_on_ground(gait,stride,follow_through)
 		hit = move_toward(hit,0,delta*3.8)
@@ -166,8 +172,8 @@ func animate(delta: float) -> void:
 	rig.position.y = -guard_pose+sin(phase*2.5)*0.024+absf(sin(gait))*stride*0.08+lift
 	rig.rotation.x = slope+anticipation*(0.21 if deer else 0.38)-follow_through*(0.10 if deer else 0.24)
 	rig.rotation.z = bank+sin(gait)*stride*0.043+hit*hit_from*0.14+mirrored*recoil_amount*0.19
-	rig.position.y -= recoil_amount*0.21+brace_pose*0.20
-	rig.rotation.x += recoil_amount*0.18-brace_pose*0.14
+	rig.position.y -= recoil_amount*0.21+brace_pose*0.20+yield_pose*0.17
+	rig.rotation.x += recoil_amount*0.18-brace_pose*0.14+yield_pose*0.13
 	if deer and owned:
 		rig.position.z += anticipation*0.18
 		rig.rotation.x -= anticipation*0.14
@@ -179,6 +185,11 @@ func animate(delta: float) -> void:
 	head.rotation.x = sin(phase*2.9)*0.04+anticipation*(0.29 if deer else -0.25)-follow_through*(0.32 if deer else 0.10)
 	head.rotation.y = sin(phase*2.3)*follow_through*0.26 if deer else -hit*hit_from*0.37
 	head.rotation.x += recoil_amount*0.35+brace_pose*0.31
+	if owned:
+		var idle_pose := 1.0-maxf(anticipation,follow_through)
+		head.rotation.y += attention*idle_pose*(0.84 if deer else 0.58)
+		head.rotation.x -= vigilance*idle_pose*(0.14 if deer else 0.07)
+		rig.rotation.z += yield_pose*attention*0.20
 	if guard_style == 0:
 		rig.rotation.x = slope-anticipation*0.29+follow_through*0.26
 		head.rotation.x = anticipation*0.32-follow_through*0.22

@@ -1,0 +1,238 @@
+extends Node
+
+const Land = preload("res://landscape.gd")
+const Beast = preload("res://beast.gd")
+const Space = preload("res://combat_space.gd")
+const TEMPO := [3.9, 5.1, 4.8]
+const PACE := [7.35, 5.55, 4.75]
+const LEASH := [8.6, 5.0, 7.6]
+const REACH := [3.74, 5.8, 4.72]
+const FOX_FLANK_ANGLE := 1.25
+
+enum Intent { FOLLOW, WATCH, ORBIT, GUARD, SCREEN, EVADE, ACT }
+
+var world: Node3D
+var combat: RefCounted
+var intent := Intent.FOLLOW
+var goal := Vector3.ZERO
+var last_enemy: Beast
+var threatened_by: Beast
+var next_plan := 0.0
+var side := 1.0
+var following := false
+var pace := 0.0
+var observed := [0.0, 0.0, 0.0]
+var repositioned := [0.0, 0.0, 0.0]
+var avoided_space := [0, 0, 0]
+var cast := [0, 0, 0]
+var hits := [0, 0, 0]
+var protects := 0
+var interrupts := 0
+var next_action := [0.0, 0.0, 0.0]
+
+func _init(host: Node3D, controller: RefCounted) -> void:
+	world = host
+	combat = controller
+
+func change_partner() -> void:
+	intent = Intent.FOLLOW
+	last_enemy = null
+	threatened_by = null
+	next_plan = 0.0
+	following = false
+	pace = 0.0
+
+func hostile(at: Vector3) -> Beast:
+	var enemy: Beast = world.target
+	if not is_instance_valid(enemy) or not world.beasts.has(enemy):
+		return null
+	var nearby := Space.flat(enemy.position-at).length() < 12.3
+	if nearby and (enemy.id == 8 or enemy.windup > 0.0 or enemy.hp < Beast.HEALTH[enemy.kind]-1.0):
+		return enemy
+	return null
+
+func step(partner: Beast, floor_pos: Vector3, delta: float) -> void:
+	var enemy := hostile(floor_pos)
+	var in_danger := false
+	if is_instance_valid(enemy):
+		observed[partner.kind] += delta
+		in_danger = body_threat(enemy,partner.position,partner.rotation.y,partner.kind)
+	if is_instance_valid(enemy) and enemy.windup > 0.0:
+		if in_danger:
+			threatened_by = enemy
+		elif threatened_by == enemy:
+			avoided_space[partner.kind] += 1
+			threatened_by = null
+	else:
+		threatened_by = null
+	var looked_at := floor_pos
+	if is_instance_valid(enemy):
+		looked_at = enemy.position
+		if partner.kind == 1 and enemy.windup <= 0.0:
+			var check_hero := smoothstep(0.28,0.87,sin(world.t*2.35))*0.91
+			looked_at = looked_at.lerp(floor_pos,check_hero)
+	observe(partner,looked_at,is_instance_valid(enemy),delta)
+	if partner.move_age >= 0.0 or (is_instance_valid(combat.ally_target) and combat.ally_wait > 0.0):
+		intent = Intent.ACT
+		pace = move_toward(pace,0.0,delta*18.0)
+		combat.follow(partner,floor_pos,delta)
+		return
+	if world.bond_settle > 0.0:
+		partner.moving = 0.0
+		return
+	if is_instance_valid(enemy) and try_act(partner,enemy,floor_pos,in_danger):
+		return
+	next_plan -= delta
+	if enemy != last_enemy or next_plan <= 0.0 or (in_danger and intent != Intent.EVADE):
+		last_enemy = enemy
+		plan(partner,enemy,floor_pos,in_danger)
+		next_plan = 0.16 if in_danger else 0.29
+	steer(partner,enemy,delta)
+
+func observe(partner: Beast, at: Vector3, alert: bool, delta: float) -> void:
+	var line := (at-partner.position).slide(Vector3.UP)
+	var direction: float = world.heading(line)
+	var scan := sin(world.t*1.72+partner.kind*0.70)*(0.29 if alert else 0.52)
+	var look := angle_difference(partner.rotation.y,direction)+scan*(0.26 if alert else 0.86)
+	if partner.move_age >= 0.0:
+		look *= 0.18
+	partner.attention = lerpf(partner.attention,clampf(look,-0.73,0.73),1.0-exp(-delta*8.0))
+	partner.vigilance = move_toward(partner.vigilance,1.0 if alert else 0.0,delta*2.7)
+	partner.yield_pose = move_toward(partner.yield_pose,1.0 if intent == Intent.EVADE else 0.0,delta*6.5)
+
+func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> bool:
+	if world.t < float(next_action[partner.kind]) or (enemy.id != 8 and enemy.hp <= Beast.HEALTH[enemy.kind]*0.43):
+		return false
+	var distance := Space.flat(enemy.position-partner.position).length()
+	var close_to_hero := Space.flat(floor_pos-partner.position).length()
+	var limit: float = REACH[partner.kind]
+	if distance > limit or close_to_hero > float(LEASH[partner.kind])+0.5:
+		return false
+	var to_hero := (floor_pos-enemy.position).slide(Vector3.UP).normalized()
+	var to_partner := (partner.position-enemy.position).slide(Vector3.UP).normalized()
+	var flank := to_hero.dot(to_partner) < 0.46
+	var player_threat := point_threat(enemy,floor_pos,Space.WALK_RADIUS+0.18)
+	var opportunity := false
+	match partner.kind:
+		0:
+			opportunity = not in_danger and flank and enemy.windup <= 0.0 and enemy.recovery >= 0.29
+		1:
+			opportunity = enemy.id == 8 and player_threat and close_to_hero < 4.55 and enemy.windup > 0.66
+		2:
+			opportunity = enemy.id == 8 and enemy.guard_style == 2 and enemy.windup > 0.84
+	if not opportunity:
+		return false
+	var direction := (enemy.position-partner.position).slide(Vector3.UP).normalized()
+	if partner.kind != 1 and (-partner.global_basis.z.normalized()).dot(direction) < 0.48 and not world.body_fits(partner.position,world.heading(direction),partner.kind,combat.blockers(partner.position,partner)):
+		return false
+	intent = Intent.ACT
+	next_action[partner.kind] = world.t+float(TEMPO[partner.kind])
+	cast[partner.kind] += 1
+	combat.start_move(partner,enemy.position,enemy,true)
+	return true
+
+func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> void:
+	var from_hero := (partner.position-floor_pos).slide(Vector3.UP)
+	if not is_instance_valid(enemy) or from_hero.length() > float(LEASH[partner.kind])+2.0:
+		var heading: float = world.player.rotation.y
+		var forward := Vector3.FORWARD.rotated(Vector3.UP,heading)
+		var lateral := forward.cross(Vector3.UP)
+		if not following:
+			side = -1.0 if lateral.dot(from_hero) < 0.0 else 1.0
+		following = true
+		var mobile: bool = world.velocity.length() > 1.05
+		intent = Intent.FOLLOW if mobile or from_hero.length() > 4.5 else Intent.WATCH
+		goal = floor_pos-forward*(2.35 if mobile else 1.55)+lateral*side*(2.20 if mobile else 2.65)
+		return
+	following = false
+	var axis := (floor_pos-enemy.position).slide(Vector3.UP).normalized()
+	if axis.length_squared() < 0.01:
+		axis = enemy.global_basis.z.normalized()
+	var sideways := axis.cross(Vector3.UP)
+	if absf(sideways.dot(from_hero)) > 1.3:
+		side = signf(sideways.dot(from_hero))
+	var draw: Vector3
+	var distance := Space.flat(floor_pos-enemy.position).length()
+	match partner.kind:
+		0:
+			intent = Intent.ORBIT
+			var range_to_foe := 3.45+0.48*sin(world.t*1.6)
+			draw = enemy.position+axis.rotated(Vector3.UP,side*(FOX_FLANK_ANGLE+0.32*sin(world.t*0.94)))*range_to_foe
+		1:
+			intent = Intent.GUARD
+			draw = floor_pos+axis*(1.1 if enemy.windup <= 0.0 else 0.4)+sideways*side*2.75
+		_:
+			intent = Intent.SCREEN
+			draw = enemy.position+axis*clampf(distance-1.58,3.22,4.40)+sideways*side*2.15
+	if in_danger:
+		intent = Intent.EVADE
+		draw = partner.position+sideways*side*(3.65 if partner.kind == 0 else 2.72)+axis*0.66
+	goal = best_ground(partner,enemy,floor_pos,draw,axis,sideways)
+
+func best_ground(partner: Beast, enemy: Beast, floor_pos: Vector3, draw: Vector3, axis: Vector3, sideways: Vector3) -> Vector3:
+	var origins: Array[Vector3] = [
+		draw, draw+sideways*side*1.4, draw-sideways*side*1.4, draw+axis*1.7,
+		draw-axis*0.94, floor_pos+axis*2.8+sideways*side*2.5, floor_pos+axis*1.4-sideways*side*3.2,
+	]
+	var min_cost := INF
+	var best := partner.position
+	var predicted_yaw := partner.rotation.y
+	for candidate in origins:
+		var hero_gap := Space.flat(floor_pos-candidate).length()
+		if hero_gap < 1.72 or hero_gap > float(LEASH[partner.kind])+0.4:
+			continue
+		var blockers: Array[Vector3] = combat.blockers(candidate,partner)
+		if not world.body_fits(candidate,predicted_yaw,partner.kind,blockers):
+			continue
+		var danger := body_threat(enemy,candidate,predicted_yaw,partner.kind)
+		var in_player_line := Space.lane_contact(candidate,floor_pos,enemy.position,0.38,0.52)
+		var travel := Space.flat(candidate-partner.position).length()
+		var cost := travel*0.46+Space.flat(candidate-draw).length()*0.84
+		cost += 18.0 if danger else 0.0
+		cost += 3.4 if in_player_line else 0.0
+		if cost < min_cost:
+			min_cost = cost
+			best = candidate
+	return Land.grounded(best)
+
+func steer(partner: Beast, enemy: Beast, delta: float) -> void:
+	var displacement := (goal-partner.position).slide(Vector3.UP)
+	if displacement.length() < (0.46 if intent != Intent.EVADE else 0.26):
+		partner.moving = 0.0
+		pace = move_toward(pace,0.0,delta*16.0)
+		if is_instance_valid(enemy):
+			var toward := (enemy.position-partner.position).slide(Vector3.UP)
+			combat.turn(partner,world.heading(toward),delta*(0.73 if partner.kind == 0 else 0.45))
+		return
+	var direction := displacement.normalized()
+	var speed: float = PACE[partner.kind]
+	if intent == Intent.EVADE:
+		speed *= 1.34
+	elif intent == Intent.WATCH:
+		speed *= 0.57
+	pace = move_toward(pace,speed,delta*(27.0 if partner.kind == 0 else 17.0))
+	var pivot := partner.position
+	combat.turn(partner,world.heading(direction),delta*(1.2 if partner.kind == 0 else 0.83))
+	var stride := minf(displacement.length(),pace*delta)
+	combat.move_beast(partner,pivot+direction*stride,delta)
+	if partner.moving < pace*0.33 and stride > 0.026:
+		var sidestep := direction.rotated(Vector3.UP,side*0.91)
+		combat.move_beast(partner,partner.position+sidestep*stride*0.79,delta)
+	repositioned[partner.kind] += Space.flat(partner.position-pivot).length()
+
+func point_threat(enemy: Beast, at: Vector3, radius: float) -> bool:
+	if enemy.windup <= 0.0:
+		return false
+	if enemy.id == 8:
+		return combat.guardian.covers(enemy,at,radius,true)
+	if enemy.kind == 2:
+		return Space.flat(at-enemy.move_end).length() <= float(combat.WIDTH[2])+radius
+	return Space.lane_contact(at,enemy.move_from,enemy.move_end,float(combat.WIDTH[enemy.kind]),radius)
+
+func body_threat(enemy: Beast, at: Vector3, heading: float, kind: int) -> bool:
+	if enemy.windup <= 0.0:
+		return false
+	for shape in Space.body(at,heading,kind):
+		if point_threat(enemy,shape,shape.y):
+			return true
+	return false

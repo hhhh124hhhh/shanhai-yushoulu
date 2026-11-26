@@ -101,7 +101,7 @@ func update(delta: float) -> Vector3:
 			if not healed:
 				if flat_distance(sentry.position) > 5.45:
 					return toward(sentry.position)
-				if world.hp < 99.0 and world.target == sentry and world.skill_cd <= 0.0:
+				if world.target == sentry and world.skill_cd <= 0.0:
 					world.skill()
 				if world.combat.arts_cast[1] == 0:
 					return Vector3.ZERO

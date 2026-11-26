@@ -20,6 +20,7 @@ var facing := Vector3.FORWARD
 var posture := 0.0
 var exposed := 0.0
 var ward := 0.0
+var autonomous_ward := false
 var riposte := 0.0
 var vault := 0.0
 var landed_vault := false
@@ -60,8 +61,19 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 	combat.turn(enemy,world.heading(difference),delta)
 	var pattern: Array = [0,1,2,1,0,2] if enemy.hp > Beast.HEALTH[2]*0.5 else [1,0,2,0,1,2]
 	var next: int = pattern[turn_index%pattern.size()]
-	if gap <= float(RANGE[next]) and enemy.cooldown <= 0.0 and (-enemy.global_basis.z).dot(difference.normalized()) > 0.48:
+	var direction := difference.normalized()
+	var ready := gap <= float(RANGE[next]) and enemy.cooldown <= 0.0
+	var facing_player := (-enemy.global_basis.z).dot(direction) > 0.48
+	if ready and facing_player:
 		begin(enemy,floor_pos,next)
+	elif ready and gap < 5.0:
+		# If the head proxy cannot rotate beside another body, first give the turn room.
+		var turn_side := signf(angle_difference(enemy.rotation.y,world.heading(difference)))
+		var sideways := direction.cross(Vector3.UP)*turn_side
+		var before := enemy.position
+		combat.move_beast(enemy,before+(-direction+sideways*0.42)*2.2*delta,delta)
+		if enemy.moving < 0.45:
+			combat.move_beast(enemy,before-sideways*2.0*delta,delta)
 	elif gap > (float(RANGE[next])*0.82 if enemy.cooldown <= 0.0 else 3.5):
 		combat.move_beast(enemy,enemy.position+difference.normalized()*3.2*delta,delta)
 	else:
@@ -105,11 +117,12 @@ func advance(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		enemy.cooldown = enemy.recovery+0.52
 		enemy.guard_style = -1
 
-func covers(enemy: Beast, point: Vector3, radius: float) -> bool:
+func covers(enemy: Beast, point: Vector3, radius: float, forecast := false) -> bool:
 	var at := Space.flat(point-enemy.move_from)
 	match attack:
 		0:
-			return Space.lane_contact(point,enemy.move_from+facing*0.65,enemy.position+facing*2.25,0.93,radius)
+			var tip := enemy.move_end if forecast else enemy.position
+			return Space.lane_contact(point,enemy.move_from+facing*0.65,tip+facing*2.25,0.93,radius)
 		1:
 			return at.length() <= SWEEP_REACH+radius and (at.length() < 1.0 or Space.flat(facing).dot(at.normalized()) >= cos(HALF_ARC+asin(clampf(radius/at.length(),0.0,0.9))))
 	return Space.flat(point-enemy.move_end).length() <= QUAKE_RADIUS+radius
@@ -125,8 +138,12 @@ func resolve(enemy: Beast, floor_pos: Vector3) -> void:
 	if not touched or world.invuln > 0.0:
 		dodges[attack] += 1
 		return
-	if ward > 0.0 and world.active == 1:
+	var close_guard: bool = is_instance_valid(world.companion) and Space.flat(world.companion.position-floor_pos).length() < 5.1
+	if ward > 0.0 and world.active == 1 and (not autonomous_ward or close_guard):
 		ward = 0.0
+		if autonomous_ward:
+			combat.brain.protects += 1
+		autonomous_ward = false
 		riposte = 3.25
 		braces += 1
 		enemy.recovery = maxf(enemy.recovery,0.85)
@@ -188,8 +205,9 @@ func add_posture(enemy: Beast, amount: float) -> void:
 	world.play_sound("break_stone",enemy.position)
 	world.notify("裂碑狰失衡 · 抢攻",1.8)
 
-func arm_ward(at: Vector3) -> void:
-	ward = 3.1
+func arm_ward(at: Vector3, automatic := false) -> void:
+	ward = 1.35 if automatic else 3.1
+	autonomous_ward = automatic
 	combat.vfx.wind_guard(at,false)
 	world.notify("踏风护势 · 可化解一次守兽重击",2.1)
 

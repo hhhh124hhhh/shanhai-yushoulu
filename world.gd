@@ -7,6 +7,7 @@ const Traveler = preload("res://traveler.gd")
 const Hud = preload("res://hud.gd")
 const Pages = preload("res://game_pages.gd")
 const Demo = preload("res://showcase.gd")
+const PartnerDemo = preload("res://partner_showcase.gd")
 const GuardianDemo = preload("res://guardian_showcase.gd")
 const CombatDemo = preload("res://combat_showcase.gd")
 const Score = preload("res://score.gd")
@@ -111,9 +112,10 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var combat_demo := "--combat-showcase" in args
 	var guardian_demo := "--guardian-showcase" in args
-	hide_combat_hud = guardian_demo and "--clean-combat" in args
+	var partner_demo := "--partner-showcase" in args
+	hide_combat_hud = (guardian_demo or partner_demo) and "--clean-combat" in args
 	menu_capture = "--menu-showcase" in args
-	demo_mode = "--showcase" in args or combat_demo or guardian_demo or menu_capture
+	demo_mode = "--showcase" in args or combat_demo or guardian_demo or partner_demo or menu_capture
 	practice = get_tree().has_meta(ENTER_PRACTICE)
 	if practice:
 		get_tree().remove_meta(ENTER_PRACTICE)
@@ -170,7 +172,12 @@ func _ready() -> void:
 	set_companion(active)
 	update_camera(0.0,true)
 	if demo_mode and not menu_capture:
-		showcase = GuardianDemo.new() if guardian_demo else (CombatDemo.new() if combat_demo else Demo.new())
+		if partner_demo:
+			showcase = PartnerDemo.new()
+		elif guardian_demo:
+			showcase = GuardianDemo.new()
+		else:
+			showcase = CombatDemo.new() if combat_demo else Demo.new()
 		showcase.start(self)
 	elif practice:
 		resume_play()
@@ -336,7 +343,7 @@ func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
 func update_camera(delta: float, instant := false) -> void:
-	combat_view = practice or showcase is GuardianDemo or (is_instance_valid(target) and target.id == 8)
+	combat_view = practice or showcase is GuardianDemo or showcase is PartnerDemo or (is_instance_valid(target) and target.id == 8)
 	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
 	var pulse := sin(PI*camera_contact)*camera_contact
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
@@ -406,6 +413,8 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 	if mounted:
 		var angular_change := angle_difference(presentation_yaw,player.rotation.y)
 		companion.position = floor_pos
+		companion.attention = move_toward(companion.attention,0.0,delta*4.6)
+		companion.yield_pose = move_toward(companion.yield_pose,0.0,delta*4.6)
 		if companion.move_age < 0.0:
 			combat.turn(companion,player.rotation.y,delta*2.8)
 		else:
@@ -421,18 +430,11 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 	else:
 		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
 		companion.bank = lerpf(companion.bank,0.0,delta*8.0)
-		var behind := L.grounded(floor_pos+Vector3(2.48,0,1.79).rotated(Vector3.UP,player.rotation.y))
-		if is_instance_valid(target) and target.id == 8:
-			var forward := (target.position-floor_pos).slide(Vector3.UP).normalized()
-			var side := forward.cross(Vector3.UP)
-			var lane := side.dot(companion.position-floor_pos)
-			var side_sign := -1.0 if lane < -0.15 else 1.0
-			behind = L.grounded(floor_pos-forward*2.38+side*side_sign*3.25)
-		if clear and companion.move_age < 0.0:
+		if clear and companion.move_age < 0.0 and combat.ally_wait <= 0.0:
 			var step := companion_clear_lane*3.8*delta
 			combat.move_beast(companion,companion.position+step,delta)
 		else:
-			combat.follow(companion,behind,delta)
+			combat.brain.step(companion,floor_pos,delta)
 		update_beast_pose(companion,delta)
 		rider_blend = 0.0
 
@@ -664,6 +666,7 @@ func retreat() -> void:
 	notify("驿火把你唤回 · 旅程继续",3.6)
 
 func set_companion(species: int) -> void:
+	combat.brain.change_partner()
 	companion_clear_time = 0.0
 	mounted = false
 	board_t = -1.0
@@ -719,7 +722,9 @@ func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector
 
 func begin_boarding(up: bool) -> bool:
 	var vaulting := not up and active == 0 and combat.guardian.vault > 0.0
-	if boarding() or (companion.move_age >= 0.0 and not (vaulting and companion.move_impact)) or combat.staff_age >= 0.0 or dodge_time > 0.0:
+	var can_interrupt := (vaulting and companion.move_impact) or (up and companion.autonomous_move and not companion.move_impact)
+	var committed := companion.move_age >= 0.0 and not can_interrupt
+	if boarding() or committed or combat.staff_age >= 0.0 or dodge_time > 0.0:
 		return false
 	var from := L.grounded(player.position)
 	if up and Space.flat(from-companion.position).length() > 4.9:
@@ -745,6 +750,11 @@ func begin_boarding(up: bool) -> bool:
 		board_ground = point
 		board_side = side
 		board_up = up
+		if up and companion.autonomous_move and not companion.move_impact:
+			companion.move_age = -1.0
+			companion.move_phase = 0.0
+			companion.windup = 0.0
+			companion.autonomous_move = false
 		board_vault = vaulting
 		if board_vault:
 			companion.move_age = -1.0
