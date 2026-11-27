@@ -14,6 +14,8 @@ const CombatDemo = preload("res://combat_showcase.gd")
 const Score = preload("res://score.gd")
 const Routes = preload("res://valley_routes.gd")
 const Journey = preload("res://valley_journey.gd")
+const EnvironmentArt = preload("res://valley_environment.gd")
+const Topography = preload("res://valley_topography.gd")
 const SliceDemo = preload("res://slice_showcase.gd")
 const Combat = preload("res://combat.gd")
 const Space = preload("res://combat_space.gd")
@@ -112,6 +114,7 @@ var board_vault := false
 var practice := false
 var practice_finish := 0.0
 var journey: Journey
+var environment_art: EnvironmentArt
 var slice_capture_slot := ""
 
 func _ready() -> void:
@@ -147,6 +150,8 @@ func _ready() -> void:
 	Routes.build(self)
 	if journey != null:
 		journey.build(self)
+		environment_art = EnvironmentArt.new()
+		environment_art.build(self)
 	combat = Combat.new(self)
 	combat.guardian.controlled_drill = combat_demo or guardian_demo or partner_demo
 	player = Traveler.new()
@@ -306,6 +311,8 @@ func _physics_process(delta: float) -> void:
 	var speed := (5.35 if sprint else 3.75) if duel else (5.9 if sprint else 3.9)
 	if mounted:
 		speed = [11.4,14.6,10.2][active] if sprint else [8.0,9.7,7.4][active]
+	if environment_art != null and not duel:
+		speed *= Topography.travel_speed(player.position,direction,active if mounted else -1,L)
 	var in_wind := Routes.in_crosswind(player.position)
 	if in_wind and not (mounted and active == 1):
 		speed *= 0.57
@@ -342,6 +349,7 @@ func _physics_process(delta: float) -> void:
 		next = Routes.constrain(floor_pos,next,mounted and active == 0)
 		if journey != null:
 			next = journey.constrain_stone(floor_pos,next)
+			next = Topography.keep_to_bank(floor_pos,next,L)
 		floor_pos = L.grounded(next)
 		player.position = floor_pos
 		if is_instance_valid(companion):
@@ -361,6 +369,7 @@ func _physics_process(delta: float) -> void:
 	update_wild(delta,floor_pos)
 	if journey != null:
 		journey.update(self,old_floor,floor_pos,delta)
+		environment_art.update(floor_pos,t)
 	update_camera(delta)
 	update_effects(delta)
 	update_falls(delta)
@@ -396,14 +405,16 @@ func update_camera(delta: float, instant := false) -> void:
 			if offset.length() < 9.0 and offset.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw)) > 0.54:
 				look += offset.limit_length(4.0)*0.23
 				look.y += (0.13+target.flight*0.24)*(1.0-smoothstep(3.0,9.0,offset.length()))
-	var distance := camera_distance+(0.70 if mounted else 0.0)
+	var exploring_at_speed := environment_art != null and mounted and not combat_view and not boarding()
+	var gait_lens := smoothstep(6.5,14.5,velocity.slide(Vector3.UP).length()) if exploring_at_speed else 0.0
+	var distance := camera_distance+(0.70 if mounted else 0.0)+gait_lens*0.64
 	var read_fox := tactical_camera() and is_instance_valid(companion) and companion.kind == 0 and not mounted
 	if read_fox:
 		distance += 0.44
 	if combat_view:
 		distance += 0.30 if not portrait else 0.95
 		distance += pulse*[0.06,0.14,-0.10,0.20,0.0,0.09][camera_contact_style]
-	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
+	var orbit := Vector3(0,sin(pitch)*distance+1.1-gait_lens*0.18,cos(pitch)*distance)
 	if combat_view:
 		orbit.y += 0.76+(0.26*pulse if camera_contact_style == 3 else 0.0)
 	if read_fox:
@@ -412,14 +423,27 @@ func update_camera(delta: float, instant := false) -> void:
 	camera_shoulder = lerpf(camera_shoulder,shoulder,1.0 if instant else 1.0-exp(-delta*6.0))
 	var desired := look+orbit.rotated(Vector3.UP,yaw+camera_shoulder)
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
-	var open_fraction := camera_clearance(look,desired)
+	var exploring := environment_art != null and not combat_view
+	var open_fraction := exploration_clearance(look,desired) if exploring else camera_clearance(look,desired)
+	var pinched := exploring and open_fraction < 0.83
+	if pinched:
+		var rear := desired-look
+		for angle in [0.0,-0.62,0.62,-1.07,1.07]:
+			var alternate := look+rear.rotated(Vector3.UP,angle)+Vector3.UP*1.68
+			var clearance := exploration_clearance(look,alternate)
+			if clearance > open_fraction+0.12:
+				desired = alternate
+				open_fraction = clearance
+			if open_fraction >= 0.99:
+				break
 	desired = look.lerp(desired,open_fraction)
 	var blend := 1.0 if instant else 1.0-exp(-delta*9.0)
-	if open_fraction < 0.99:
+	if open_fraction < 0.99 or pinched:
 		blend = maxf(blend,0.74)
 	var next_camera := camera.position.lerp(desired,blend)
-	if journey != null and not combat_view:
-		next_camera = look.lerp(next_camera,camera_clearance(look,next_camera))
+	if exploring:
+		var clearance := exploration_clearance(look,next_camera)
+		next_camera = look.lerp(next_camera,clearance)
 	if tactical_camera():
 		# A safe destination can still cross a column mid-shoulder change.
 		next_camera = look.lerp(next_camera,camera_clearance(look,next_camera))
@@ -435,7 +459,18 @@ func update_camera(delta: float, instant := false) -> void:
 	camera.position = next_camera
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
-	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0),blend)
+	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0)+2.4*gait_lens,blend)
+
+func exploration_clearance(look: Vector3, destination: Vector3) -> float:
+	var available := camera_clearance(look,destination)
+	for i in range(1,13):
+		var fraction := float(i)/12.0
+		var sample := look.lerp(destination,fraction)
+		if fraction >= available:
+			break
+		if sample.y < L.elevation(sample.x,sample.z)+0.32:
+			return maxf(0.15,fraction-0.09)
+	return available
 
 func choose_combat_shoulder(look: Vector3, orbit: Vector3) -> float:
 	var candidates: Array[Beast] = [companion,target]
@@ -1021,7 +1056,7 @@ func update_hud() -> void:
 	if shrine >= 0 and not practice and not (is_instance_valid(target) and target.id == 8):
 		hud.show_target(L.REGIONS[shrine],"E  点亮驿火 / 补给 / 存档" if shrine != 2 or not seals.has(2) else "E  补给存档    T  喂灵果",-1)
 	elif trail_index >= 0 and not bond_in_range() and not (is_instance_valid(target) and target.id == 8):
-		hud.show_target(Journey.TRACE_NAMES[trail_index],"E  察看兽迹 / 收得灵果",-1)
+		hud.show_target(Journey.TRACE_NAMES[trail_index],"E  察看兽迹",-1)
 	elif journey != null and journey.near_stone(player.position):
 		hud.show_target("封铃石隙","F  玄岩崩 · 开启石隙" if mounted and active == 2 else "骑乘裂碑狰可开启",-1)
 	elif not close_target and Routes.near_ember_gap(player.position):

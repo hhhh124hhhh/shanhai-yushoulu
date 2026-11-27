@@ -1,12 +1,16 @@
 extends RefCounted
 
 const F = preload("res://forms.gd")
+const Topography = preload("res://valley_topography.gd")
+
+static var sculpted := false
 const START = Vector3(0,0,18)
 const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96)]
 const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门"]
 
 static func elevation(x: float, z: float) -> float:
-	return 1.23*sin(x*0.081+z*0.051)+0.84*cos(z*0.114)+0.45*sin(x*0.17-z*0.09)+2.0*exp(-pow((z+62.0)/22,2)-pow((x-27.0)/23,2))
+	var base := 1.23*sin(x*0.081+z*0.051)+0.84*cos(z*0.114)+0.45*sin(x*0.17-z*0.09)+2.0*exp(-pow((z+62.0)/22,2)-pow((x-27.0)/23,2))
+	return base+Topography.relief(x,z) if sculpted else base
 
 static func ground(x: float, z: float) -> Vector3:
 	return Vector3(x,elevation(x,z),z)
@@ -15,6 +19,7 @@ static func grounded(p: Vector3) -> Vector3:
 	return ground(p.x,p.z)
 
 static func make(root: Node3D, journey := false) -> Array[Node3D]:
+	sculpted = journey
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7726
 	var env := Environment.new()
@@ -33,22 +38,30 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	env.fog_light_color = Color("#b9b8b9")
 	env.fog_density = 0.0085
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if journey:
+		sky.sky_top_color = Color("#263e52")
+		sky.sky_horizon_color = Color("#dab6a2")
+		sky.ground_horizon_color = Color("#90a2a6")
+		env.fog_light_color = Color("#a4afb4")
+		env.fog_density = 0.0105
+		env.ambient_light_energy = 0.51
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	root.add_child(world_env)
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color("#ffdab0")
 	sun.light_energy = 0.91
-	sun.rotation_degrees = Vector3(-30,-57,0)
+	sun.rotation_degrees = Vector3(-27,-68,0) if journey else Vector3(-30,-57,0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 74
 	root.add_child(sun)
 	var terrain := SurfaceTool.new()
 	terrain.begin(Mesh.PRIMITIVE_TRIANGLES)
 	terrain.set_smooth_group(0)
-	for x in range(-58,58,2):
-		for z in range(-124,43,2):
-			for p in [Vector2(x,z),Vector2(x+2,z),Vector2(x,z+2),Vector2(x+2,z),Vector2(x+2,z+2),Vector2(x,z+2)]:
+	var cell := 1 if journey else 2
+	for x in range(-58,58,cell):
+		for z in range(-124,43,cell):
+			for p in [Vector2(x,z),Vector2(x+cell,z),Vector2(x,z+cell),Vector2(x+cell,z),Vector2(x+cell,z+cell),Vector2(x,z+cell)]:
 				var path_center := 9.0*sin((p.y-13)*0.07)
 				var path := smoothstep(5.5,0.7,absf(p.x-path_center))
 				var noise := 0.5+0.34*sin(p.x*0.19+p.y*0.16)+0.15*cos(p.x*0.53-p.y*0.21)

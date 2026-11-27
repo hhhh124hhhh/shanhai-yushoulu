@@ -18,7 +18,8 @@ func start(scene: Node3D) -> void:
 func update(delta: float) -> Vector3:
 	elapsed += delta
 	if elapsed > 145.0:
-		fail("Slice timed out at beat %d, pos=%s hp=%.1f" % [stage,world.player.position,world.hp])
+		var target_hp: float = world.target.hp if is_instance_valid(world.target) else -1.0
+		fail("Slice timed out at beat %d, pos=%s hp=%.1f target_hp=%.1f" % [stage,world.player.position,world.hp,target_hp])
 		return Vector3.ZERO
 	match stage:
 		0:
@@ -63,6 +64,9 @@ func update(delta: float) -> Vector3:
 		6:
 			return inspect_trace(2 if foot_route else 1,7,delta)
 		7:
+			if foot_route and world.player.position.x < 10.5:
+				face(Vector3(11,0,-33),delta,0.96)
+				return follow_path(Vector3(14,0,-46),delta)
 			return travel(Vector3(14,0,-46),2.25,8,delta)
 		8:
 			if flat_distance(Journey.CAMP) > 3.3:
@@ -99,7 +103,7 @@ func update(delta: float) -> Vector3:
 		11:
 			return climb(12)
 		12:
-			return travel(Vector3(28.3,0,-75.3),1.1,14,delta)
+			return inspect_trace(3,26,delta)
 		13:
 			if flat_distance(Journey.LOWER_PATH+Vector3(0,0,-2.5)) > 1.2:
 				return travel(Journey.LOWER_PATH+Vector3(0,0,-2.5),1.2,13,delta)
@@ -115,7 +119,7 @@ func update(delta: float) -> Vector3:
 		16:
 			var guardian := lookup(8)
 			if world.victory:
-				beat(17,"guardian cleared")
+				beat(27 if not zheng_route and world.player.position.x > 3.8 and world.player.position.z > -94.0 else 17,"guardian cleared")
 				return Vector3.ZERO
 			if not is_instance_valid(guardian):
 				fail("Guardian missing before clear")
@@ -180,6 +184,10 @@ func update(delta: float) -> Vector3:
 				beat(24,"zheng opens stone pocket")
 		24:
 			return inspect_trace(5,25,delta)
+		27:
+			return travel(Vector3(0.0,0,-87.4),1.8,17,delta)
+		26:
+			return travel(Vector3(28.3,0,-75.3),1.1,14,delta)
 		25:
 			if not world.save_game(false):
 				fail("Stone route save failed")
@@ -228,6 +236,9 @@ func face(at: Vector3, delta: float, speed: float) -> void:
 func finish() -> void:
 	var desired_bits := 6 if foot_route else 9
 	var notes: Dictionary = world.journey.trail_notes.duplicate()
+	if foot_route and not notes.has(3):
+		fail("Wind habitat discovery missing")
+		return
 	if (world.journey.taken_routes & desired_bits) != desired_bits or not notes.has(0) or not notes.has(2 if foot_route else 1) or not world.journey.rode_fox:
 		fail("Route, trace or first riding proof missing: %d %s" % [world.journey.taken_routes,notes])
 		return

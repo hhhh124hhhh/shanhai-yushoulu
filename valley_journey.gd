@@ -13,8 +13,8 @@ const LOWER_PATH := Vector3(10,0,-68)
 const APPROACH := Vector3(6,0,-81)
 const STONE_GATE := Vector3(-29,0,-43)
 const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47)]
-const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡谷铃结","鹿角引风","守岩爪痕","封在山石里的铃"]
-const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","从这里能眺见听岚台。旧路的铃还在响。","浮叶逆风而上，落在鹿角挂过的地方。","前方的石柱有同样的白痕。守兽曾在这里巡界。","裂碑狰拨开山石，找到了当年巡山人留下的铃。"]
+const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡泽铃结","鹿角引风","守岩爪痕","岩隙里的玉牒"]
+const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","旧铃系在泽岸。顺着迷榖的光，就能望见听岚台。","风把祝余压向西边。鹿踏着坡脊上行，蹄印仍朝向风口。","前方的石柱有同样的白痕。守兽曾在这里巡界。","碑背青色矿脉间嵌着一枚玉牒。雾谷的巡山人把回路刻在这里。"]
 const AMBER := Color("#ffb071")
 const JADE := Color("#a8e4c8")
 const STONE := Color("#576479")
@@ -288,9 +288,9 @@ func look_out(world: Node3D, beast: Node3D, floor_pos: Vector3, delta: float) ->
 	match beast.kind:
 		0:
 			var sweep := sin(day*0.44)
-			offset = Vector3(sweep*1.15,0,-smoothstep(-0.75,0.2,sweep)*1.3)
+			offset = Vector3(sweep*1.58,0,-smoothstep(-0.75,0.2,sweep)*1.6)
 		1:
-			offset = Vector3(sin(day*0.24)*2.1,0,cos(day*0.24)*1.25)
+			offset = Vector3(sin(day*0.24)*2.35,0,cos(day*0.24)*2.25)
 		2:
 			offset = Vector3(sin(day*0.15)*1.45,0,0)
 	beast.home = Land.grounded(world.SPAWNS[beast.id]+offset)
@@ -367,10 +367,28 @@ func nearest_trace(at: Vector3) -> int:
 
 func collect(world: Node3D, index: int) -> void:
 	trail_notes[index] = true
-	world.fruit += 1
+	var yield_text := reward(world,index)
 	world.play_sound("bond",Land.grounded(TRACES[index]))
-	show(TRACE_TEXT[index],5.6)
+	show(TRACE_TEXT[index]+" "+yield_text,5.6)
 	print("SLICE TRACE %d" % index)
+
+func reward(world: Node3D, index: int) -> String:
+	match index:
+		1:
+			world.fruit += 2
+			return "获得灵果 ×2"
+		2:
+			world.tokens += 2
+			return "获得契印 ×2"
+		3:
+			world.fruit += 3
+			return "获得灵果 ×3"
+		5:
+			world.fruit += 2
+			world.tokens += 2
+			return "获得灵果 ×2、契印 ×2"
+	world.fruit += 1
+	return "获得灵果 ×1"
 
 func show(line: String, duration: float) -> void:
 	caption = line
