@@ -50,18 +50,18 @@ void fragment() {
 		wind = max(wind, trail_segment(p, vec2(28.0, -76.0), vec2(6.0, -81.0), 3.0));
 		float flecks = 0.62 + 0.30 * mottling + 0.18 * dust + 0.1 * grain * detail_weight;
 		float boundary = smoothstep(-82.0, -78.0, p.y);
-		vec3 colors = mix(ALBEDO, vec3(0.45, 0.27, 0.18) * flecks, red_path * boundary * 0.88);
-		colors = mix(colors, vec3(0.40, 0.38, 0.32) * flecks, old_path * boundary * 0.85);
+		vec3 colors = mix(ALBEDO, vec3(0.39, 0.235, 0.142) * flecks, red_path * boundary * 0.88);
+		colors = mix(colors, vec3(0.335, 0.323, 0.279) * flecks, old_path * boundary * 0.85);
 		float path_coverage = max(max(red_path, old_path), wind);
 		float bank = 1.0 - smoothstep(0.60, 1.28, length((p - vec2(10.0, -33.0)) / vec2(12.0, 9.0)));
 		float drift = smoothstep(0.24, 0.80, texture_noise(p * 0.14));
-		vec3 loam = mix(vec3(0.19, 0.28, 0.23), vec3(0.34, 0.38, 0.26), drift) * flecks;
+		vec3 loam = mix(vec3(0.19, 0.28, 0.23), vec3(0.275, 0.325, 0.237), drift) * flecks;
 		loam = mix(loam, vec3(0.24, 0.40, 0.34) * (0.7 + dust * 0.35), bank * 0.65);
 		float exposure = smoothstep(0.12, 0.54, 1.0 - abs(dot(normalize(NORMAL), normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));
 		float grain_band = smoothstep(0.44, 0.75, sin(p.x * 0.92 + p.y * 0.32 + mottling * 2.1) * 0.5 + 0.5);
 		loam = mix(loam, mix(vec3(0.28, 0.33, 0.36), vec3(0.43, 0.41, 0.38), grain_band) * flecks, exposure * 0.78);
 		colors = mix(colors, loam, (1.0 - path_coverage) * boundary * 0.84);
-		ALBEDO = mix(colors, vec3(0.36, 0.43, 0.37) * flecks, wind * boundary * 0.83);
+		ALBEDO = mix(colors, vec3(0.31, 0.385, 0.34) * flecks, wind * boundary * 0.83);
 	}
 	ROUGHNESS = 0.98;
 }

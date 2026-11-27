@@ -6,6 +6,8 @@ const Topography = preload("res://valley_topography.gd")
 const JADE := Color("#a9dfca")
 const AMBER := Color("#f5b071")
 
+static var stone_grain: ImageTexture
+
 var cloth: Array[Node3D] = []
 var pollen: MultiMeshInstance3D
 
@@ -83,9 +85,31 @@ func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3
 	var cliff := Form.shape(parent,shell.commit(),at,Vector3.ONE,Color.WHITE)
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
+	material.albedo_texture = rock_grain()
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.uv1_scale = Vector3(0.46,0.72,0.46)
 	material.roughness = 0.96
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	cliff.material_override = material
+
+func rock_grain() -> ImageTexture:
+	if stone_grain != null:
+		return stone_grain
+	var image := Image.create_empty(128,128,true,Image.FORMAT_RGB8)
+	var grain := FastNoiseLite.new()
+	grain.seed = 371
+	grain.frequency = 0.065
+	for y in range(128):
+		for x in range(128):
+			var g := grain.get_noise_2d(x*1.4,y*0.86)
+			var edge := 0.5+0.5*sin(TAU*y/16.0+g*1.4+sin(TAU*x/128.0)*1.2)
+			var clast := maxf(0.0,grain.get_noise_2d(x*3.8,y*3.2))*0.09
+			var shade := clampf(0.89+0.12*g-0.14*pow(edge,15.0)+clast,0.59,1.0)
+			image.set_pixel(x,y,Color(shade,shade,shade*0.985))
+	image.generate_mipmaps()
+	stone_grain = ImageTexture.create_from_image(image)
+	return stone_grain
 
 func tarn(scene: Node3D) -> void:
 	var water := PlaneMesh.new()

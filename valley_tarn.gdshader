@@ -16,8 +16,8 @@ void fragment() {
 	float b = sin(place.y * 3.7 + sin(place.x * 1.8) - TIME * 0.83);
 	float ripple = 0.5 + 0.25 * (a + b);
 	float glint = pow(ripple, 5.0);
-	vec3 deep = mix(vec3(0.033, 0.15, 0.17), vec3(0.09, 0.28, 0.25), smoothstep(0.40, 0.95, rim));
-	ALBEDO = mix(deep, vec3(0.38, 0.60, 0.51), glint * 0.56);
+	vec3 deep = mix(vec3(0.038, 0.135, 0.144), vec3(0.105, 0.255, 0.218), smoothstep(0.40, 0.95, rim));
+	ALBEDO = mix(deep, vec3(0.38, 0.49, 0.41), glint * 0.36);
 	ROUGHNESS = 0.32;
 	METALLIC = 0.10;
 	SPECULAR = 0.55;

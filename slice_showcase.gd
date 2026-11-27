@@ -253,5 +253,7 @@ func finish() -> void:
 		if not world.load_game() or world.journey.trail_notes != notes or (world.journey.taken_routes & desired_bits) != desired_bits or not world.journey.rode_fox or not world.victory or not world.seals.has(3) or world.journey.opened_stone != zheng_route:
 			fail("Slice save did not restore notes, routes, riding and victory")
 			return
+	if world.framing != null:
+		world.framing.report()
 	print("SLICE PASS %.2fs route=%d notes=%s hp=%.1f" % [elapsed,world.journey.taken_routes,notes.keys(),world.hp])
 	world.get_tree().quit()

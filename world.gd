@@ -15,6 +15,7 @@ const Score = preload("res://score.gd")
 const Routes = preload("res://valley_routes.gd")
 const Journey = preload("res://valley_journey.gd")
 const EnvironmentArt = preload("res://valley_environment.gd")
+const Framing = preload("res://valley_camera.gd")
 const Topography = preload("res://valley_topography.gd")
 const SliceDemo = preload("res://slice_showcase.gd")
 const Combat = preload("res://combat.gd")
@@ -115,6 +116,8 @@ var practice := false
 var practice_finish := 0.0
 var journey: Journey
 var environment_art: EnvironmentArt
+var framing: Framing
+var reference_view := false
 var slice_capture_slot := ""
 
 func _ready() -> void:
@@ -126,6 +129,7 @@ func _ready() -> void:
 	hide_combat_hud = duel_demo or ((guardian_demo or partner_demo) and "--clean-combat" in args)
 	menu_capture = "--menu-showcase" in args
 	var slice_demo := "--slice-showcase" in args
+	reference_view = "--camera-reference" in args
 	if slice_demo:
 		var variant := "fox"
 		if "--slice-foot" in args:
@@ -152,6 +156,8 @@ func _ready() -> void:
 		journey.build(self)
 		environment_art = EnvironmentArt.new()
 		environment_art.build(self)
+		framing = Framing.new()
+		framing.register_scene(self)
 	combat = Combat.new(self)
 	combat.guardian.controlled_drill = combat_demo or guardian_demo or partner_demo
 	player = Traveler.new()
@@ -394,6 +400,8 @@ func update_camera(delta: float, instant := false) -> void:
 	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
 	var pulse := sin(PI*camera_contact)*camera_contact
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
+	if framing != null and not reference_view and not combat_view:
+		look.y += smoothstep(0.0,1.0,rider_blend)*(0.43 if mounted else 0.18)
 	if not instant:
 		var lead := player.steps.velocity.limit_length(5.0)*(0.073 if not mounted else 0.105)
 		look += lead*(0.54 if combat_view else 1.0)
@@ -424,26 +432,29 @@ func update_camera(delta: float, instant := false) -> void:
 	var desired := look+orbit.rotated(Vector3.UP,yaw+camera_shoulder)
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
 	var exploring := environment_art != null and not combat_view
-	var open_fraction := exploration_clearance(look,desired) if exploring else camera_clearance(look,desired)
-	var pinched := exploring and open_fraction < 0.83
-	if pinched:
-		var rear := desired-look
-		for angle in [0.0,-0.62,0.62,-1.07,1.07]:
-			var alternate := look+rear.rotated(Vector3.UP,angle)+Vector3.UP*1.68
-			var clearance := exploration_clearance(look,alternate)
-			if clearance > open_fraction+0.12:
-				desired = alternate
-				open_fraction = clearance
-			if open_fraction >= 0.99:
-				break
-	desired = look.lerp(desired,open_fraction)
 	var blend := 1.0 if instant else 1.0-exp(-delta*9.0)
-	if open_fraction < 0.99 or pinched:
-		blend = maxf(blend,0.74)
-	var next_camera := camera.position.lerp(desired,blend)
-	if exploring:
-		var clearance := exploration_clearance(look,next_camera)
-		next_camera = look.lerp(next_camera,clearance)
+	var next_camera: Vector3
+	if exploring and framing != null and not reference_view:
+		next_camera = framing.align(self,look,orbit,delta,instant)
+	else:
+		var open_fraction := exploration_clearance(look,desired) if exploring else camera_clearance(look,desired)
+		var pinched := exploring and open_fraction < 0.83
+		if pinched:
+			var rear := desired-look
+			for angle in [0.0,-0.62,0.62,-1.07,1.07]:
+				var alternate := look+rear.rotated(Vector3.UP,angle)+Vector3.UP*1.68
+				var clearance := exploration_clearance(look,alternate)
+				if clearance > open_fraction+0.12:
+					desired = alternate
+					open_fraction = clearance
+				if open_fraction >= 0.99:
+					break
+		desired = look.lerp(desired,open_fraction)
+		if open_fraction < 0.99 or pinched:
+			blend = maxf(blend,0.74)
+		next_camera = camera.position.lerp(desired,blend)
+		if exploring:
+			next_camera = look.lerp(next_camera,exploration_clearance(look,next_camera))
 	if tactical_camera():
 		# A safe destination can still cross a column mid-shoulder change.
 		next_camera = look.lerp(next_camera,camera_clearance(look,next_camera))
@@ -456,6 +467,8 @@ func update_camera(delta: float, instant := false) -> void:
 				var bridge := next_camera.move_toward(shoulder_goal,0.38)
 				if camera_clearance(look,bridge) >= 0.99 and camera_clearance(head,bridge) > clearance:
 					next_camera = bridge
+	if framing != null:
+		framing.update(self,next_camera,delta,not reference_view)
 	camera.position = next_camera
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
@@ -569,16 +582,16 @@ func rider_root(seat: Vector3) -> Vector3:
 func register_obstacle(at: Vector3, radius: float) -> void:
 	spatial_obstacles.append(Space.disc(at,radius))
 
-func register_camera_volume(shape: Transform3D) -> void:
-	camera_volumes.append({"center":shape.origin,"inverse":shape.affine_inverse()})
+func register_camera_volume(shape: Transform3D, canopy := false) -> void:
+	camera_volumes.append({"center":shape.origin,"inverse":shape.affine_inverse(),"canopy":canopy})
 
-func camera_clearance(from: Vector3, to: Vector3) -> float:
+func camera_clearance(from: Vector3, to: Vector3, include_canopy := true) -> float:
 	var ray := to-from
 	var middle := from+ray*0.5
 	var search_radius := pow(ray.length()*0.50+3.1,2)
 	var best := 1.0
 	for volume in camera_volumes:
-		if middle.distance_squared_to(volume.center) > search_radius:
+		if (not include_canopy and volume.canopy) or middle.distance_squared_to(volume.center) > search_radius:
 			continue
 		var inverse: Transform3D = volume.inverse
 		var start: Vector3 = inverse*from

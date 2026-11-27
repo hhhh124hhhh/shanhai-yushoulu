@@ -4,6 +4,7 @@ const F = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
 
 static var sculpted := false
+static var layered_crown: ArrayMesh
 const START = Vector3(0,0,18)
 const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96)]
 const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门"]
@@ -39,19 +40,20 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	env.fog_density = 0.0085
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if journey:
-		sky.sky_top_color = Color("#263e52")
-		sky.sky_horizon_color = Color("#dab6a2")
-		sky.ground_horizon_color = Color("#90a2a6")
-		env.fog_light_color = Color("#a4afb4")
-		env.fog_density = 0.0105
-		env.ambient_light_energy = 0.51
+		var brushed_sky := ShaderMaterial.new()
+		brushed_sky.shader = preload("res://valley_sky.gdshader")
+		env.sky.sky_material = brushed_sky
+		env.fog_light_color = Color("#8ea6a2")
+		env.fog_density = 0.009
+		env.ambient_light_color = Color("#abbcc1")
+		env.ambient_light_energy = 0.64
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	root.add_child(world_env)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("#ffdab0")
-	sun.light_energy = 0.91
-	sun.rotation_degrees = Vector3(-27,-68,0) if journey else Vector3(-30,-57,0)
+	sun.light_color = Color("#ffcd99") if journey else Color("#ffdab0")
+	sun.light_energy = 0.71 if journey else 0.91
+	sun.rotation_degrees = Vector3(-22,-127,0) if journey else Vector3(-30,-57,0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 74
 	root.add_child(sun)
@@ -80,6 +82,7 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	var pool := F.shape(root,water,Vector3(0,-2.4,-46),Vector3.ONE,Color.WHITE)
 	var water_mat := ShaderMaterial.new()
 	water_mat.shader = preload("res://water.gdshader")
+	water_mat.set_shader_parameter("valley_finish",journey)
 	pool.material_override = water_mat
 	for i in range(49):
 		var x := rng.randf_range(-164,164)
@@ -87,7 +90,14 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		if i < 22:
 			x = rng.randf_range(55,132)*(1 if i%2==0 else -1)
 			z = rng.randf_range(-132,43)
-		pillar(root,rng,Vector3(x,-3,z),rng.randf_range(5,18),rng.randf_range(11,54),Color("#355267").lerp(Color("#825b67"),rng.randf()))
+		var width := rng.randf_range(5,18)
+		var height := rng.randf_range(11,54)
+		var tint := rng.randf()
+		var rock_color := Color("#355267").lerp(Color("#825b67"),tint)
+		if journey:
+			rock_color = Color("#263e46").lerp(Color("#627675"),0.18+0.65*tint)
+			rock_color = rock_color.lerp(Color("#73848a"),smoothstep(90.0,213.0,Vector2(x,z).length())*0.39)
+		pillar(root,rng,Vector3(x,-3,z),width,height,rock_color)
 	for i in range(56):
 		var x := rng.randf_range(-51,51)
 		var z := rng.randf_range(-116,35)
@@ -132,14 +142,23 @@ static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius
 		for j in range(sides):
 			var n := (j+1)%sides
 			for p in [rings[k][j],rings[k+1][n],rings[k][n],rings[k][j],rings[k+1][j],rings[k+1][n]]:
+				if sculpted:
+					var layer := clampf(p.y/height,0.0,1.0)
+					var side := 0.5+0.5*cos(float(j)*TAU/sides+angular)
+					mesh.set_color(color.lerp(Color("#a1a69a"),layer*0.24).darkened(0.24*(1.0-side)))
 				mesh.add_vertex(p)
 	for j in range(1,sides-1):
 		for p in [rings[4][0],rings[4][j],rings[4][j+1]]:
+			if sculpted:
+				mesh.set_color(color.lightened(0.13))
 			mesh.add_vertex(p)
 	mesh.generate_normals()
 	var mountain := F.shape(root,mesh.commit(),at,Vector3.ONE,color)
 	var mountain_mat := F.material(color).duplicate() as StandardMaterial3D
 	mountain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if sculpted:
+		mountain_mat.albedo_color = Color.WHITE
+		mountain_mat.vertex_color_use_as_albedo = true
 	mountain.material_override = mountain_mat
 
 static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
@@ -159,8 +178,50 @@ static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float
 		F.beam(t,Vector3(-0.38,2.12+i*0.26,0),v,0.105,0.04,bark)
 		for n in range(3):
 			var hue := Color("#943d42").lerp(Color("#ff8f58"),rng.randf())
-			var crown := F.oval(t,v+Vector3(rng.randf_range(-0.8,0.8),n*0.24,rng.randf_range(-0.8,0.8)),Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54)),hue)
-			root.register_camera_volume(crown.global_transform)
+			var point := v+Vector3(rng.randf_range(-0.8,0.8),n*0.24,rng.randf_range(-0.8,0.8))
+			var span := Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54))
+			var crown: MeshInstance3D
+			if sculpted:
+				var copper := Color("#7b3d35").lerp(Color("#ca824d"),hue.g)
+				crown = F.shape(t,crown_mesh(),point,span,copper)
+				crown.rotation.y = angle+n*0.81
+				crown.rotation.z = 0.08*sin(n*1.8+i)
+			else:
+				crown = F.oval(t,point,span,hue)
+			root.register_camera_volume(crown.global_transform,sculpted)
+
+static func crown_mesh() -> ArrayMesh:
+	if layered_crown != null:
+		return layered_crown
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array[PackedVector3Array] = []
+	for level in range(4):
+		var ring := PackedVector3Array()
+		var width: float = [0.38,0.86,0.96,0.49][level]
+		var height: float = [-0.65,-0.24,0.25,0.76][level]
+		for i in range(16):
+			var a := TAU*i/16.0
+			var margin := width*(1.0+0.14*sin(a*5.0)+0.10*cos(a*3.0+level*0.4))
+			ring.append(Vector3(cos(a)*margin,height+0.18*sin(a*4.0),sin(a)*margin))
+		rings.append(ring)
+	for level in range(3):
+		for i in range(16):
+			var next := (i+1)%16
+			var low := rings[level]
+			var high := rings[level+1]
+			for point in [low[i],low[next],high[next],low[i],high[next],high[i]]:
+				st.add_vertex(point)
+	for i in range(16):
+		st.add_vertex(rings[3][i])
+		st.add_vertex(rings[3][(i+1)%16])
+		st.add_vertex(Vector3(0,0.98,0))
+		st.add_vertex(rings[0][(i+1)%16])
+		st.add_vertex(rings[0][i])
+		st.add_vertex(Vector3(0,-0.76,0))
+	st.generate_normals()
+	layered_crown = st.commit()
+	return layered_crown
 
 static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 	var st := SurfaceTool.new()
@@ -172,6 +233,8 @@ static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 			continue
 		var p := ground(x,z)
 		var colors := [Color("#3e6c56"),Color("#87a678"),Color("#dea289"),Color("#b96865")]
+		if sculpted:
+			colors = [Color("#375a53"),Color("#5e7563"),Color("#9c8c62"),Color("#995d4a")]
 		var color: Color = colors[rng.randi_range(0,3)]
 		var h := rng.randf_range(0.18,0.75)
 		var a := rng.randf()*TAU
