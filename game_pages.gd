@@ -135,6 +135,10 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			header(body,"异兽图鉴",String(data.get("progress","")))
 			for entry in data.get("discovered",[]):
 				text(body,String(entry),18,PAPER)
+			var traces: Array = data.get("traces",[])
+			if not traces.is_empty():
+				text(body,"兽迹 %d / 6" % traces.size(),16,BRASS)
+				text(body," · ".join(traces),16,SUBTLE)
 			button(body,"返回",&"back",true)
 		&"settings":
 			header(body,"设置","音量与显示")

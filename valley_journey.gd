@@ -1,0 +1,412 @@
+extends RefCounted
+
+const Land = preload("res://landscape.gd")
+const Routes = preload("res://valley_routes.gd")
+const Space = preload("res://combat_space.gd")
+const F = preload("res://forms.gd")
+
+const FORK := Vector3(-6,0,-18)
+const FOOT_GATE := Vector3(-2,0,-34)
+const CAMP := Vector3(29,0,-54)
+const PASS := Vector3(27,0,-70)
+const LOWER_PATH := Vector3(10,0,-68)
+const APPROACH := Vector3(6,0,-81)
+const STONE_GATE := Vector3(-29,0,-43)
+const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47)]
+const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡谷铃结","鹿角引风","守岩爪痕","封在山石里的铃"]
+const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","从这里能眺见听岚台。旧路的铃还在响。","浮叶逆风而上，落在鹿角挂过的地方。","前方的石柱有同样的白痕。守兽曾在这里巡界。","裂碑狰拨开山石，找到了当年巡山人留下的铃。"]
+const AMBER := Color("#ffb071")
+const JADE := Color("#a8e4c8")
+const STONE := Color("#576479")
+const TIMBER := Color("#553336")
+
+var trail_notes := {}
+var taken_routes := 0
+var rode_fox := false
+var opened_stone := false
+var stone: Node3D
+var caption := ""
+var caption_time := 0.0
+var trace_nodes: Array[Node3D] = []
+var lanterns: Array[Node3D] = []
+var flags: Array[Node3D] = []
+var deck_root: Node3D
+var departure := false
+var signs: Array[Label3D] = []
+
+func build(world: Node3D) -> void:
+	deck_root = F.pivot(world,Vector3.ZERO)
+	deck_root.name = "ValleyLandmarks"
+	arch(Vector3(0,0,12),4.5,4.4,Color("#945554"),AMBER)
+	arch(FORK,3.2,3.65,Color("#814860"),AMBER)
+	arch(Vector3(-2,0,-32),3.05,3.5,STONE,JADE)
+	arch(Vector3(15,0,-51.5),3.1,4.1,STONE,JADE)
+	arch(Vector3(7,0,-78.0),3.7,4.6,Color("#52546b"),Color("#ddd4b1"))
+	shelter()
+	arch(STONE_GATE,5.6,3.3,Color("#624d69"),Color("#ded1d7"))
+	stone = F.pivot(deck_root,Land.grounded(STONE_GATE))
+	for i in range(5):
+		var x := (i-2)*0.58
+		var h := 0.68+0.63*(1.0-absf(x)*0.45)
+		var chunk := F.beam(stone,Vector3(x,-0.24,0.09),Vector3(x-0.13,h,0),0.80,0.36,STONE.lightened(i*0.025),5)
+		chunk.rotation.y = i*0.8
+	F.arc(stone,[Vector3(-1.55,0.72,0.61),Vector3(-0.62,0.93,0.67),Vector3(-0.22,0.62,0.72),Vector3(0.97,0.87,0.71)],0.045,Color("#d5b4d2"))
+	add_sign(Vector3(-12.7,0,-22.5),"狐径 · 余烬",AMBER)
+	add_sign(Vector3(0.2,0,-24.0),"旧道 · 渡谷",JADE)
+	add_sign(Vector3(30.7,0,-59.0),"迎风坡",JADE)
+	add_sign(Vector3(20.5,0,-60.4),"背风石道",Color("#d1cdb2"))
+	for i in range(21):
+		var fraction := float(i)/20.0
+		var roughness := sin(i*1.67)
+		var center := Vector3(lerpf(-4.0,14.0,fraction)+roughness*0.48,0,lerpf(-28.9,-45.7,fraction))
+		var at := Land.grounded(center)
+		F.oval(deck_root,at+Vector3.UP*0.035,Vector3(0.64+0.1*roughness,0.10,0.41),STONE.lightened(0.16)).rotation.y = 0.63+roughness*0.4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3219
+	for i in range(TRACES.size()):
+		var at := Land.grounded(TRACES[i])
+		var hue := AMBER if i < 2 else JADE
+		var mark := F.pivot(deck_root,at)
+		F.beam(mark,Vector3(0,0.05,0),Vector3(0,0.20,0),0.53,0.44,STONE,7)
+		F.beam(mark,Vector3(0,0.14,0),Vector3(0.08,0.77,0.06),0.25,0.15,hue.darkened(0.43),5)
+		var mote := glow(mark,Vector3(0,0.89,0),Vector3(0.11,0.17,0.11),hue,1.0)
+		trace_nodes.append(mote)
+		for n in range(4):
+			var angle := TAU*n/4.0+i
+			var p := Vector3(cos(angle),0,sin(angle))
+			F.oval(mark,p*0.51+Vector3.UP*0.10,Vector3(0.14,0.06,0.22),hue.darkened(0.14)).rotation.y = angle
+	for positions in [[Vector3(-18,0,-26),Vector3(-20,0,-31),Vector3(-17,0,-37)], [Vector3(3,0,-26),FOOT_GATE,Vector3(12,0,-44)], [Vector3(24,0,-61),PASS,Vector3(29,0,-76)]]:
+		for raw in positions:
+			var at := Land.grounded(raw+Vector3(2.25,0,0))
+			flag(at,AMBER if raw.x < -6.0 else JADE)
+	for group in [[Vector3(-7,0,8),AMBER],[Vector3(-11,0,-17),Color("#ee786b")],[Vector3(-17,0,-25),AMBER],[Vector3(8,0,-39),JADE],[Vector3(22,0,-49),JADE],[Vector3(11,0,-68),Color("#dbc5a6")]]:
+		flowers(group[0],group[1],rng)
+	if DisplayServer.get_name() != "headless":
+		ambient(CAMP+Vector3(-0.7,0,4.5),false)
+		ambient(PASS,true)
+
+func flowers(center: Vector3, color: Color, rng: RandomNumberGenerator) -> void:
+	var batch := MultiMesh.new()
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 7
+	mesh.rings = 3
+	batch.mesh = mesh
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.instance_count = 100
+	for i in range(batch.instance_count):
+		var at := Land.grounded(center+Vector3(rng.randf_range(-3,3),0,rng.randf_range(-3,3)))
+		var height := rng.randf_range(0.18,0.47)
+		var stem := i%2 == 0
+		var size := Vector3(0.035,height*1.9,0.035) if stem else Vector3(0.23,0.09,0.23)
+		var tint := Color("#39714f") if stem else color.lerp(Color("#ffdfaa"),rng.randf()*0.35)
+		var basis := Basis.from_scale(size).rotated(Vector3.FORWARD,rng.randf_range(-0.23,0.23))
+		if not stem:
+			at = batch.get_instance_transform(i-1).origin + Vector3.UP*size.x
+		else:
+			at += Vector3.UP*height*0.5
+		batch.set_instance_transform(i,Transform3D(basis,at))
+		batch.set_instance_color(i,tint)
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = batch
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	deck_root.add_child(node)
+
+func ambient(at: Vector3, wind: bool) -> void:
+	const RATE := 16000
+	const COUNT := RATE*4
+	var samples := PackedByteArray()
+	samples.resize(COUNT*2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8611 if wind else 2277
+	var low := 0.0
+	var crackle := 0.0
+	for i in range(COUNT):
+		var time := float(i)/RATE
+		var noise := rng.randf_range(-1.0,1.0)
+		low = lerpf(low,noise,0.024)
+		var fade := smoothstep(0.0,0.15,time)*(1.0-smoothstep(3.85,4.0,time))
+		var value := low*(0.64 if wind else 0.21)
+		if wind:
+			value *= 0.63+0.35*sin(TAU*time/4.0)
+		else:
+			if rng.randf() < 0.0014:
+				crackle += rng.randf_range(0.13,0.65)
+			value += noise*crackle
+			crackle *= 0.989
+		samples.encode_s16(i*2,int(clampf(value*fade,-1,1)*22300))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.data = samples
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = COUNT
+	var audio := AudioStreamPlayer3D.new()
+	audio.stream = stream
+	audio.position = Land.grounded(at)+Vector3.UP*0.85
+	audio.unit_size = 3.6 if wind else 2.4
+	audio.max_distance = 17.0 if wind else 9.0
+	audio.volume_db = -7.0 if wind else -4.0
+	deck_root.add_child(audio)
+	audio.play()
+
+func glow(parent: Node3D, at: Vector3, size: Vector3, color: Color, energy: float) -> Node3D:
+	var mesh := F.oval(parent,at,size,color)
+	var material := F.material(color).duplicate() as StandardMaterial3D
+	material.emission_enabled = true
+	material.emission = color
+	material.emission_energy_multiplier = energy
+	mesh.material_override = material
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mesh
+
+func arch(raw: Vector3, width: float, height: float, wood: Color, light: Color) -> void:
+	var arch_root := F.pivot(deck_root,Land.grounded(raw))
+	var stone := wood.lerp(STONE,0.7)
+	for side in [-1.0,1.0]:
+		var foot := Vector3(side*width*0.5,0,0)
+		foot.y = Land.grounded(raw+foot).y-arch_root.position.y
+		var top := Vector3(side*width*0.46,height,0)
+		F.beam(arch_root,foot-Vector3.UP*0.12,foot+Vector3.UP*0.4,0.37,0.31,stone,6)
+		F.beam(arch_root,foot,top+Vector3.UP*0.16,0.19,0.135,wood,5)
+		arch_volume(arch_root,foot,top+Vector3.UP*0.65,0.33)
+		F.beam(arch_root,top+Vector3.UP*0.02,top+Vector3.UP*0.68,0.28,0.19,stone,7)
+		var end := top+Vector3(side*0.64,0.43,0)
+		F.arc(arch_root,[Vector3(0,height+0.33,0),top+Vector3.UP*0.22,end,end+Vector3(side*0.35,0.23,0)],0.21,wood)
+		var peg := top-Vector3(0,0.28,0)
+		F.beam(arch_root,peg,peg-Vector3.UP*0.66,0.024,0.024,stone)
+		lamp(arch_root,peg-Vector3.UP*0.82,light)
+	F.beam(arch_root,Vector3(-width*0.61,height-0.12,0),Vector3(width*0.61,height-0.12,0),0.14,0.14,stone,6)
+	F.beam(arch_root,Vector3(-width*0.52,height-0.49,0),Vector3(width*0.52,height-0.49,0),0.085,0.085,wood,6)
+
+	var span_center := arch_root.to_global(Vector3(0,height-0.02,0))
+	var span_size := Vector3(width*0.68,0.81,0.43)
+	deck_root.get_parent().register_camera_volume(Transform3D(Basis.from_scale(span_size),span_center))
+
+func arch_volume(parent: Node3D, base: Vector3, tip: Vector3, radius: float) -> void:
+	var axis := tip-base
+	var shape := Basis(Quaternion(Vector3.UP,axis.normalized()))
+	shape = shape.scaled_local(Vector3(radius,axis.length()*0.78,radius))
+	var midpoint := parent.to_global((base+tip)*0.5)
+	deck_root.get_parent().register_camera_volume(Transform3D(shape,midpoint))
+
+func lamp(parent: Node3D, at: Vector3, color: Color) -> void:
+	var pivot := F.pivot(parent,at)
+	F.beam(pivot,Vector3(0,-0.26,0),Vector3(0,-0.17,0),0.18,0.23,TIMBER,6)
+	F.beam(pivot,Vector3(0,0.19,0),Vector3(0,0.29,0),0.23,0.15,TIMBER,6)
+	glow(pivot,Vector3.ZERO,Vector3(0.17,0.23,0.17),color,0.6)
+	for n in range(6):
+		var offset := Vector3(cos(TAU*n/6.0),0,sin(TAU*n/6.0))*0.18
+		F.beam(pivot,offset-Vector3.UP*0.20,offset+Vector3.UP*0.20,0.016,0.016,TIMBER,4)
+	lanterns.append(pivot)
+
+func add_sign(at: Vector3, name: String, tint: Color) -> void:
+	var label := Label3D.new()
+	label.text = name
+	label.font_size = 46
+	label.pixel_size = 0.009
+	label.modulate = tint
+	label.outline_modulate = Color("#252a29")
+	label.outline_size = 11
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Land.grounded(at)+Vector3.UP*2.4
+	label.visible = false
+	deck_root.add_child(label)
+	flag(Land.grounded(at),tint)
+	signs.append(label)
+
+func flag(at: Vector3, color: Color) -> void:
+	F.beam(deck_root,at,at+Vector3.UP*2.05,0.08,0.045,TIMBER,5)
+	var flag_root := F.pivot(deck_root,at+Vector3.UP*1.95)
+	F.arc(flag_root,[Vector3.ZERO,Vector3(0.31,-0.035,0),Vector3(0.68,0.05,0.05),Vector3(1.0,-0.065,0)],0.10,color)
+	flags.append(flag_root)
+
+func shelter() -> void:
+	var rest := F.pivot(deck_root,Land.grounded(CAMP+Vector3(-0.7,0,4.5)))
+	F.beam(rest,Vector3(0,-0.23,0),Vector3(0,0.16,0),1.95,1.82,STONE,9)
+	for n in range(9):
+		var a := TAU*n/9.0
+		var direction := Vector3(cos(a),0,sin(a))
+		F.oval(rest,direction*0.97+Vector3.UP*0.20,Vector3(0.26,0.19,0.30),STONE).rotation.y = a
+		F.beam(rest,direction*0.82+Vector3.UP*0.15,Vector3.UP*0.58,0.075,0.06,TIMBER,5)
+	for i in range(4):
+		var flame := glow(rest,Vector3((i-1.5)*0.15,0.52+i*0.07,0),Vector3(0.22,0.32,0.20),AMBER.lerp(Color("#ed6745"),i/4.0),0.9)
+		lanterns.append(flame)
+	var light := OmniLight3D.new()
+	light.position = Vector3.UP*1.0
+	light.omni_range = 5.8
+	light.light_energy = 1.7
+	light.light_color = AMBER
+	rest.add_child(light)
+	for side in [-1.0,1.0]:
+		var seat := Land.grounded(CAMP+Vector3(side*2.85-0.7,0,4.5))-rest.position
+		F.beam(rest,seat+Vector3(0,0.25,-0.7),seat+Vector3(0,0.25,0.7),0.27,0.25,TIMBER,7)
+		flag(rest.position+seat,JADE)
+
+	var awning := F.pivot(deck_root,Land.grounded(CAMP+Vector3(5.5,0,2.0)))
+	var corner_heights := PackedFloat32Array([2.8,2.2,2.0,2.65])
+	var corners := [Vector3(-1.8,0,1.8),Vector3(1.8,0,1.8),Vector3(1.8,0,-1.8),Vector3(-1.8,0,-1.8)]
+	for i in range(4):
+		var corner: Vector3 = corners[i]
+		var bottom := Land.grounded(awning.position+corner)-awning.position
+		var top := corner+Vector3.UP*corner_heights[i]
+		F.beam(awning,bottom,top+Vector3.UP*0.15,0.085,0.047,TIMBER,6)
+		corners[i] = top
+	var sail := SurfaceTool.new()
+	sail.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center := Vector3(0,2.12,0)
+	for i in range(4):
+		var next := (i+1)%4
+		sail.add_vertex(corners[i])
+		sail.add_vertex(corners[next])
+		sail.add_vertex(center)
+		F.beam(awning,corners[i],corners[next],0.025,0.025,AMBER.darkened(0.24),6)
+	sail.generate_normals()
+	var canvas := F.shape(awning,sail.commit(),Vector3.ZERO,Vector3.ONE,Color("#568783"))
+	var textile := F.material(Color("#568783")).duplicate() as StandardMaterial3D
+	textile.cull_mode = BaseMaterial3D.CULL_DISABLED
+	canvas.material_override = textile
+	for i in range(3):
+		var pot := Land.grounded(awning.position+Vector3(0.95,0,0.92-i*0.6))-awning.position
+		F.oval(awning,pot+Vector3.UP*0.28,Vector3(0.25,0.35,0.26),Color("#bf8a63").darkened(i*0.12))
+		F.beam(awning,pot+Vector3.UP*0.54,pot+Vector3.UP*0.63,0.15,0.17,Color("#825951"),6)
+
+func look_out(world: Node3D, beast: Node3D, floor_pos: Vector3, delta: float) -> void:
+	if beast.id >= 8 or beast.hp < float(beast.HEALTH[beast.kind])-0.99 or beast.move_age >= 0 or beast.stagger > 0:
+		return
+	var to_player := (floor_pos-beast.position).slide(Vector3.UP)
+	var distance := to_player.length()
+	if distance < 8.8 and beast.kind != 2 and to_player.length_squared() > 0.1:
+		world.combat.turn(beast,world.heading(to_player),delta*(1.7 if beast.kind == 0 else 0.69))
+	if distance < 6.0:
+		return
+	var day: float = world.t+beast.id*2.4
+	var offset := Vector3.ZERO
+	match beast.kind:
+		0:
+			var sweep := sin(day*0.44)
+			offset = Vector3(sweep*1.15,0,-smoothstep(-0.75,0.2,sweep)*1.3)
+		1:
+			offset = Vector3(sin(day*0.24)*2.1,0,cos(day*0.24)*1.25)
+		2:
+			offset = Vector3(sin(day*0.15)*1.45,0,0)
+	beast.home = Land.grounded(world.SPAWNS[beast.id]+offset)
+
+func update(world: Node3D, from: Vector3, at: Vector3, delta: float) -> void:
+	caption_time = maxf(0.0,caption_time-delta)
+	for i in range(trace_nodes.size()):
+		trace_nodes[i].visible = not trail_notes.has(i) and (i != 5 or opened_stone)
+		trace_nodes[i].position.y = 0.89+sin(world.t*2.4+i)*0.15
+	for signpost in signs:
+		signpost.visible = Space.flat(at-signpost.position).length_squared() < 185.0
+	for i in range(flags.size()):
+		flags[i].rotation.y = sin(world.t*1.8+i*0.7)*0.48-0.28
+	for i in range(lanterns.size()):
+		lanterns[i].scale.y = 1.0+sin(world.t*3.5+i*1.5)*0.10
+	stone.visible = not opened_stone
+	if world.mounted and world.active == 0 and not rode_fox:
+		rode_fox = true
+		show("烛尾狐踏上旧山道。跟着暖灯去赤叶坡。",3.3)
+	if from.z >= -31.0 and at.z < -31.0 and absf(at.x-Routes.EMBER_GAP.x) < 1.25 and world.mounted and world.active == 0:
+		record_route(1,"余烬窄径 · 烛尾狐穿过山脊")
+	if from.z >= -34 and at.z < -34 and absf(at.x-FOOT_GATE.x) < 4.25:
+		record_route(2,"渡谷旧道 · 沿旧铃越过山脊")
+	if from.z >= -69.0 and at.z < -69.0 and Routes.in_crosswind(at) and world.mounted and world.active == 1:
+		record_route(4,"迎风坡 · 听岚鹿踏风而上")
+	if from.z >= -69.0 and at.z < -69.0 and absf(at.x-LOWER_PATH.x) < 5.0:
+		record_route(8,"下风石道 · 从山脊背风面登门")
+	if world.seals.has(2) and not departure and at.z < -60:
+		departure = true
+		world.play_sound("bond",Land.grounded(CAMP))
+		if caption_time <= 0.0:
+			show("灯火留在身后。石柱间就是归墟。",4.5)
+
+func record_route(bit: int, line: String) -> void:
+	if taken_routes & bit:
+		return
+	taken_routes |= bit
+	show(line,3.6)
+	print("SLICE ROUTE %d" % bit)
+
+func constrain_stone(from: Vector3, next: Vector3) -> Vector3:
+	if opened_stone or absf(from.x-STONE_GATE.x) > 2.7:
+		return next
+	var side := signf(from.z-STONE_GATE.z)
+	var edge := STONE_GATE.z+side*0.62
+	if (from.z-edge)*side >= 0.0 and (next.z-edge)*side < 0.0:
+		var crossing_x := lerpf(from.x,next.x,(edge-from.z)/(next.z-from.z))
+		if absf(crossing_x-STONE_GATE.x) < 2.15:
+			next.z = edge
+	return next
+
+func near_stone(at: Vector3) -> bool:
+	return not opened_stone and Space.flat(at-STONE_GATE).length_squared() <= 28.0
+
+func break_stone(world: Node3D) -> bool:
+	if not world.mounted or world.active != 2 or not near_stone(world.player.position):
+		return false
+	if world.skill_cd > 0.0:
+		return true
+	opened_stone = true
+	var at := Land.grounded(STONE_GATE)
+	world.skill_cd = 2.0
+	world.play_sound("stone_slam",at)
+	world.effect(at,Color("#b6a0c6"),3.0,0.70)
+	show("裂碑狰打开了封住的石隙。循铃声过去。",5.4)
+	print("SLICE STONE OPEN")
+	return true
+
+func nearest_trace(at: Vector3) -> int:
+	for i in range(TRACES.size()):
+		if (i != 5 or opened_stone) and not trail_notes.has(i) and Space.flat(TRACES[i]-at).length_squared() < 5.3:
+			return i
+	return -1
+
+func collect(world: Node3D, index: int) -> void:
+	trail_notes[index] = true
+	world.fruit += 1
+	world.play_sound("bond",Land.grounded(TRACES[index]))
+	show(TRACE_TEXT[index],5.6)
+	print("SLICE TRACE %d" % index)
+
+func show(line: String, duration: float) -> void:
+	caption = line
+	caption_time = duration
+
+func objective(world: Node3D) -> Array:
+	if not world.party.has(0) and not world.victory:
+		var at: Vector3 = world.SPAWNS[0]
+		if is_instance_valid(world.target) and world.target.kind == 0:
+			at = world.target.position
+		return ["沿焦痕寻访烛尾狐",at]
+	if world.victory:
+		return ["雾谷之旅已完成" if world.seals.has(3) else "点亮归墟门，回望来路",Land.SHRINES[3]]
+	if world.seals.has(2):
+		return ["穿过山口，挑战归墟守兽",Land.SHRINES[3]]
+	if not rode_fox and world.active == 0 and world.player.position.z > -18.0:
+		return ["R  骑上烛尾狐，试走旧山道",FORK]
+	var at: Vector3 = world.player.position
+	if at.z > -22.0:
+		return ["循暖灯到赤叶坡岔口",FORK]
+	if at.z > -34.0 and (taken_routes & 3) == 0:
+		return ["挑一条路：余烬窄径 / 渡谷旧道",Routes.EMBER_GAP if world.mounted and world.active == 0 else FOOT_GATE]
+	return ["到听岚台驿火休整",CAMP]
+
+func pack() -> Dictionary:
+	return {"notes":trail_notes.keys(),"routes":taken_routes,"rode_fox":rode_fox,"opened_stone":opened_stone}
+
+func restore(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	trail_notes.clear()
+	var notes: Variant = data.get("notes",[])
+	if notes is Array:
+		for note in notes:
+			if (note is int or note is float) and int(note) in range(TRACES.size()):
+				trail_notes[int(note)] = true
+	taken_routes = int(data.get("routes",0)) & 15
+	rode_fox = data.get("rode_fox",false) == true
+	opened_stone = data.get("opened_stone",false) == true

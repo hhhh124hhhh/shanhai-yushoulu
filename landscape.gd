@@ -14,7 +14,7 @@ static func ground(x: float, z: float) -> Vector3:
 static func grounded(p: Vector3) -> Vector3:
 	return ground(p.x,p.z)
 
-static func make(root: Node3D) -> Array[Node3D]:
+static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7726
 	var env := Environment.new()
@@ -60,6 +60,7 @@ static func make(root: Node3D) -> Array[Node3D]:
 	var land := F.shape(root,terrain.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var land_mat := ShaderMaterial.new()
 	land_mat.shader = preload("res://valley_ground.gdshader")
+	land_mat.set_shader_parameter("journey",journey)
 	land.material_override = land_mat
 	var water := PlaneMesh.new()
 	water.size = Vector2(490,490)
