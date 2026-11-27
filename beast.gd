@@ -2,11 +2,14 @@ extends Node3D
 
 const F = preload("res://forms.gd")
 const Fox = preload("res://candle_fox.gd")
+const Steps = preload("res://ground_steps.gd")
 const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰"]
 const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩"]
 const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。"]
 const COLORS = [Color("#ff9a55"), Color("#a6fff0"), Color("#d78ef4")]
 const HEALTH = [70.0, 95.0, 185.0]
+const DEER_STEPS: Array[float] = [0.0,0.50,0.53,0.03]
+const ZHENG_STEPS: Array[float] = [0.0,0.28,0.52,0.79]
 
 var kind := 0
 var id := 0
@@ -54,6 +57,13 @@ var autonomous_move := false
 var attention := 0.0
 var vigilance := 0.0
 var yield_pose := 0.0
+var stepper := Steps.new()
+var foot_neutral: Array[Vector3] = []
+var landing_load := 0.0
+var flight := 0.0
+var turn_lean := 0.0
+var drive := 0.0
+var transient_load := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -104,6 +114,7 @@ func build(species: int, companion := false) -> void:
 			var knee := F.pivot(leg,Vector3(0,-length*0.42,0.10))
 			F.beam(knee,Vector3(0,-length*0.45,-0.04),Vector3.ZERO,0.10,0.16,dark)
 			F.oval(knee,Vector3(0,-length*0.58,-0.16),Vector3(0.15,0.12,0.23),dark)
+			foot_neutral.append(leg.position+Vector3(0,-leg.position.y+0.105,-0.055))
 			knees.append(knee)
 			legs.append(leg)
 		for i in range(3):
@@ -140,12 +151,19 @@ func add_tack() -> void:
 		F.arc(saddle,[Vector3(side*0.31,-0.03,-0.24),Vector3(side*0.37,0.06,-0.61),Vector3(side*0.30,0.18,-0.94)],0.025,leather)
 
 func animate(delta: float) -> void:
+	stepper.sample(self,delta)
 	if pose_hold > 0.0:
 		pose_hold = maxf(0.0,pose_hold-delta)
 		return
 	phase += delta
-	gait += delta*(3.0+moving*1.3)
-	var stride := clampf(moving*0.21,0,0.78)
+	var speed := stepper.velocity.length()
+	gait += delta*minf(15.0,speed*1.64)
+	var stride := clampf(speed*0.19,0,0.82)
+	var local_acceleration := global_basis.orthonormalized().inverse()*stepper.acceleration
+	drive = lerpf(drive,clampf(-local_acceleration.z*0.013,-0.29,0.25),1.0-exp(-delta*13.0))
+	turn_lean = lerpf(turn_lean,clampf(-stepper.turn_rate*speed*0.015,-0.28,0.28),1.0-exp(-delta*13.0))
+	transient_load = landing_load
+	landing_load = move_toward(landing_load,0.0,delta*3.9)
 	var mirrored := signf(hit_from) if absf(hit_from) > 0.06 else 1.0
 	var recoil_amount := contact_recoil
 	contact_recoil = move_toward(contact_recoil,0.0,delta*2.55)
@@ -158,8 +176,8 @@ func animate(delta: float) -> void:
 		fox.tail_focus = maxf(tail_focus,yield_pose*0.93)
 		fox.attention = attention
 		fox.vigilance = vigilance
-		fox.pose(phase,gait,stride,anticipation*0.75,follow_through,hit*hit_from,slope,bank)
-		fox.plant_on_ground(gait,stride,follow_through)
+		fox.pose(phase,gait,stride,anticipation*0.80,follow_through,hit*hit_from,slope,bank+turn_lean,drive,flight,transient_load)
+		fox.plant_on_ground(stepper,self,delta,flight,maxf(anticipation,follow_through))
 		hit = move_toward(hit,0,delta*3.8)
 		lunge = move_toward(lunge,0,delta*3.6)
 		return
@@ -191,14 +209,20 @@ func animate(delta: float) -> void:
 		head.rotation.x -= vigilance*idle_pose*(0.14 if deer else 0.07)
 		rig.rotation.z += yield_pose*attention*0.20
 	if guard_style == 0:
-		rig.rotation.x = slope-anticipation*0.29+follow_through*0.26
-		head.rotation.x = anticipation*0.32-follow_through*0.22
+		rig.rotation.x = slope-anticipation*0.34+flight*0.47-follow_through*0.19
+		head.rotation.x = anticipation*0.26-flight*0.22-follow_through*0.20
 	elif guard_style == 1:
 		rig.rotation.z += anticipation*0.34-follow_through*0.26
 		rig.rotation.y = anticipation*0.38-follow_through*0.38
 		head.rotation.y = anticipation*0.56-follow_through*0.61
 	else:
 		rig.rotation.y = 0.0
+	var body_load := sin(PI*clampf(transient_load,0.0,1.0)*0.78)
+	rig.position.y += flight*0.53-body_load*(0.17 if deer else 0.27)-absf(drive)*0.14-0.095-stride*(0.052 if deer else 0.085)
+	rig.position.z += drive*0.18+(anticipation*0.14 if guard_style == 2 else 0.0)
+	rig.rotation.x += drive*0.30+body_load*0.15
+	rig.rotation.z += turn_lean+clampf(local_acceleration.x*0.005,-0.085,0.085)
+	head.rotation.x -= drive*0.23+body_load*0.10
 	for i in range(legs.size()):
 		var fore := i%2 == 0
 		var step := sin(gait+(PI if i == 1 or i == 2 else 0.0))*stride
@@ -214,17 +238,34 @@ func animate(delta: float) -> void:
 		if guard_style == 0:
 			legs[i].rotation.x = anticipation*(-0.48 if fore else 0.34)+follow_through*(0.63 if fore else -0.35)
 			knees[i].rotation.x = anticipation*0.76+follow_through*0.27
+			legs[i].rotation.x += flight*(0.65 if fore else -0.58)
+			knees[i].rotation.x -= flight*(0.39 if fore else 0.23)
 		elif guard_style == 1:
 			legs[i].rotation.x = (anticipation-follow_through)*(-0.33 if i < 2 else 0.26)
+	place_feet(delta,maxf(anticipation,follow_through))
 	for i in range(tails.size()):
 		tails[i].rotation.x = sin(phase*3.2+i*0.55)*0.15-stride*0.20-anticipation*0.27
-		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16-mirrored*recoil_amount*0.32
+		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16-mirrored*recoil_amount*0.32-turn_lean*0.65
 		if owned and kind == 2:
 			tails[i].rotation.x += (anticipation+follow_through)*0.28+tail_focus*0.18
 	hit = move_toward(hit,0,delta*3.8)
 	lunge = move_toward(lunge,0,delta*3.6)
 	pose_hold = pending_pose_hold
 	pending_pose_hold = 0.0
+
+func place_feet(delta: float, attack_pose: float) -> void:
+	var timing := DEER_STEPS if kind == 1 else ZHENG_STEPS
+	var support := 0.61 if kind == 1 else 0.67
+	stepper.place(self,foot_neutral,timing,delta,2.34 if kind == 1 else 2.30,0.34 if kind == 1 else 0.25,support,flight < 0.66)
+	var influence := (1.0-smoothstep(0.09,0.65,flight))*lerpf(0.98,0.60,attack_pose)
+	influence = maxf(influence,transient_load*0.85)
+	for i in stepper.targets.size():
+		var hip := legs[i].position
+		var upper_rest := knees[i].position
+		var lower_rest := Vector3(0,-(hip.y-0.08)*0.58,-0.16)
+		var angles := Steps.solve(upper_rest,lower_rest,rig.to_local(stepper.targets[i])-hip,Vector3.FORWARD if i%2 == 0 else Vector3.BACK)
+		legs[i].quaternion = legs[i].quaternion.slerp(angles[0],influence)
+		knees[i].quaternion = knees[i].quaternion.slerp(angles[1],influence)
 
 func seat() -> Vector3:
 	if is_instance_valid(fox):

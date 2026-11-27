@@ -20,10 +20,12 @@ var vfx: FX
 var guardian: Guardian
 var brain: PartnerBrain
 var staff_age := -1.0
+var staff_buffer := 0.0
 var staff_yaw := 0.0
 var staff_hit := false
 var staff_whoosh := false
 var blade := PackedVector3Array()
+var blade_age := 0.0
 var ally_target: Beast
 var ally_wait := 0.0
 var staff_contacts := 0
@@ -76,6 +78,16 @@ func body_move(from: Vector3, to: Vector3, yaw: float, kind: int, obstacles: Arr
 	for sample in frame:
 		var offset := Vector3(sample.x,0,sample.z)
 		result = Space.move(from+offset,result+offset,sample.y,obstacles)-offset
+	for sample in frame:
+		var placed := result+Vector3(sample.x,0,sample.z)
+		if not Space.clear(placed,sample.y-0.001,obstacles):
+			# One proxy can deflect the body back into a proxy already processed.
+			# Resolve the same translation against the union only for this case.
+			var combined: Array[Vector3] = []
+			for part in frame:
+				for obstacle in obstacles:
+					combined.append(Vector3(obstacle.x-part.x,obstacle.y+part.y,obstacle.z-part.z))
+			return Space.move(from,to,0.0,combined)
 	return result
 
 func move_beast(beast: Beast, goal: Vector3, delta: float) -> void:
@@ -95,13 +107,20 @@ func turn(beast: Beast, angle: float, delta: float) -> void:
 
 func cancel_staff() -> void:
 	staff_age = -1.0
+	staff_buffer = 0.0
 	recovery_hold = 0.0
 
-func start_staff() -> void:
+func start_staff(allow_buffer := false) -> void:
 	if guardian.hero_stun > 0.0:
 		return
-	if world.attack_cd > 0.0 or world.boarding() or world.dodge_time > 0.01 or (world.mounted and world.companion.move_age >= 0.0):
+	if world.boarding() or (world.mounted and world.companion.move_age >= 0.0):
 		return
+	if world.attack_cd > 0.0 or staff_age >= 0.0 or world.dodge_time > 0.01:
+		var release: bool = staff_age >= Traveler.STAFF_DURATION-0.11 or (staff_age < 0.0 and world.attack_cd <= 0.10)
+		if allow_buffer and release and world.dodge_time <= 0.105:
+			staff_buffer = 0.115
+		return
+	staff_buffer = 0.0
 	world.attack_cd = Traveler.STAFF_DURATION+0.025
 	staff_age = 0.0
 	world.player.staff_style = Traveler.StaffStyle.SWING
@@ -118,9 +137,14 @@ func start_staff() -> void:
 	staff_hit = false
 	staff_whoosh = false
 	blade = world.player.weapon_segment()
+	blade_age = 0.0
 	world.play_sound("grip")
 
 func staff_pose(delta: float) -> float:
+	if staff_buffer > 0.0:
+		staff_buffer = maxf(0.0,staff_buffer-delta)
+		if staff_buffer > 0.0 and staff_age < 0.0:
+			start_staff()
 	if staff_age < 0.0:
 		return -1.0
 	if recovery_hold > 0.0:
@@ -134,19 +158,29 @@ func staff_pose(delta: float) -> float:
 	return staff_age
 
 func trace_staff() -> void:
-	if staff_age < 0.0:
+	if staff_age < 0.0 or staff_age <= blade_age:
 		return
 	var segment: PackedVector3Array = world.player.weapon_segment()
-	if staff_age >= Traveler.STAFF_WINDUP and staff_age <= Traveler.STAFF_CONTACT_END:
+	if staff_age >= Traveler.STAFF_WINDUP and blade_age < Traveler.STAFF_CONTACT_END:
+		var interval := staff_age-blade_age
+		var start := clampf((Traveler.STAFF_WINDUP-blade_age)/interval,0.0,1.0)
+		var finish := clampf((Traveler.STAFF_CONTACT_END-blade_age)/interval,0.0,1.0)
+		var base_start := blade[0].lerp(segment[0],start)
+		var tip_start := blade[1].lerp(segment[1],start)
+		var base_end := blade[0].lerp(segment[0],finish)
+		var tip_end := blade[1].lerp(segment[1],finish)
 		if not staff_whoosh:
-			world.play_sound("staff_air",segment[0])
+			world.play_sound("staff_air",base_start)
 			staff_whoosh = true
-		vfx.weapon_trail(blade[0],blade[1],segment[0],segment[1])
+		vfx.weapon_trail(base_start,tip_start,base_end,tip_end)
 		if not staff_hit:
-			staff_collision(segment)
+			staff_collision(base_start,tip_start,base_end,tip_end)
 	blade = segment
+	blade_age = staff_age
 
-func staff_collision(segment: PackedVector3Array) -> void:
+func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3, tip_end: Vector3) -> void:
+	var travel := maxf(base_start.distance_to(base_end),tip_start.distance_to(tip_end))
+	var samples := clampi(ceili(travel/0.075),4,10)
 	var direction := Vector3.FORWARD.rotated(Vector3.UP,staff_yaw)
 	var nearest: Beast
 	var best := Vector3.INF
@@ -155,10 +189,10 @@ func staff_collision(segment: PackedVector3Array) -> void:
 		var offset: Vector3 = (enemy.position-world.player.position).slide(Vector3.UP)
 		if offset.length_squared() > 18.0 or direction.dot(offset) < -0.20:
 			continue
-		for i in range(1,5):
-			var ratio := float(i)/4.0
-			var grip := blade[0].lerp(segment[0],ratio)
-			var tip := blade[1].lerp(segment[1],ratio)
+		for i in range(samples+1):
+			var ratio := float(i)/samples
+			var grip := base_start.lerp(base_end,ratio)
+			var tip := tip_start.lerp(tip_end,ratio)
 			var hit := target_contact(enemy,grip,tip)
 			if hit != Vector3.INF and grip.distance_squared_to(hit) < distance:
 				nearest = enemy
@@ -174,6 +208,8 @@ func staff_collision(segment: PackedVector3Array) -> void:
 	if nearest.id == 8:
 		special = guardian.staff_damage(nearest,best,direction,marked)
 		if special.y < 0.2:
+			world.player.impact_weight = maxf(world.player.impact_weight,0.37)
+			world.player.impact_direction = world.player.global_basis.x.dot(-direction)
 			recovery_hold = 0.016
 			world.contact_feedback(4,best,direction)
 			world.damage(nearest,special.x,direction,special.y)
@@ -332,12 +368,15 @@ func advance_move(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	else:
 		beast.move_phase = -(1.0-smoothstep(impact,finish,beast.move_age))
 	if beast.kind == 0 and beast.move_age >= 0.26 and prev < impact:
+		beast.flight = sin(PI*clampf((beast.move_age-0.26)/(impact-0.26),0.0,1.0))
 		if not (beast.owned and world.mounted):
 			var progress := smoothstep(0.24,impact,beast.move_age)
 			move_beast(beast,beast.move_from.lerp(beast.move_end,progress),delta)
 		beast.move_phase = -0.77
 	if not beast.move_impact and beast.move_age >= impact:
 		beast.move_impact = true
+		beast.flight = 0.0
+		beast.landing_load = 0.82 if beast.kind == 0 else (0.52 if beast.kind == 1 else 0.96)
 		contact(beast,floor_pos)
 	if beast.move_age >= finish:
 		beast.move_age = -1.0
@@ -439,6 +478,9 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		enemy.move_age = -1.0
 		enemy.windup = 0.0
 		enemy.move_phase = 0.0
+		if enemy.flight > 0.0:
+			enemy.landing_load = maxf(enemy.landing_load,enemy.flight*0.82)
+		enemy.flight = 0.0
 		enemy.cooldown = 1.35
 		vfx.cancel_tell(enemy)
 		vfx.weapon_hit(enemy.position+Vector3.UP*1.45,direction,true)
@@ -465,7 +507,6 @@ func reset_input() -> void:
 	guardian.riposte = 0.0
 	guardian.vault = 0.0
 	guardian.landed_vault = false
-	staff_age = -1.0
-	recovery_hold = 0.0
+	cancel_staff()
 	ally_target = null
 	ally_wait = 0.0

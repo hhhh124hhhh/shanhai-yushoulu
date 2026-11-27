@@ -10,7 +10,6 @@ const RANGE := [6.1, 4.45, 7.7]
 const DUEL_CUE := [0.66,0.75,1.14]
 const DUEL_END := [1.04,1.10,1.52]
 const DUEL_RECOVERY := [0.58,0.46,0.64]
-const DUEL_RANGE := [6.75,4.45,7.85]
 const HALF_ARC := 1.08
 const SWEEP_REACH := 3.85
 const QUAKE_RADIUS := 2.33
@@ -59,26 +58,49 @@ var lost_fox := 0
 var fox_disrupted := 0.0
 var denied_cancel := 0
 var lunge_travel := 0.0
+var plan_side := 1.0
+var maneuver_hold := 0.0
+var escape_time := 0.0
+var escape_direction := Vector3.ZERO
+var maneuver_time := 0.0
+var first_commit := -1.0
+var planned_tells := [0,0,0]
+var out_of_coverage := 0
+var threat_fox: Beast
+var hero_pressure := 0.0
+var target_held := 0.0
+var fox_position := Vector3.ZERO
+var fox_velocity := Vector3.ZERO
+var target_switches := 0
+var fox_openings := 0
 
 func nearby() -> bool:
-	return not controlled_drill and is_instance_valid(guardian_body) and guardian_body.hp > 0 and Space.flat(world.player.position-guardian_body.position).length() < 12.5
+	return not controlled_drill and is_instance_valid(guardian_body) and not guardian_body.owned and guardian_body.hp > 0 and Space.flat(world.player.position-guardian_body.position).length() < 12.5
 
 func reset_transient() -> void:
 	opening = 0.0
 	hero_stun = 0.0
 	lure = 0.0
 	fox_aim = null
+	threat_fox = null
+	hero_pressure = 0.0
+	target_held = 0.0
+	fox_velocity = Vector3.ZERO
 	cornered_fox = null
 	fox_disrupted = 0.0
+	maneuver_time = 0.0
+	maneuver_hold = 0.0
+	escape_time = 0.0
 
 func fox_pressure(enemy: Beast, partner: Beast) -> void:
 	if controlled_drill or world.mounted or Space.flat(world.player.position-partner.position).length() < 2.4:
 		return
-	if enemy.move_age >= 0.0 and not enemy.move_impact:
-		return
-	lure = 2.65
-	fox_aim = partner
-	enemy.cooldown = minf(enemy.cooldown,maxf(enemy.recovery+0.07,0.26))
+	threat_fox = partner
+	lure = 3.05
+	if "--trace-duel" in OS.get_cmdline_user_args():
+		print("FOX contact t=%.2f boss=%0.1fm hero=%0.1fm" % [world.t,Space.flat(enemy.position-partner.position).length(),Space.flat(world.player.position-partner.position).length()])
+	if enemy.move_age < 0.0 or enemy.move_impact:
+		enemy.cooldown = minf(enemy.cooldown,maxf(enemy.recovery+0.07,0.26))
 
 func openings(foe: Beast, elapsed: float, because_fox: bool) -> void:
 	opening = elapsed
@@ -97,6 +119,10 @@ func tick(delta: float) -> void:
 	opening = maxf(0.0,opening-delta)
 	hero_stun = maxf(0.0,hero_stun-delta)
 	lure = maxf(0.0,lure-delta)
+	hero_pressure = move_toward(hero_pressure,0.0,delta*1.15)
+	target_held = maxf(0.0,target_held-delta)
+	maneuver_hold = maxf(0.0,maneuver_hold-delta)
+	escape_time = maxf(0.0,escape_time-delta)
 	fox_disrupted = maxf(0.0,fox_disrupted-delta)
 	posture_grace = maxf(0.0,posture_grace-delta)
 	if exposed <= 0.0 and posture_grace <= 0.0:
@@ -104,6 +130,11 @@ func tick(delta: float) -> void:
 
 func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 	guardian_body = enemy
+	var fox: Beast = world.companion
+	if not controlled_drill and not world.mounted and is_instance_valid(fox) and fox.kind == 0:
+		var sample := (fox.position-fox_position).slide(Vector3.UP)/delta
+		fox_velocity = fox_velocity.lerp(sample.limit_length(9.0),1.0-exp(-delta*12.0))
+		fox_position = fox.position
 	if enemy.move_age >= 0.0:
 		advance(enemy,floor_pos,delta)
 		return
@@ -112,24 +143,100 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		enemy.guard_pose = 0.4 if exposed > 0.0 else 0.0
 		return
 	enemy.guard_pose = 0.0
-	var focus := floor_pos
-	var tracking_fox: bool = lure > 0.0 and is_instance_valid(fox_aim) and fox_aim == world.companion
-	if tracking_fox:
-		focus = fox_aim.position
+	if controlled_drill:
+		update_drill(enemy,floor_pos,delta)
+		return
+	select_target(enemy,floor_pos,fox)
+	var tracking_fox := is_instance_valid(fox_aim)
+	var focus := fox_aim.position if tracking_fox else floor_pos
+	var velocity: Vector3 = fox_velocity if tracking_fox else world.velocity
+	var committed: bool = not tracking_fox and combat.staff_age >= 0.0
 	var difference := (focus-enemy.position).slide(Vector3.UP)
-	var gap: float = difference.length() if tracking_fox else combat.player_gap(enemy.position,floor_pos,difference.length())
+	var gap := difference.length()
+	if gap > 14.0:
+		enemy.moving = 0.0
+		return
+	var direction := difference.normalized()
+	var retreat := velocity.dot(direction)
+	# Only lead ordinary movement a little. A roll is readable and must still beat a committed attack.
+	var lead := Vector3.ZERO if not tracking_fox and world.dodge_time > 0.0 else (velocity*0.16).limit_length(0.72)
+	var aim := focus+lead
+	var desired: float = world.heading(aim-enemy.position)
+	combat.turn(enemy,desired,delta*1.45)
+	var next := duel_attack(enemy,focus,aim,retreat,committed,tracking_fox)
+	var close_after_quake := next == 2 and last_attack == 2 and gap > 4.28 and gap < 5.65
+	if close_after_quake:
+		var probe: Vector3 = combat.body_move(enemy.position,enemy.position+direction*0.42,enemy.rotation.y,enemy.kind,combat.blockers(enemy.position,enemy))
+		if Space.flat(probe-enemy.position).dot(Space.flat(direction)) > 0.20:
+			next = -1
+	if next >= 0 and enemy.cooldown <= 0.0 and (tracking_fox or world.dodge_time < 0.12):
+		planned_tells[next] += 1
+		if first_commit < 0.0:
+			first_commit = world.t
+		begin(enemy,aim,next,tracking_fox)
+		var radius := float(Space.BODY_RADIUS[0]) if tracking_fox else Space.WALK_RADIUS
+		if not covers(enemy,focus,radius,true):
+			out_of_coverage += 1
+		return
+	var facing_error := angle_difference(enemy.rotation.y,desired)
+	var course := direction
+	var gait := 4.6 if enemy.hp <= 82.0 else 3.85
+	if gap < 3.05 or (gap < 5.2 and absf(facing_error) > 0.52):
+		# The head proxy needs space to turn. Keep an arc instead of pushing into the nearest body.
+		if absf(facing_error) > 0.22 and maneuver_hold <= 0.0:
+			plan_side = signf(facing_error)
+			maneuver_hold = 0.28
+		course = (-direction*0.68+direction.rotated(Vector3.UP,plan_side*PI*0.5)).normalized()
+		gait = 3.1
+		maneuver_time += delta
+	elif next >= 0 or (gap < 4.15 and absf(facing_error) < 0.35):
+		enemy.moving = 0.0
+		return
+	move_tactically(enemy,course,gait,delta)
+
+func select_target(enemy: Beast, hero: Vector3, fox: Beast) -> void:
+	var selected: Beast
+	if not world.mounted and is_instance_valid(fox) and fox == threat_fox and lure > 0.0 and fox_disrupted <= 0.0:
+		var front := -enemy.global_basis.z.normalized()
+		var from_enemy := (hero-enemy.position).slide(Vector3.UP)
+		var to_fox := (fox.position-enemy.position).slide(Vector3.UP)
+		var separate := from_enemy.normalized().dot(to_fox.normalized()) < 0.58 and Space.flat(fox.position-hero).length() >= 2.65
+		if separate and to_fox.length() <= 7.2:
+			var hero_score := 3.5-maxf(0.0,from_enemy.length()-3.1)*0.52+hero_pressure
+			hero_score += front.dot(from_enemy.normalized())*0.65
+			var hero_facing: Vector3 = -world.player.global_basis.z
+			if combat.staff_age >= 0.0 and from_enemy.length() < 4.25 and hero_facing.dot(-from_enemy.normalized()) > 0.55:
+				hero_score += 2.35
+			var fox_score := 4.0+lure*0.83-maxf(0.0,to_fox.length()-3.2)*0.53
+			fox_score += front.dot(to_fox.normalized())*0.65
+			if fox.move_age >= 0.0 and not fox.move_impact:
+				fox_score += 0.75
+			if target_held > 0.0:
+				fox_score += 0.94 if fox_aim == fox else -0.56
+			if fox_score > hero_score:
+				selected = fox
+	if fox_aim != selected:
+		if "--trace-duel" in OS.get_cmdline_user_args():
+			print("FOCUS t=%.2f fox=%s pressure=%.2f hero=%.2f" % [world.t,selected != null,lure,hero_pressure])
+		target_held = 0.70
+		target_switches += 1
+		fox_aim = selected
+
+func update_drill(enemy: Beast, focus: Vector3, delta: float) -> void:
+	var difference := (focus-enemy.position).slide(Vector3.UP)
+	var gap: float = combat.player_gap(enemy.position,focus,difference.length())
 	if gap > 14.0:
 		enemy.moving = 0.0
 		return
 	combat.turn(enemy,world.heading(difference),delta)
 	var pattern: Array = [0,1,2,1,0,2] if enemy.hp > Beast.HEALTH[2]*0.5 else [1,0,2,0,1,2]
-	var next: int = pattern[turn_index%pattern.size()] if controlled_drill else choose_attack(gap,tracking_fox)
-	var reach_range: float = RANGE[next] if controlled_drill else DUEL_RANGE[next]
+	var next: int = pattern[turn_index%pattern.size()]
+	var reach_range: float = RANGE[next]
 	var direction := difference.normalized()
 	var ready := gap <= reach_range and enemy.cooldown <= 0.0
 	var facing_player := (-enemy.global_basis.z).dot(direction) > 0.48
 	if ready and facing_player:
-		begin(enemy,focus,next,tracking_fox)
+		begin(enemy,focus,next)
 	elif ready and gap < 5.0:
 		# If the head proxy cannot rotate beside another body, first give the turn room.
 		var turn_side := signf(angle_difference(enemy.rotation.y,world.heading(difference)))
@@ -139,19 +246,82 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		if enemy.moving < 0.45:
 			combat.move_beast(enemy,before-sideways*2.0*delta,delta)
 	elif gap > (reach_range*0.82 if enemy.cooldown <= 0.0 else 3.5):
-		var gait := 3.2 if controlled_drill else (4.6 if enemy.hp <= 82.0 else 3.85)
-		combat.move_beast(enemy,enemy.position+direction*gait*delta,delta)
+		combat.move_beast(enemy,enemy.position+direction*3.2*delta,delta)
 	else:
 		enemy.moving = 0.0
 
-func choose_attack(gap: float, hunting_fox: bool) -> int:
-	if hunting_fox:
-		return 1 if gap < 4.38 else 0
-	if gap < 3.90:
-		return 2 if last_attack == 1 and repetition >= 1 else 1
-	if gap > 6.14 or last_attack == 0:
-		return 2
-	return 0
+func move_tactically(enemy: Beast, course: Vector3, gait: float, delta: float) -> void:
+	if escape_time > 0.0:
+		combat.move_beast(enemy,enemy.position+escape_direction*gait*delta,delta)
+		return
+	var before := enemy.position
+	combat.move_beast(enemy,before+course*gait*delta,delta)
+	if enemy.moving > gait*0.30:
+		return
+	for side: float in [plan_side,-plan_side]:
+		var slip := course.rotated(Vector3.UP,side*1.05)
+		combat.move_beast(enemy,enemy.position+slip*gait*delta*0.82,delta)
+		if enemy.moving > gait*0.24:
+			plan_side = side
+			break
+	if Space.flat(enemy.position-before).length() >= gait*delta*0.25:
+		return
+	# Opposing slides can cancel each other at a column or another body.
+	# Commit briefly to the clearest retreat so turning can resume.
+	var origin := enemy.position
+	var blockers: Array[Vector3] = combat.blockers(origin,enemy)
+	var candidates := [enemy.global_basis.z.normalized(),-course,course.rotated(Vector3.UP,2.05),course.rotated(Vector3.UP,-2.05)]
+	var best_distance := gait*delta*0.25
+	for direction: Vector3 in candidates:
+		var end: Vector3 = combat.body_move(origin,origin+direction*gait*delta,enemy.rotation.y,enemy.kind,blockers)
+		var distance := Space.flat(end-origin).length()
+		if distance > best_distance:
+			best_distance = distance
+			escape_direction = direction
+			escape_time = 0.38
+	if escape_time > 0.0:
+		combat.move_beast(enemy,origin+escape_direction*gait*delta,delta)
+
+func duel_attack(enemy: Beast, focus: Vector3, aim: Vector3, radial_speed: float, committed: bool, tracking_fox: bool) -> int:
+	var front := -enemy.global_basis.z.normalized()
+	var offset := (focus-enemy.position).slide(Vector3.UP)
+	var gap := offset.length()
+	var alignment := front.dot(offset.normalized())
+	var radius := float(Space.BODY_RADIUS[0]) if tracking_fox else Space.WALK_RADIUS
+	var catch_point := attack_end(enemy.position,front,aim,2)
+	var best := -1
+	var best_score := -INF
+	for style in 3:
+		if not in_attack(style,focus,radius,enemy.position,front,attack_end(enemy.position,front,aim,style)):
+			continue
+		var score := 0.0
+		match style:
+			0:
+				if gap < 3.75 or alignment < 0.93:
+					continue
+				var stride := enemy.position+front*minf(2.75,gap-2.45)
+				var moved: Vector3 = combat.body_move(enemy.position,stride,enemy.rotation.y,enemy.kind,combat.blockers(enemy.position,enemy))
+				if Space.flat(moved-enemy.position).dot(Space.flat(front)) < minf(1.7,gap-2.82):
+					continue
+				score = 3.4-absf(gap-5.55)*0.53+clampf(radial_speed,-2.0,2.0)*0.32
+			1:
+				if alignment < 0.57:
+					continue
+				score = 3.65-absf(gap-3.25)*0.32+clampf(-radial_speed,0.0,2.0)*0.35
+			2:
+				if alignment < 0.78 or gap > 7.35 or not in_attack(style,aim,radius,enemy.position,front,catch_point):
+					continue
+				score = 2.15+maxf(0.0,gap-5.4)*0.95+(0.75 if committed else 0.0)
+		score += 0.75 if committed and style == 1 else 0.0
+		score -= (0.88+repetition*0.85) if style == last_attack else 0.0
+		if score > best_score:
+			best_score = score
+			best = style
+	return best
+
+func attack_end(origin: Vector3, forward: Vector3, at: Vector3, style: int) -> Vector3:
+	var reach := clampf(Space.flat(at-origin).dot(Space.flat(forward)),1.4,5.25)
+	return Land.grounded(origin+forward*(5.1 if style == 0 else reach))
 
 func begin(enemy: Beast, floor_pos: Vector3, next: int, hunting_fox := false) -> void:
 	attack = next
@@ -171,8 +341,11 @@ func begin(enemy: Beast, floor_pos: Vector3, next: int, hunting_fox := false) ->
 	enemy.move_impact = false
 	enemy.move_hit = false
 	enemy.move_from = enemy.position
-	var reach := clampf(Space.flat(floor_pos-enemy.position).length(),1.4,5.25)
-	enemy.move_end = Land.grounded(enemy.position+facing*(5.1 if attack == 0 else reach))
+	if controlled_drill:
+		var reach := clampf(Space.flat(floor_pos-enemy.position).length(),1.4,5.25)
+		enemy.move_end = Land.grounded(enemy.position+facing*(5.1 if attack == 0 else reach))
+	else:
+		enemy.move_end = attack_end(enemy.position,facing,floor_pos,attack)
 	enemy.windup = CUE[attack] if controlled_drill else DUEL_CUE[attack]
 	enemy.guard_style = attack
 	var hero_floor := Land.grounded(world.player.position)
@@ -190,16 +363,20 @@ func advance(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 	enemy.guard_pose = 0.0
 	enemy.moving = 0.0
 	if attack == 0 and age > impact-0.21 and not enemy.move_impact:
+		var launch := clampf((age-impact+0.21)/0.21,0.0,1.0)
+		enemy.flight = sin(PI*launch)
 		var progress := smoothstep(impact-0.21,impact,age)
 		var before := enemy.position
 		combat.move_beast(enemy,enemy.move_from.lerp(enemy.move_end,progress),delta)
 		lunge_travel = Space.flat(enemy.position-enemy.move_from).length()
-		if not controlled_drill and lunge_travel > 0.14 and hero_in_pounce(before,enemy.position,floor_pos) and world.invuln <= 0.0:
+		var catches_hero: bool = hero_in_pounce(before,enemy.position,floor_pos) and world.invuln <= 0.0
+		var catches_fox := fox_committed and fox_in_pounce(before,enemy.position,cornered_fox)
+		if not controlled_drill and lunge_travel > 0.14 and (catches_hero or catches_fox):
 			enemy.move_impact = true
 			enemy.windup = 0.0
 			enemy.move_phase = -1.0
 			combat.vfx.cancel_tell(enemy)
-			resolve(enemy,floor_pos,true)
+			resolve(enemy,floor_pos,catches_hero,catches_fox)
 	if not enemy.move_impact and age >= impact:
 		enemy.move_impact = true
 		resolve(enemy,floor_pos)
@@ -218,14 +395,17 @@ func advance(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		enemy.guard_style = -1
 
 func covers(enemy: Beast, point: Vector3, radius: float, forecast := false) -> bool:
-	var at := Space.flat(point-enemy.move_from)
-	match attack:
+	var tip := enemy.position if attack == 0 and not forecast else enemy.move_end
+	return in_attack(attack,point,radius,enemy.move_from,facing,tip)
+
+func in_attack(style: int, point: Vector3, radius: float, origin: Vector3, forward: Vector3, tip: Vector3) -> bool:
+	var at := Space.flat(point-origin)
+	match style:
 		0:
-			var tip := enemy.move_end if forecast else enemy.position
-			return Space.lane_contact(point,enemy.move_from+facing*0.65,tip+facing*2.25,0.93,radius)
+			return Space.lane_contact(point,origin+forward*0.65,tip+forward*2.25,0.93,radius)
 		1:
-			return at.length() <= SWEEP_REACH+radius and (at.length() < 1.0 or Space.flat(facing).dot(at.normalized()) >= cos(HALF_ARC+asin(clampf(radius/at.length(),0.0,0.9))))
-	return Space.flat(point-enemy.move_end).length() <= QUAKE_RADIUS+radius
+			return at.length() <= SWEEP_REACH+radius and (at.length() < 1.0 or Space.flat(forward).dot(at.normalized()) >= cos(HALF_ARC+asin(clampf(radius/at.length(),0.0,0.9))))
+	return Space.flat(point-tip).length() <= QUAKE_RADIUS+radius
 
 func hero_in_pounce(from: Vector3, to: Vector3, floor_pos: Vector3) -> bool:
 	var start := from+facing*0.72
@@ -237,7 +417,17 @@ func hero_in_pounce(from: Vector3, to: Vector3, floor_pos: Vector3) -> bool:
 		return false
 	return Space.lane_contact(floor_pos,start,tip,0.91,Space.WALK_RADIUS)
 
-func resolve(enemy: Beast, floor_pos: Vector3, immediate := false) -> void:
+func fox_in_pounce(from: Vector3, to: Vector3, fox: Beast) -> bool:
+	if not is_instance_valid(fox) or fox != world.companion:
+		return false
+	for shape in Space.body(fox.position,fox.rotation.y,fox.kind):
+		if Space.lane_contact(shape,from+facing*0.72,to+facing*2.27,0.91,shape.y):
+			return true
+	return false
+
+func resolve(enemy: Beast, floor_pos: Vector3, immediate := false, fox_contact := false) -> void:
+	enemy.flight = 0.0
+	enemy.landing_load = [0.92,0.49,1.0][attack]
 	combat.vfx.guardian_impact(attack,enemy.move_from,enemy.move_end,enemy.position,facing)
 	world.play_sound(["pounce_hit","sweep_hit","stone_slam"][attack],enemy.position if attack < 2 else enemy.move_end)
 	var touched := covers(enemy,floor_pos,Space.WALK_RADIUS)
@@ -247,13 +437,17 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false) -> void:
 			touched = touched or covers(enemy,shape,shape.y)
 	if attack == 0 and not controlled_drill:
 		touched = immediate or hero_in_pounce(enemy.position-facing*0.32,enemy.position,floor_pos)
-	if fox_committed and is_instance_valid(cornered_fox):
-		var hit_fox := false
-		for shape in Space.body(cornered_fox.position,cornered_fox.rotation.y,cornered_fox.kind):
-			hit_fox = hit_fox or covers(enemy,shape,shape.y)
+	if fox_committed and is_instance_valid(cornered_fox) and cornered_fox == world.companion:
+		var hit_fox := fox_contact
+		if attack == 0:
+			hit_fox = hit_fox or fox_in_pounce(enemy.position-facing*0.32,enemy.position,cornered_fox)
+		else:
+			for shape in Space.body(cornered_fox.position,cornered_fox.rotation.y,cornered_fox.kind):
+				hit_fox = hit_fox or covers(enemy,shape,shape.y)
 		if hit_fox:
 			lost_fox += 1
 			fox_disrupted = 0.9
+			lure = 0.0
 			if cornered_fox.move_age >= 0.0:
 				if not cornered_fox.autonomous_move:
 					combat.ally_target = null
@@ -262,10 +456,13 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false) -> void:
 				cornered_fox.move_phase = 0.0
 				cornered_fox.windup = 0.0
 				cornered_fox.autonomous_move = false
+			cornered_fox.flight = 0.0
+			cornered_fox.landing_load = 1.0
 			cornered_fox.contact_recoil = 0.91
 			cornered_fox.hit = 0.9
 			cornered_fox.hit_from = -1.0
-		elif not touched and Space.flat(floor_pos-enemy.position).length() < 6.1:
+		elif not touched and not began_on_hero and Space.flat(floor_pos-enemy.position).length() < 6.1:
+			fox_openings += 1
 			openings(enemy,1.65,true)
 	if not touched or world.invuln > 0.0:
 		dodges[attack] += 1
@@ -311,6 +508,7 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false) -> void:
 		world.take_hit([23.0,19.0,29.0][attack],direction,2)
 
 func staff_damage(enemy: Beast, point: Vector3, direction: Vector3, marked: bool) -> Vector2:
+	hero_pressure = minf(2.4,hero_pressure+1.15)
 	var from_guardian: Vector3 = (world.player.position-enemy.position).slide(Vector3.UP).normalized()
 	var flank: bool = (-enemy.global_basis.z).dot(from_guardian) < 0.18
 	var punish := enemy.recovery > 0.0 or exposed > 0.0
@@ -362,6 +560,8 @@ func add_posture(enemy: Beast, amount: float) -> void:
 	enemy.move_age = -1.0
 	enemy.move_phase = 0.0
 	enemy.windup = 0.0
+	enemy.flight = 0.0
+	enemy.landing_load = 1.0
 	enemy.recovery = exposed
 	if not controlled_drill:
 		var away: Vector3 = (enemy.position-world.player.position).slide(Vector3.UP).normalized()

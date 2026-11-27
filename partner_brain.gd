@@ -28,6 +28,7 @@ var cast := [0, 0, 0]
 var hits := [0, 0, 0]
 var protects := 0
 var interrupts := 0
+var fox_support := 0
 var next_action := [0.0, 0.0, 0.0]
 
 func _init(host: Node3D, controller: RefCounted) -> void:
@@ -111,6 +112,7 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) 
 		return false
 	var distance := Space.flat(enemy.position-partner.position).length()
 	var close_to_hero := Space.flat(floor_pos-partner.position).length()
+	var uses_tactics := tactical_fox(partner,enemy)
 	var limit: float = REACH[partner.kind]
 	if distance > limit or close_to_hero > float(LEASH[partner.kind])+0.5:
 		return false
@@ -122,6 +124,12 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) 
 	match partner.kind:
 		0:
 			opportunity = not in_danger and flank and enemy.windup <= 0.0 and enemy.recovery >= 0.29
+			if uses_tactics:
+				var player_lane := Space.lane_contact(partner.position,floor_pos,enemy.position,0.72,0.65)
+				var on_player: bool = not combat.guardian.fox_committed
+				var recovery := enemy.move_impact and enemy.move_age >= 0.0 or enemy.recovery >= 0.19
+				var protects_commit: bool = player_threat and world.combat.staff_age >= 0.0 and enemy.windup > 0.46
+				opportunity = not in_danger and flank and not player_lane and on_player and (recovery or protects_commit)
 		1:
 			opportunity = enemy.id == 8 and player_threat and close_to_hero < 4.55 and enemy.windup > 0.66
 		2:
@@ -134,8 +142,13 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) 
 	intent = Intent.ACT
 	next_action[partner.kind] = world.t+float(TEMPO[partner.kind])
 	cast[partner.kind] += 1
+	if tactical_fox(partner,enemy):
+		fox_support += 1
 	combat.start_move(partner,enemy.position,enemy,true)
 	return true
+
+func tactical_fox(partner: Beast, enemy: Beast) -> bool:
+	return partner.kind == 0 and enemy.id == 8 and not combat.guardian.controlled_drill
 
 func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> void:
 	var from_hero := (partner.position-floor_pos).slide(Vector3.UP)
@@ -155,7 +168,8 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 	if axis.length_squared() < 0.01:
 		axis = enemy.global_basis.z.normalized()
 	var sideways := axis.cross(Vector3.UP)
-	if absf(sideways.dot(from_hero)) > 1.3:
+	var uses_tactics := tactical_fox(partner,enemy)
+	if absf(sideways.dot(from_hero)) > (2.15 if uses_tactics else 1.3):
 		side = signf(sideways.dot(from_hero))
 	var draw: Vector3
 	var distance := Space.flat(floor_pos-enemy.position).length()
@@ -163,7 +177,11 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 		0:
 			intent = Intent.ORBIT
 			var range_to_foe := 3.45+0.48*sin(world.t*1.6)
-			draw = enemy.position+axis.rotated(Vector3.UP,side*(FOX_FLANK_ANGLE+0.32*sin(world.t*0.94)))*range_to_foe
+			var angle := FOX_FLANK_ANGLE+0.32*sin(world.t*0.94)
+			if uses_tactics:
+				angle = 1.55 if combat.staff_age < 0.0 else 1.84
+				range_to_foe = 3.18 if enemy.recovery > 0.0 else 3.75
+			draw = enemy.position+axis.rotated(Vector3.UP,side*angle)*range_to_foe
 		1:
 			intent = Intent.GUARD
 			draw = floor_pos+axis*(1.1 if enemy.windup <= 0.0 else 0.4)+sideways*side*2.75
@@ -173,6 +191,17 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 	if in_danger:
 		intent = Intent.EVADE
 		draw = partner.position+sideways*side*(3.65 if partner.kind == 0 else 2.72)+axis*0.66
+		if uses_tactics:
+			var from_strike := Space.flat(partner.position-enemy.move_end)
+			var lane_side: Vector3 = combat.guardian.facing.cross(Vector3.UP)
+			if from_strike.dot(Space.flat(lane_side)) < 0.0:
+				lane_side = -lane_side
+			draw = partner.position+lane_side*3.65-axis*0.46
+			if enemy.guard_style == 1:
+				var out := (partner.position-enemy.position).slide(Vector3.UP).normalized()
+				draw = partner.position+(out+lane_side*0.30).normalized()*4.1
+			if enemy.guard_style == 2:
+				draw = partner.position+(partner.position-enemy.move_end).slide(Vector3.UP).normalized()*3.75
 	goal = best_ground(partner,enemy,floor_pos,draw,axis,sideways)
 
 func best_ground(partner: Beast, enemy: Beast, floor_pos: Vector3, draw: Vector3, axis: Vector3, sideways: Vector3) -> Vector3:
@@ -196,6 +225,12 @@ func best_ground(partner: Beast, enemy: Beast, floor_pos: Vector3, draw: Vector3
 		var cost := travel*0.46+Space.flat(candidate-draw).length()*0.84
 		cost += 18.0 if danger else 0.0
 		cost += 3.4 if in_player_line else 0.0
+		if tactical_fox(partner,enemy):
+			var crosses_lane := Geometry3D.get_closest_points_between_segments(
+				partner.position.slide(Vector3.UP),candidate.slide(Vector3.UP),
+				floor_pos.slide(Vector3.UP),enemy.position.slide(Vector3.UP))
+			cost += 3.0 if crosses_lane[0].distance_to(crosses_lane[1]) < 0.85 and not in_player_line else 0.0
+			cost += 5.4 if Space.lane_contact(candidate,floor_pos,enemy.position,0.85,0.60) else 0.0
 		if cost < min_cost:
 			min_cost = cost
 			best = candidate

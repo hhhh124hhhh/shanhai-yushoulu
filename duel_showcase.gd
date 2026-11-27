@@ -26,6 +26,9 @@ func start(scene: Node3D) -> void:
 	boss.rotation.y = PI
 	boss.cooldown = 0.6 if with_fox else 0.34
 	var start_point := boss.position+Vector3(0.10,0,4.65 if with_fox else 6.20)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--duel-offset="):
+			start_point.x += arg.get_slice("=",1).to_float()
 	world.player.position = Land.grounded(start_point)
 	world.player.rotation.y = world.heading(boss.position-world.player.position)
 	if with_fox:
@@ -75,8 +78,12 @@ func update(delta: float) -> Vector3:
 			return Vector3.ZERO
 	if boss.windup > 0.0:
 		return defend(direct,gap,guard)
-	if with_fox and guard.lure_punishes == 0 and guard.opening > 0.0 and not guard.opening_from_fox:
-		return direct*0.23 if gap > 4.55 else Vector3.ZERO
+	if with_fox and guard.lure_punishes == 0 and guard.clean_punishes >= 1 and not (guard.opening > 0.0 and guard.opening_from_fox):
+		if gap < 3.75:
+			return -direct
+		if gap > 4.65:
+			return direct
+		return Vector3.ZERO
 	if guard.opening > 0.0 or guard.exposed > 0.15:
 		return press(direct,gap,true)
 	if boss.recovery > 0.25 and gap < 3.7 and boss.hp < 30.0:
@@ -95,9 +102,8 @@ func defend(direct: Vector3, gap: float, guard: Node) -> Vector3:
 	var threatened: bool = guard.covers(boss,hero_floor,Space.WALK_RADIUS,true)
 	var dodge_way := direct.cross(Vector3.UP)*strafe_sign
 	if guard.attack == 2:
-		dodge_way = (hero_floor-boss.move_end).slide(Vector3.UP).normalized()
-		if dodge_way.length_squared() < 0.1:
-			dodge_way = direct.cross(Vector3.UP)*strafe_sign
+		var away := (hero_floor-boss.move_end).slide(Vector3.UP)
+		dodge_way = (direct.cross(Vector3.UP)*strafe_sign+away.normalized()*0.25).normalized()
 	elif guard.attack == 1:
 		dodge_way = (dodge_way+direct*0.12).normalized()
 	if guard.fox_committed and not threatened:
@@ -139,4 +145,5 @@ func finish() -> void:
 	else:
 		success = success and guard.hits_on_hero > 0 and guard.denied_cancel > 0 and guard.clean_punishes >= 2 and guard.true_evades > 0 and peak_lunge > 0.6
 	print("DUEL RESULT fox=%s victory=%s hero=%.1f damage-events=%d committed-cancel=%d evades=%d misses=%d counters=%d breaks=%d lure=%d lure-punish=%d fox-caught=%d rolls=%d lunge=%.2fm" %[with_fox,world.victory,world.hp,guard.hits_on_hero,guard.denied_cancel,guard.true_evades,guard.whiffs,guard.clean_punishes,guard.breaks,guard.lure_started,guard.lure_punishes,guard.lost_fox,rolls,peak_lunge])
-	world.get_tree().quit(0 if success else 1)
+	print("TACTICAL tells=%s first=%.2fs outside=%d maneuver=%.2fs switches=%d fox-support=%d fox-openings=%d" % [guard.planned_tells,guard.first_commit,guard.out_of_coverage,guard.maneuver_time,guard.target_switches,world.combat.brain.fox_support,guard.fox_openings])
+	world.get_tree().quit(0 if success and guard.out_of_coverage == 0 else 1)

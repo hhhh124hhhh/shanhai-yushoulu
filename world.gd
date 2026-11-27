@@ -280,10 +280,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		var turn := float(Input.is_physical_key_pressed(KEY_LEFT))-float(Input.is_physical_key_pressed(KEY_RIGHT))
 		yaw += turn*delta*2.0
-		var local := Vector3(
-			float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,
-			float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-		direction = local.normalized().rotated(Vector3.UP,yaw)
+		direction = movement_input()
 	if dodge_time > 0:
 		direction = dodge_dir
 	var duel := combat.guardian.nearby() and not mounted
@@ -336,8 +333,9 @@ func _physics_process(delta: float) -> void:
 	player.animate(delta,traveled,rider_blend,combat.staff_pose(delta),recoil,board_side if boarding() else 0.0)
 	combat.trace_staff()
 	footstep_time -= delta
-	if traveled > 1.6 and footstep_time <= 0.0:
-		footstep_time = 0.38 if mounted else 0.29
+	var planted_step := player.footfalls > 0 if not mounted else companion.stepper.contacts > 0
+	if planted_step and traveled > 0.75 and footstep_time <= 0.0:
+		footstep_time = 0.105 if mounted else 0.135
 		play_sound("hoof" if mounted else "foot",floor_pos)
 	update_wild(delta,floor_pos)
 	update_camera(delta)
@@ -350,6 +348,12 @@ func _physics_process(delta: float) -> void:
 		orbs[i].rotation.y = t*0.65
 		orbs[i].scale = Vector3.ONE*(1.2 if seals.has(i) else 0.63)
 
+func movement_input() -> Vector3:
+	var local := Vector3(
+		float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,
+		float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	return local.normalized().rotated(Vector3.UP,yaw)
+
 func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
@@ -358,6 +362,9 @@ func update_camera(delta: float, instant := false) -> void:
 	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
 	var pulse := sin(PI*camera_contact)*camera_contact
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
+	if not instant:
+		var lead := player.steps.velocity.limit_length(5.0)*(0.073 if not mounted else 0.105)
+		look += lead*(0.54 if combat_view else 1.0)
 	if is_instance_valid(target):
 		if demo_mode and focus_time > 0 and not showcase is GuardianDemo:
 			look = look.lerp(target.position+Vector3(0,1.7,0),0.52)
@@ -365,13 +372,19 @@ func update_camera(delta: float, instant := false) -> void:
 			var offset := (target.position-player.position).slide(Vector3.UP)
 			if offset.length() < 9.0 and offset.normalized().dot(Vector3.FORWARD.rotated(Vector3.UP,yaw)) > 0.54:
 				look += offset.limit_length(4.0)*0.23
+				look.y += (0.13+target.flight*0.24)*(1.0-smoothstep(3.0,9.0,offset.length()))
 	var distance := camera_distance+(0.70 if mounted else 0.0)
+	var read_fox := tactical_camera() and is_instance_valid(companion) and companion.kind == 0 and not mounted
+	if read_fox:
+		distance += 0.44
 	if combat_view:
 		distance += 0.30 if not portrait else 0.95
 		distance += pulse*[0.06,0.14,-0.10,0.20,0.0,0.09][camera_contact_style]
 	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
 	if combat_view:
 		orbit.y += 0.76+(0.26*pulse if camera_contact_style == 3 else 0.0)
+	if read_fox:
+		orbit.y += 0.28
 	var shoulder := choose_combat_shoulder(look,orbit) if combat_view else 0.0
 	camera_shoulder = lerpf(camera_shoulder,shoulder,1.0 if instant else 1.0-exp(-delta*6.0))
 	var desired := look+orbit.rotated(Vector3.UP,yaw+camera_shoulder)
@@ -381,7 +394,20 @@ func update_camera(delta: float, instant := false) -> void:
 	var blend := 1.0 if instant else 1.0-exp(-delta*9.0)
 	if open_fraction < 0.99:
 		blend = maxf(blend,0.74)
-	camera.position = camera.position.lerp(desired,blend)
+	var next_camera := camera.position.lerp(desired,blend)
+	if tactical_camera():
+		# A safe destination can still cross a column mid-shoulder change.
+		next_camera = look.lerp(next_camera,camera_clearance(look,next_camera))
+		var head := guardian_camera_head()
+		var clearance := camera_clearance(head,next_camera)
+		if clearance < 0.99:
+			var shoulder_goal := look+orbit.rotated(Vector3.UP,yaw+shoulder)
+			shoulder_goal = look.lerp(shoulder_goal,camera_clearance(look,shoulder_goal))
+			if camera_clearance(head,shoulder_goal) >= 0.99:
+				var bridge := next_camera.move_toward(shoulder_goal,0.38)
+				if camera_clearance(look,bridge) >= 0.99 and camera_clearance(head,bridge) > clearance:
+					next_camera = bridge
+	camera.position = next_camera
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
 	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0),blend)
@@ -408,10 +434,32 @@ func choose_combat_shoulder(look: Vector3, orbit: Vector3) -> float:
 			cost += screen_obstruction(head,start,destination,0.92)*0.86
 			var tail := body+rear*(2.2 if actor.kind == 0 else 1.71)+Vector3.UP*0.56
 			cost += screen_obstruction(tail,start,destination,1.70 if actor.kind == 0 else 1.18)
+		if tactical_camera():
+			cost += tactical_occlusion(destination)
 		if cost < best_cost:
 			best_cost = cost
 			best_angle = angle
 	return best_angle
+
+func tactical_camera() -> bool:
+	return is_instance_valid(target) and target.id == 8 and not combat.guardian.controlled_drill
+
+func guardian_camera_head() -> Vector3:
+	return target.position-target.global_basis.z.normalized()*1.42+Vector3.UP*1.97
+
+func tactical_occlusion(destination: Vector3) -> float:
+	var boss_head := target.position-target.global_basis.z*1.38+Vector3.UP*1.85
+	var hero_chest := player.position+Vector3.UP*1.12
+	var cost := (1.0-camera_clearance(boss_head,destination))*2.8
+	cost += (1.0-camera_clearance(hero_chest,destination))*3.4
+	if not is_instance_valid(companion) or companion.kind != 0 or mounted:
+		return cost
+	var fox_body := companion.position+Vector3.UP*0.93
+	var tail := fox_body+companion.global_basis.z*2.0+Vector3.UP*0.54
+	cost += screen_obstruction(fox_body,boss_head,destination,1.02)*1.35
+	cost += screen_obstruction(tail,boss_head,destination,1.43)*1.45
+	cost += screen_obstruction(tail,hero_chest,destination,1.61)*1.15
+	return cost
 
 func screen_obstruction(point: Vector3, start: Vector3, end: Vector3, radius: float) -> float:
 	var closest := Geometry3D.get_closest_point_to_segment(point,start,end)
@@ -506,7 +554,7 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 		update_beast_pose(beast,delta)
 
 func strike() -> void:
-	combat.start_staff()
+	combat.start_staff(not demo_mode)
 
 func skill() -> void:
 	combat.request_art()
@@ -609,6 +657,8 @@ func attempt_bond() -> void:
 		bonded.windup = 0.0
 		bonded.move_phase = 0.0
 		bonded.move_age = -1.0
+		bonded.flight = 0.0
+		combat.vfx.cancel_tell(bonded)
 		bonded.add_tack()
 		companion = bonded
 		active = species
@@ -766,6 +816,8 @@ func begin_boarding(up: bool) -> bool:
 			companion.move_age = -1.0
 			companion.move_phase = 0.0
 			companion.windup = 0.0
+			companion.landing_load = maxf(companion.landing_load,companion.flight*0.72)
+			companion.flight = 0.0
 			companion.autonomous_move = false
 		board_vault = vaulting
 		if board_vault:
@@ -860,6 +912,10 @@ func dodge() -> void:
 	dodge_time = 0.28 if duel else 0.23
 	invuln = maxf(invuln,0.205 if duel else 0.35)
 	dodge_dir = velocity.normalized() if velocity.length() > 0.8 else Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
+	if not demo_mode:
+		var input := movement_input()
+		if input.length_squared() > 0.1:
+			dodge_dir = input
 	effect(L.grounded(player.position),Color("#caf4de"),1.7,0.32)
 	play_sound("step")
 

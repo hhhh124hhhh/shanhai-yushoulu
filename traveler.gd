@@ -2,6 +2,7 @@ extends Node3D
 
 const F = preload("res://forms.gd")
 const Motion = preload("res://combat_motion.gd")
+const Steps = preload("res://ground_steps.gd")
 const STAFF_LENGTH := 1.43
 const STAFF_WINDUP := 0.18
 const STAFF_CONTACT_END := 0.33
@@ -27,6 +28,13 @@ var impact_weight := 0.0
 var impact_direction := 0.0
 var vault_landing := 0.0
 var hip_pose := Vector3.ZERO
+var steps := Steps.new()
+var feet: Array[Vector3] = [Vector3(-0.155,0.087,-0.07),Vector3(0.155,0.087,-0.07)]
+const STRIDE_TIMING: Array[float] = [0.0,0.50]
+var brake_pose := Vector3.ZERO
+var evasion_land := 0.0
+var last_evade := 0.0
+var footfalls := 0
 
 func build() -> void:
 	var ink := Color("#172e42")
@@ -83,8 +91,16 @@ func set_saddle_offset(offset: Vector3, slope: float, bank: float) -> void:
 	saddle_bank = bank
 
 func animate(delta: float, speed: float, seated: float, attack: float, recoil: float, boarding_side := 0.0) -> void:
-	gait += delta*(3.3+speed*1.1)
+	steps.sample(self,delta)
+	gait += delta*minf(18.0,speed*2.6)
 	var stride := clampf(speed*0.19,0,0.87)
+	var local_acceleration := global_basis.inverse()*steps.acceleration
+	var moving_load := Vector3(clampf(local_acceleration.z*0.012,-0.23,0.20),0,clampf(-local_acceleration.x*0.009,-0.16,0.16))
+	brake_pose = brake_pose.lerp(moving_load,1.0-exp(-delta*16.0))
+	if last_evade >= 0.36 and dodge_weight < 0.36:
+		evasion_land = 1.0
+	last_evade = dodge_weight
+	evasion_land = move_toward(evasion_land,0.0,delta*5.4)
 	var prepared := smoothstep(0.0,STAFF_WINDUP,maxf(0,attack))
 	var sweep := smoothstep(STAFF_WINDUP,STAFF_CONTACT_END,attack)
 	var recover := smoothstep(STAFF_CONTACT_END,STAFF_DURATION,attack)
@@ -109,6 +125,18 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	upper.rotation.z = saddle_bank*0.82+boarding_side*0.36*sin(PI*seated)-recoil*0.13+roll*(1.0-seated*0.86)
 	upper.rotation.x += dodge_weight*0.54-mount_weight*0.38+vault_landing*0.36+counter_load*0.25
 	upper.rotation.z += impact_direction*counter_load*0.17
+	var locomotion := (1.0-in_hand)*(1.0-seated)
+	var cushion := sin(evasion_land*PI*0.81)*locomotion
+	upper.position.y -= (0.048+stride*0.070+absf(brake_pose.x)*0.18+cushion*0.105)*locomotion
+	upper.position.z += brake_pose.x*0.31*locomotion
+	upper.rotation.x += (brake_pose.x+cushion*0.18)*locomotion
+	upper.rotation.z += (brake_pose.z+clampf(-steps.turn_rate*speed*0.010,-0.14,0.14))*locomotion
+	if attack >= 0.0:
+		var load := sin(PI*clampf(attack/STAFF_WINDUP,0.0,1.0))*(1.0-seated*0.84)
+		var settle := sin(PI*recover)*(1.0-seated*0.84)
+		upper.position += Vector3(load*0.075,-load*0.09-settle*0.06,load*0.085-settle*0.055)
+		upper.rotation.y -= load*0.22
+		upper.rotation.z += -load*0.12+settle*0.08
 	scarf.rotation.x = sin(gait*0.6)*0.25-stride*0.37
 	scarf.rotation.y = sin(gait*0.4)*0.18-roll*2.1
 	scarf.rotation.x -= mount_weight*0.82+dodge_weight*0.42
@@ -130,7 +158,7 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 			grip += Vector3(-0.12,0.02,-0.23)*thrust
 			stick_direction = stick_direction.lerp(Vector3.FORWARD,0.33*thrust).normalized()
 			support = grip+Vector3(-0.23,-0.02,0.18)
-	staff.position = Vector3(-0.09,1.22,0.26).lerp(grip,in_hand)
+	staff.position = Vector3(0.32,1.00,0.09).lerp(grip,in_hand)
 	var rest_direction := Vector3(0.52,0.83,0.11).normalized()
 	staff.quaternion = Quaternion(Vector3.UP,rest_direction).slerp(Quaternion(Vector3.UP,stick_direction),in_hand)
 	for i in range(2):
@@ -143,12 +171,24 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57+flex,1.24,seated)
 		var hand := Vector3(side*0.32,0.89,-step*0.38).lerp(Vector3(side*0.31,1.05,-0.39),seated)
 		if i == 1:
-			hand = hand.lerp(grip,in_hand)
+			hand = staff.position
 		else:
 			hand = hand.lerp(support,moving_attack*(0.86 if staff_style == StaffStyle.RIPOSTE else 0.65))
 		point_arm(i,hand,side)
 		if saddle_kind == 0 and seated > 0.1:
 			stirrup_pose(i,side,seated)
+	grounded_feet(delta,seated,plant)
+
+func grounded_feet(delta: float, seated: float, attack_plant: float) -> void:
+	var grounded := seated < 0.18 and mount_weight < 0.24 and dodge_weight < 0.62
+	steps.place(self,feet,STRIDE_TIMING,delta,1.43,0.21,0.60,grounded)
+	footfalls = steps.contacts
+	var influence := lerpf(0.98,0.69,attack_plant)*(1.0-smoothstep(0.14,0.64,dodge_weight))
+	for i in steps.targets.size():
+		var hip := legs[i].position
+		var angles := Steps.solve(knees[i].position,Vector3(0,-0.35,-0.08),upper.to_local(steps.targets[i])-hip,Vector3.FORWARD)
+		legs[i].quaternion = legs[i].quaternion.slerp(angles[0],influence)
+		knees[i].quaternion = knees[i].quaternion.slerp(angles[1],influence)
 
 func point_arm(index: int, hand: Vector3, side: float) -> void:
 	var shoulder := arms[index].position
