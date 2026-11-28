@@ -14,6 +14,7 @@ const CombatDemo = preload("res://combat_showcase.gd")
 const Score = preload("res://score.gd")
 const Routes = preload("res://valley_routes.gd")
 const Journey = preload("res://valley_journey.gd")
+const Interactions = preload("res://valley_interactions.gd")
 const EnvironmentArt = preload("res://valley_environment.gd")
 const Framing = preload("res://valley_camera.gd")
 const Topography = preload("res://valley_topography.gd")
@@ -61,6 +62,8 @@ var hp := 100.0
 var fruit := 4
 var tokens := 6
 var checkpoint := 0
+var gate_finish_pending := false
+var toast_message := ""
 var victory := false
 var paused := false
 var cinematic := false
@@ -354,7 +357,7 @@ func _physics_process(delta: float) -> void:
 		next = combat.player_move(floor_pos,next,mounted)
 		next = Routes.constrain(floor_pos,next,mounted and active == 0)
 		if journey != null:
-			next = journey.constrain_stone(floor_pos,next)
+			next = journey.constrain_stone(floor_pos,next,Space.BODY_RADIUS[active] if mounted else Space.WALK_RADIUS)
 			next = Topography.keep_to_bank(floor_pos,next,L)
 		floor_pos = L.grounded(next)
 		player.position = floor_pos
@@ -687,39 +690,29 @@ func take_hit(amount: float, from: Vector3, species: int) -> void:
 			open_page(&"failure")
 
 func nearby_shrine() -> int:
+	if journey != null:
+		return Interactions.shrine_at(self)
 	for i in range(L.SHRINES.size()):
 		if L.grounded(player.position).distance_to(L.grounded(L.SHRINES[i])) <= 3.8:
 			return i
 	return -1
 
 func interact() -> void:
-	if practice:
-		return
-	var shrine := nearby_shrine()
-	if shrine >= 0:
-		attune(shrine)
-		return
-	var trace := journey.nearest_trace(player.position) if journey != null else -1
-	if trace >= 0 and not bond_in_range():
-		journey.collect(self,trace)
-		return
-	attempt_bond()
-
-func bond_in_range() -> bool:
-	return is_instance_valid(target) and player.position.distance_to(target.position) < 7.0 and target.hp/Beast.HEALTH[target.kind] <= 0.43
+	var focus := Interactions.choose(self)
+	if focus.is_empty():
+		notify("完成上下鞍后再互动。" if boarding() else ("试战中无法使用驿火或结契。" if practice else "靠近驿火、兽迹或异兽后按 E。"))
+	elif not focus.problem.is_empty():
+		notify(focus.problem)
+	else:
+		match focus.verb:
+			&"shrine": attune(focus.index)
+			&"trace": journey.collect(self,focus.index)
+			&"bond": attempt_bond()
 
 func attempt_bond() -> void:
-	if not is_instance_valid(target) or L.grounded(player.position).distance_to(target.position) > 7.0:
-		notify("靠近异兽才能结契。")
-		return
-	if target.hp/Beast.HEALTH[target.kind] > 0.43:
-		notify("先将异兽的体力降至四成。")
-		return
-	if target.kind == 0 and target.recovery <= 0.0:
-		notify("等烛尾狐扑击落地，再用契印。")
-		return
-	if tokens <= 0:
-		notify("契印耗尽，前往一处驿火补给。")
+	var problem := Interactions.bond_problem(self)
+	if not problem.is_empty():
+		notify(problem)
 		return
 	tokens -= 1
 	var species := target.kind
@@ -800,14 +793,16 @@ func attune(index: int) -> void:
 		fruit += 3
 		effect(L.grounded(L.SHRINES[index]),Color("#9effda"),5.7,1.0)
 		play_sound("bond")
-		notify("点亮地标 · "+L.REGIONS[index])
-	else:
-		notify(L.REGIONS[index]+" · 体力和契印已恢复")
-	if journey != null and index == 2:
-		journey.show("驿火已燃 · 补给和续程点已更新。　T 可喂伙伴灵果；也可留到战斗中恢复体力。",6.4)
-	save_game(false)
-	if index == 3 and first_visit and (not demo_mode or menu_capture):
+		if index == 3:
+			gate_finish_pending = true
+	var saved := save_game(false)
+	var result := "体力和契印已恢复 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
+	var state := "驿火已点亮 · 灵果 +3" if first_visit else "驿火补给"
+	notify("%s · %s\n%s" % [L.REGIONS[index],state,result],4.2)
+	if index == 3 and saved and gate_finish_pending and (not demo_mode or menu_capture):
+		gate_finish_pending = false
 		open_page(&"complete")
+		pages.feedback("归墟门驿火已点亮 · 续程已保存")
 
 func retreat() -> void:
 	combat.guardian.reset_transient()
@@ -844,13 +839,24 @@ func set_companion(species: int) -> void:
 		var obstacles := combat.blockers(center,companion)
 		for offset in [Vector3(2.48,0,1.69),Vector3(-2.48,0,1.69),Vector3(0,0,3.8),Vector3(0,0,-4.1)]:
 			var spot := L.grounded(center+offset.rotated(Vector3.UP,player.rotation.y))
-			if body_fits(spot,companion.rotation.y,active,obstacles):
+			if body_fits(spot,companion.rotation.y,active,obstacles) and (journey == null or journey.boarding_lane_clear(center,spot)):
 				companion.position = spot
 				return
+		if journey != null:
+			# Search the walkable side of walls before using a distant fallback.
+			for distance: float in [2.9,3.5,4.1,4.7,5.9]:
+				for sector in range(12):
+					var angle := player.rotation.y+TAU*sector/12.0
+					var spot := L.grounded(center+Vector3.BACK.rotated(Vector3.UP,angle)*distance)
+					if absf(spot.y-center.y) < 1.55 and journey.boarding_lane_clear(center,spot) and body_fits(spot,companion.rotation.y,active,obstacles):
+						companion.position = spot
+						return
 		companion.position = L.grounded(center+Vector3(0,0,5.2).rotated(Vector3.UP,player.rotation.y))
 
 func cycle() -> void:
 	if boarding():
+		if journey != null:
+			notify("完成上下鞍后再换伙伴。")
 		return
 	for i in range(1,4):
 		var k := posmod(active+i,3)
@@ -862,12 +868,11 @@ func cycle() -> void:
 					return
 				set_companion(k)
 				notify(Beast.NAMES[k]+" · 出战")
+			elif journey != null:
+				notify("只有一只已结契的伙伴。")
 			return
 
 func ride() -> void:
-	if not is_instance_valid(companion):
-		notify("结契后即可骑乘。")
-		return
 	begin_boarding(not mounted)
 
 func boarding() -> bool:
@@ -879,16 +884,17 @@ func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector
 			return false
 	return true
 
-func begin_boarding(up: bool) -> bool:
+func boarding_plan(up: bool) -> Dictionary:
+	if not is_instance_valid(companion):
+		return {"problem":"结契后即可骑乘。"}
 	var vaulting := not up and active == 0 and combat.guardian.vault > 0.0
 	var can_interrupt := (vaulting and companion.move_impact) or (up and companion.autonomous_move and not companion.move_impact)
 	var committed := companion.move_age >= 0.0 and not can_interrupt
 	if boarding() or committed or combat.staff_age >= 0.0 or dodge_time > 0.0:
-		return false
+		return {"problem":"当前动作尚未结束。"}
 	var from := L.grounded(player.position)
 	if up and Space.flat(from-companion.position).length() > 4.9:
-		notify("先靠近伙伴，再从侧面上鞍。")
-		return false
+		return {"problem":"先靠近伙伴，再从侧面上鞍。"}
 	var right := companion.global_basis.x.normalized()
 	var preferred := -1.0 if right.dot(from-companion.position) < 0.0 else 1.0
 	if vaulting and is_instance_valid(target) and target.id == 8:
@@ -905,32 +911,43 @@ func begin_boarding(up: bool) -> bool:
 			continue
 		if up and Space.flat(Space.move(from,point,Space.WALK_RADIUS,combat.blockers(from,null,false))-point).length() > 0.18:
 			continue
-		board_origin = from
-		board_ground = point
-		board_side = side
-		board_up = up
-		if up and companion.autonomous_move and not companion.move_impact:
-			companion.move_age = -1.0
-			companion.move_phase = 0.0
-			companion.windup = 0.0
-			companion.landing_load = maxf(companion.landing_load,companion.flight*0.72)
-			companion.flight = 0.0
-			companion.autonomous_move = false
-		board_vault = vaulting
-		if board_vault:
-			companion.move_age = -1.0
-			combat.ally_target = null
-			combat.ally_wait = 0.0
-			companion.move_phase = 0.0
-			companion.windup = 0.0
-			play_sound("staff_air",companion.position)
-		board_t = 0.0
-		player.saddle_kind = active
-		velocity = Vector3.ZERO
-		play_sound("grip",companion.position)
-		return true
-	notify("这里侧面受阻，换个位置再上下鞍。")
-	return false
+		if not up and journey != null and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+			continue
+		if journey != null and not journey.boarding_lane_clear(from,point):
+			continue
+		return {"from":from,"point":point,"side":side,"vault":vaulting}
+	return {"problem":"这里没有安全站位，移到伙伴外侧再试。"}
+
+func begin_boarding(up: bool) -> bool:
+	var plan := boarding_plan(up)
+	if plan.has("problem"):
+		if journey != null or not boarding():
+			notify(plan.problem)
+		return false
+	board_origin = plan.from
+	board_ground = plan.point
+	board_side = plan.side
+	board_up = up
+	if up and companion.autonomous_move and not companion.move_impact:
+		companion.move_age = -1.0
+		companion.move_phase = 0.0
+		companion.windup = 0.0
+		companion.landing_load = maxf(companion.landing_load,companion.flight*0.72)
+		companion.flight = 0.0
+		companion.autonomous_move = false
+	board_vault = plan.vault
+	if board_vault:
+		companion.move_age = -1.0
+		combat.ally_target = null
+		combat.ally_wait = 0.0
+		companion.move_phase = 0.0
+		companion.windup = 0.0
+		play_sound("staff_air",companion.position)
+	board_t = 0.0
+	player.saddle_kind = active
+	velocity = Vector3.ZERO
+	play_sound("grip",companion.position)
+	return true
 
 func advance_boarding(delta: float) -> Vector3:
 	board_t += delta
@@ -1017,14 +1034,17 @@ func dodge() -> void:
 	play_sound("step")
 
 func notify(message: String, seconds := 2.6) -> void:
+	toast_message = message
 	hud.show_toast(message)
 	toast_time = seconds
 
 func update_hud() -> void:
 	hud.view.visible = not cinematic and not paused and not hide_combat_hud
-	if journey != null and journey.caption_time > 0.0 and not combat.guardian.nearby():
+	if toast_time > 0.0:
+		hud.show_toast(toast_message)
+	elif journey != null and journey.caption_time > 0.0 and not combat.guardian.nearby():
 		hud.show_toast(journey.caption)
-	elif toast_time <= 0.0:
+	else:
 		hud.show_toast("")
 	var here := 0
 	if player.position.z < -18:
@@ -1068,26 +1088,34 @@ func update_hud() -> void:
 	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
 	hud.status.text = "驿火 %d / 4" % seals.size()
 	if active >= 0:
-		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s    R  %s" % [SKILLS[active],"下鞍" if mounted else "上鞍"]
-	var shrine := nearby_shrine()
+		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s" % SKILLS[active]
+		if boarding():
+			hud.status.text += "   ·   上鞍中" if board_up else "   ·   下鞍中"
+		elif journey == null or not boarding_plan(not mounted).has("problem"):
+			hud.status.text += "     R  %s" % ("下鞍" if mounted else "上鞍")
 	var close_target := is_instance_valid(target) and L.grounded(player.position).distance_to(target.position) < 5.0
-	var trail_index := journey.nearest_trace(player.position) if journey != null else -1
-	if shrine >= 0 and not practice and not (is_instance_valid(target) and target.id == 8):
-		hud.show_target(L.REGIONS[shrine],"E  点亮驿火 / 补给 / 存档" if shrine != 2 or not seals.has(2) else "E  补给存档    T  喂灵果",-1)
-	elif trail_index >= 0 and not bond_in_range() and not (is_instance_valid(target) and target.id == 8):
-		hud.show_target(Journey.TRACE_NAMES[trail_index],"E  察看兽迹",-1)
+	var focus := Interactions.choose(self)
+	var verb: StringName = focus.get("verb",&"")
+	if verb == &"shrine":
+		var index: int = focus.index
+		var hint := "已燃  ·  E 补给并存档" if seals.has(index) else "E 点亮驿火并存档"
+		if not focus.problem.is_empty():
+			hint = focus.problem
+			if index == 3 and tactical_camera():
+				hint += "\n"+combat.guardian.hint(target)
+		hud.show_target(L.REGIONS[index],hint,-1)
+	elif verb == &"trace":
+		hud.show_target(Journey.TRACE_NAMES[focus.index],"E  察看兽迹",-1)
 	elif journey != null and journey.near_stone(player.position):
-		hud.show_target("封铃石隙","F  玄岩崩 · 开启石隙" if mounted and active == 2 else "骑乘裂碑狰可开启",-1)
+		hud.show_target("封铃石隙",journey.stone_hint(self),-1)
 	elif not close_target and Routes.near_ember_gap(player.position):
 		hud.show_target("余烬窄径","尾火可引路" if mounted and active == 0 else "烛尾狐骑乘可穿行 · 步道向东",-1)
 	elif not close_target and Routes.in_crosswind(player.position):
 		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
 	elif is_instance_valid(target):
 		var ratio: float = target.hp/Beast.HEALTH[target.kind]
-		var hint := "E  结契" if ratio <= 0.43 else "左键 / J  杖击   F  伙伴技"
+		var hint := "左键 / J 杖击"
 		var title: String = Beast.NAMES[target.kind]
-		if target.kind == 0 and ratio <= 0.43:
-			hint = "E  趁落地结契" if target.recovery > 0.0 else "等它扑击落地"
 		if target.ember_mark > 0.0:
 			hint = "J  杖击引爆余烬"
 			title += " · 余烬"
@@ -1095,6 +1123,11 @@ func update_hud() -> void:
 			hint = combat.guardian.hint(target)
 		elif target.windup > 0:
 			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点"][target.kind]
+		if verb == &"bond":
+			if focus.problem.is_empty():
+				hint = "E 趁落地结契" if target.kind == 0 else "E 结契"
+			elif ratio <= 0.43 and target.windup <= 0.0 and target.id != 8:
+				hint = focus.problem
 		hud.show_target(title,hint,ratio)
 	else:
 		hud.show_target("","",-1)
@@ -1253,6 +1286,7 @@ func save_game(announce := true) -> bool:
 	if journey != null:
 		data["valley"] = journey.pack()
 	var ok := write_journey(data)
+	has_saved = has_saved or ok
 	if announce:
 		notify("旅程已保存" if ok else "存档写入失败")
 	return ok
@@ -1268,16 +1302,21 @@ func save_path() -> String:
 
 func write_journey(data: Dictionary) -> bool:
 	var path := save_path()
-	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
+	var staging := path+".tmp"
+	var payload := JSON.stringify(data)
+	var file := FileAccess.open(staging,FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify(data))
+	file.store_string(payload)
 	file.flush()
 	var ok := file.get_error() == OK
 	file.close()
 	if ok:
-		ok = DirAccess.rename_absolute(path+".tmp",path) == OK
-	return ok
+		ok = DirAccess.rename_absolute(staging,path) == OK
+	if not ok:
+		DirAccess.remove_absolute(staging)
+		return false
+	return FileAccess.get_file_as_string(path) == payload
 
 func pack_keys(source: Dictionary) -> Dictionary:
 	var result := {}
@@ -1305,6 +1344,8 @@ func load_game() -> bool:
 	var coords: Array = data.get("position",[L.START.x,L.START.z])
 	if coords.size() == 2:
 		player.position = L.ground(clampf(float(coords[0]),-53,53),clampf(float(coords[1]),-119,38))
+		if journey != null:
+			player.position = Interactions.shrine_free_position(player.position,spatial_obstacles)
 	party.clear()
 	for k in data.get("party",{}):
 		var i := int(k)

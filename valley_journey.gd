@@ -12,6 +12,8 @@ const PASS := Vector3(27,0,-70)
 const LOWER_PATH := Vector3(10,0,-68)
 const APPROACH := Vector3(6,0,-81)
 const STONE_GATE := Vector3(-29,0,-43)
+const STONE_HALF_WIDTH := 2.02
+const STONE_HALF_DEPTH := 0.80
 const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47)]
 const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡泽铃结","鹿角引风","守岩爪痕","岩隙里的玉牒"]
 const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","旧铃系在泽岸。顺着迷榖的光，就能望见听岚台。","风把祝余压向西边。鹿踏着坡脊上行，蹄印仍朝向风口。","前方的石柱有同样的白痕。守兽曾在这里巡界。","碑背青色矿脉间嵌着一枚玉牒。雾谷的巡山人把回路刻在这里。"]
@@ -331,24 +333,42 @@ func record_route(bit: int, line: String) -> void:
 	show(line,3.6)
 	print("SLICE ROUTE %d" % bit)
 
-func constrain_stone(from: Vector3, next: Vector3) -> Vector3:
-	if opened_stone or absf(from.x-STONE_GATE.x) > 2.7:
+func constrain_stone(from: Vector3, next: Vector3, padding := Space.WALK_RADIUS) -> Vector3:
+	if opened_stone:
 		return next
 	var side := signf(from.z-STONE_GATE.z)
-	var edge := STONE_GATE.z+side*0.62
+	if side == 0.0:
+		side = 1.0
+	var edge := STONE_GATE.z+side*(STONE_HALF_DEPTH+padding)
+	if absf(from.z-STONE_GATE.z) < STONE_HALF_DEPTH+padding:
+		edge = from.z
 	if (from.z-edge)*side >= 0.0 and (next.z-edge)*side < 0.0:
 		var crossing_x := lerpf(from.x,next.x,(edge-from.z)/(next.z-from.z))
-		if absf(crossing_x-STONE_GATE.x) < 2.15:
+		if absf(crossing_x-STONE_GATE.x) < STONE_HALF_WIDTH+padding:
 			next.z = edge
 	return next
 
+func boarding_lane_clear(from: Vector3, to: Vector3) -> bool:
+	return Space.flat(constrain_stone(from,to)-to).length_squared() < 0.02
+
 func near_stone(at: Vector3) -> bool:
-	return not opened_stone and Space.flat(at-STONE_GATE).length_squared() <= 28.0
+	var floor := Land.grounded(at)
+	return not opened_stone and Space.flat(floor-STONE_GATE).length_squared() <= 28.0 and absf(floor.y-Land.grounded(STONE_GATE).y) < 2.1
+
+func stone_hint(world: Node3D) -> String:
+	if not world.mounted or world.active != 2:
+		return "骑乘裂碑狰可开启"
+	if world.boarding():
+		return "完成上鞍后可开启"
+	if world.skill_cd > 0.0:
+		return "玄岩崩恢复中 · %.1f 秒" % world.skill_cd
+	return "F  玄岩崩 · 开启石隙"
 
 func break_stone(world: Node3D) -> bool:
-	if not world.mounted or world.active != 2 or not near_stone(world.player.position):
+	if not near_stone(world.player.position):
 		return false
-	if world.skill_cd > 0.0:
+	if not world.mounted or world.active != 2 or world.boarding() or world.skill_cd > 0.0:
+		world.notify(stone_hint(world))
 		return true
 	opened_stone = true
 	var at := Land.grounded(STONE_GATE)
@@ -356,6 +376,7 @@ func break_stone(world: Node3D) -> bool:
 	world.play_sound("stone_slam",at)
 	world.effect(at,Color("#b6a0c6"),3.0,0.70)
 	show("裂碑狰打开了封住的石隙。循铃声过去。",5.4)
+	world.notify("石隙已开启 · 循铃声过去",3.5)
 	print("SLICE STONE OPEN")
 	return true
 
@@ -369,7 +390,7 @@ func collect(world: Node3D, index: int) -> void:
 	trail_notes[index] = true
 	var yield_text := reward(world,index)
 	world.play_sound("bond",Land.grounded(TRACES[index]))
-	show(TRACE_TEXT[index]+" "+yield_text,5.6)
+	world.notify(TRACE_TEXT[index]+" "+yield_text,5.6)
 	print("SLICE TRACE %d" % index)
 
 func reward(world: Node3D, index: int) -> String:

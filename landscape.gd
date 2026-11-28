@@ -7,6 +7,7 @@ static var sculpted := false
 static var layered_crown: ArrayMesh
 const START = Vector3(0,0,18)
 const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96)]
+const SHRINE_RADIUS := 3.30
 const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门"]
 
 static func elevation(x: float, z: float) -> float:
@@ -121,7 +122,10 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	meadow(root,rng)
 	var markers: Array[Node3D] = []
 	for i in range(SHRINES.size()):
-		markers.append(shrine(root,grounded(SHRINES[i]),i))
+		var site := grounded(SHRINES[i])
+		markers.append(shrine(root,site,i))
+		if journey:
+			root.register_obstacle(site,SHRINE_RADIUS)
 	return markers
 
 static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius: float, height: float, color: Color) -> void:
@@ -256,7 +260,7 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	var p := F.pivot(root,at)
 	var stone := Color("#405965")
 	var trim := Color("#bb9467")
-	F.beam(p,Vector3(0,-0.24,0),Vector3(0,0.12,0),3.3,3.1,stone,12)
+	F.beam(p,Vector3(0,-0.24,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
 	F.beam(p,Vector3(0,0.12,0),Vector3(0,0.28,0),2.75,2.63,trim,12)
 	for s in [-1.0,1.0]:
 		var a := Vector3(s*2.05,0.21,0)

@@ -69,7 +69,7 @@ func update(delta: float) -> Vector3:
 				return follow_path(Vector3(14,0,-46),delta)
 			return travel(Vector3(14,0,-46),2.25,8,delta)
 		8:
-			if flat_distance(Journey.CAMP) > 3.3:
+			if world.nearby_shrine() != 2:
 				face(Journey.CAMP,delta,1.25)
 				return follow_path(Journey.CAMP,delta)
 			if not foot_route:
@@ -84,7 +84,7 @@ func update(delta: float) -> Vector3:
 		9:
 			world.yaw += delta*0.16
 			if elapsed >= ride_pause:
-				go(10 if foot_route else 13)
+				go(28 if foot_route else 13)
 		10:
 			var deer := lookup(4)
 			if not is_instance_valid(deer):
@@ -99,6 +99,8 @@ func update(delta: float) -> Vector3:
 					world.cycle()
 					beat(11,"wind deer bond")
 			else:
+				if flat_distance(deer.position) > 3.0:
+					return follow_path(deer.position,delta)
 				return duel(deer,40.0,2.85)
 		11:
 			return climb(12)
@@ -141,7 +143,7 @@ func update(delta: float) -> Vector3:
 			return duel(guardian,0.0,3.26)
 		17:
 			var gate: Vector3 = Land.SHRINES[3]
-			if flat_distance(gate) > 3.1:
+			if world.nearby_shrine() != 3:
 				face(gate,delta,1.3)
 				return follow_path(gate,delta)
 			world.interact()
@@ -154,16 +156,22 @@ func update(delta: float) -> Vector3:
 			world.yaw += delta*0.2
 			if elapsed >= ride_pause:
 				if zheng_route:
-					for i in range(world.party.size()):
-						if world.active == 2:
-							break
-						world.cycle()
-					if world.active != 2:
-						fail("Guardian contract unavailable")
-						return Vector3.ZERO
-					go(19)
+					go(29)
 				else:
 					finish()
+		28:
+			return travel(Vector3(24,0,-48),1.05,10,delta)
+		29:
+			return travel(Vector3(2.25,0,-87.5),1.05,30,delta)
+		30:
+			for i in range(world.party.size()):
+				if world.active == 2:
+					break
+				world.cycle()
+			if world.active != 2:
+				fail("Guardian contract unavailable")
+				return Vector3.ZERO
+			go(19)
 		19:
 			return climb(20)
 		20:
