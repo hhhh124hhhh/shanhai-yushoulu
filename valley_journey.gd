@@ -1,5 +1,7 @@
 extends RefCounted
 
+const PlaytestLog = preload("res://playtest_log.gd")
+
 const Land = preload("res://landscape.gd")
 const Routes = preload("res://valley_routes.gd")
 const Space = preload("res://combat_space.gd")
@@ -36,7 +38,10 @@ var deck_root: Node3D
 var departure := false
 var signs: Array[Label3D] = []
 
+var playtest: PlaytestLog
+
 func build(world: Node3D) -> void:
+	playtest = world.playtest
 	deck_root = F.pivot(world,Vector3.ZERO)
 	deck_root.name = "ValleyLandmarks"
 	arch(Vector3(0,0,12),4.5,4.4,Color("#945554"),AMBER)
@@ -311,6 +316,7 @@ func update(world: Node3D, from: Vector3, at: Vector3, delta: float) -> void:
 	stone.visible = not opened_stone
 	if world.mounted and world.active == 0 and not rode_fox:
 		rode_fox = true
+		playtest.emit("chapter_milestone",{"id":"first_fox_ride"})
 		show("烛尾狐踏上旧山道。跟着暖灯去赤叶坡。",3.3)
 	if from.z >= -31.0 and at.z < -31.0 and absf(at.x-Routes.EMBER_GAP.x) < 1.25 and world.mounted and world.active == 0:
 		record_route(1,"余烬窄径 · 烛尾狐穿过山脊")
@@ -322,6 +328,7 @@ func update(world: Node3D, from: Vector3, at: Vector3, delta: float) -> void:
 		record_route(8,"下风石道 · 从山脊背风面登门")
 	if world.seals.has(2) and not departure and at.z < -60:
 		departure = true
+		playtest.emit("chapter_milestone",{"id":"left_tinglan"})
 		world.play_sound("bond",Land.grounded(CAMP))
 		if caption_time <= 0.0:
 			show("灯火留在身后。石柱间就是归墟。",4.5)
@@ -330,6 +337,7 @@ func record_route(bit: int, line: String) -> void:
 	if taken_routes & bit:
 		return
 	taken_routes |= bit
+	playtest.emit("route_taken",{"id":bit,"name":line})
 	show(line,3.6)
 	print("SLICE ROUTE %d" % bit)
 
@@ -368,9 +376,11 @@ func break_stone(world: Node3D) -> bool:
 	if not near_stone(world.player.position):
 		return false
 	if not world.mounted or world.active != 2 or world.boarding() or world.skill_cd > 0.0:
+		playtest.emit("stone_result",{"status":"blocked","reason":stone_hint(world)})
 		world.notify(stone_hint(world))
 		return true
 	opened_stone = true
+	playtest.emit("stone_result",{"status":"opened"})
 	var at := Land.grounded(STONE_GATE)
 	world.skill_cd = 2.0
 	world.play_sound("stone_slam",at)
@@ -389,6 +399,7 @@ func nearest_trace(at: Vector3) -> int:
 func collect(world: Node3D, index: int) -> void:
 	trail_notes[index] = true
 	var yield_text := reward(world,index)
+	playtest.emit("trace",{"index":index,"fruit":world.fruit,"tokens":world.tokens})
 	world.play_sound("bond",Land.grounded(TRACES[index]))
 	world.notify(TRACE_TEXT[index]+" "+yield_text,5.6)
 	print("SLICE TRACE %d" % index)

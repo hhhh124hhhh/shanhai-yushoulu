@@ -1,5 +1,7 @@
 extends Node
 
+const PlaytestLog = preload("res://playtest_log.gd")
+
 const Land = preload("res://landscape.gd")
 const Space = preload("res://combat_space.gd")
 const Beast = preload("res://beast.gd")
@@ -16,6 +18,7 @@ const QUAKE_RADIUS := 2.33
 const HINTS := ["伏身直扑 · 向两侧闪", "甩首横扫 · 退开或绕背", "蓄力碎地 · 离开落点 / 玄岩崩打断"]
 
 var world: Node3D
+var playtest: PlaytestLog
 var combat: RefCounted
 var attack := 0
 var turn_index := 0
@@ -73,6 +76,7 @@ var fox_position := Vector3.ZERO
 var fox_velocity := Vector3.ZERO
 var target_switches := 0
 var fox_openings := 0
+var observed_maneuver := ""
 
 func nearby() -> bool:
 	return not controlled_drill and is_instance_valid(guardian_body) and not guardian_body.owned and guardian_body.hp > 0 and Space.flat(world.player.position-guardian_body.position).length() < 12.5
@@ -103,12 +107,14 @@ func fox_pressure(enemy: Beast, partner: Beast) -> void:
 		enemy.cooldown = minf(enemy.cooldown,maxf(enemy.recovery+0.07,0.26))
 
 func openings(foe: Beast, elapsed: float, because_fox: bool) -> void:
+	playtest.emit("guardian_opening",{"attack_id":turn_index,"duration":elapsed,"from_fox":because_fox})
 	opening = elapsed
 	opening_from_fox = because_fox
 	foe.recovery = maxf(foe.recovery,0.22)
 
 func _init(host: Node3D, controller: RefCounted) -> void:
 	world = host
+	playtest = host.playtest
 	combat = controller
 
 func tick(delta: float) -> void:
@@ -136,9 +142,11 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		fox_velocity = fox_velocity.lerp(sample.limit_length(9.0),1.0-exp(-delta*12.0))
 		fox_position = fox.position
 	if enemy.move_age >= 0.0:
+		observe_maneuver(enemy,"committed")
 		advance(enemy,floor_pos,delta)
 		return
 	if enemy.recovery > 0.0 or exposed > 0.0:
+		observe_maneuver(enemy,"exposed" if exposed > 0.0 else "recovery")
 		enemy.moving = 0.0
 		enemy.guard_pose = 0.4 if exposed > 0.0 else 0.0
 		return
@@ -154,6 +162,7 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 	var difference := (focus-enemy.position).slide(Vector3.UP)
 	var gap := difference.length()
 	if gap > 14.0:
+		observe_maneuver(enemy,"idle")
 		enemy.moving = 0.0
 		return
 	var direction := difference.normalized()
@@ -182,6 +191,7 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 	var course := direction
 	var gait := 4.6 if enemy.hp <= 82.0 else 3.85
 	if gap < 3.05 or (gap < 5.2 and absf(facing_error) > 0.52):
+		observe_maneuver(enemy,"orbit")
 		# The head proxy needs space to turn. Keep an arc instead of pushing into the nearest body.
 		if absf(facing_error) > 0.22 and maneuver_hold <= 0.0:
 			plan_side = signf(facing_error)
@@ -190,9 +200,18 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		gait = 3.1
 		maneuver_time += delta
 	elif next >= 0 or (gap < 4.15 and absf(facing_error) < 0.35):
+		observe_maneuver(enemy,"hold")
 		enemy.moving = 0.0
 		return
+	else:
+		observe_maneuver(enemy,"approach")
 	move_tactically(enemy,course,gait,delta)
+
+func observe_maneuver(enemy: Beast, maneuver: String) -> void:
+	if playtest.enabled and observed_maneuver != maneuver:
+		observed_maneuver = maneuver
+		playtest.emit("guardian_maneuver",{"maneuver":maneuver,"target":"fox" if is_instance_valid(fox_aim) else "player",
+			"position":PlaytestLog.point(enemy.position),"player_position":PlaytestLog.point(world.player.position)})
 
 func select_target(enemy: Beast, hero: Vector3, fox: Beast) -> void:
 	var selected: Beast
@@ -221,6 +240,9 @@ func select_target(enemy: Beast, hero: Vector3, fox: Beast) -> void:
 		target_held = 0.70
 		target_switches += 1
 		fox_aim = selected
+		if playtest.enabled:
+			playtest.emit("guardian_target",{"target":"fox" if is_instance_valid(selected) else "player",
+				"lure":lure,"hero_pressure":hero_pressure,"hero_position":PlaytestLog.point(hero),"enemy_position":PlaytestLog.point(enemy.position)})
 
 func update_drill(enemy: Beast, focus: Vector3, delta: float) -> void:
 	var difference := (focus-enemy.position).slide(Vector3.UP)
@@ -350,6 +372,11 @@ func begin(enemy: Beast, floor_pos: Vector3, next: int, hunting_fox := false) ->
 	enemy.guard_style = attack
 	var hero_floor := Land.grounded(world.player.position)
 	began_on_hero = covers(enemy,hero_floor,Space.WALK_RADIUS,true)
+	if playtest.enabled:
+		playtest.emit("guardian_attack",{"phase":"commit","attack_id":turn_index,"move":attack,
+			"target":"fox" if hunting_fox else "player","aim":PlaytestLog.point(floor_pos),
+			"origin":PlaytestLog.point(enemy.move_from),"end":PlaytestLog.point(enemy.move_end),
+			"windup":enemy.windup,"hero_covered_at_commit":began_on_hero})
 	combat.vfx.guardian_tell(attack,enemy.move_from,enemy.move_end,facing,enemy.windup,enemy)
 	world.play_sound(["pounce_draw","sweep_draw","stone_draw"][attack],enemy.position)
 
@@ -445,6 +472,7 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false, fox_contact :
 			for shape in Space.body(cornered_fox.position,cornered_fox.rotation.y,cornered_fox.kind):
 				hit_fox = hit_fox or covers(enemy,shape,shape.y)
 		if hit_fox:
+			playtest.emit("guardian_attack",{"phase":"result","attack_id":turn_index,"move":attack,"target":"fox","result":"disrupted"})
 			lost_fox += 1
 			fox_disrupted = 0.9
 			lure = 0.0
@@ -465,6 +493,8 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false, fox_contact :
 			fox_openings += 1
 			openings(enemy,1.65,true)
 	if not touched or world.invuln > 0.0:
+		playtest.emit("guardian_attack",{"phase":"result","attack_id":turn_index,"move":attack,"target":"player",
+			"result":"out_of_coverage" if not touched else ("evade" if world.dodge_time > 0.0 else "invulnerable")})
 		dodges[attack] += 1
 		if not controlled_drill and not fox_committed and began_on_hero:
 			if world.dodge_time > 0.0 and world.invuln > 0.0:
@@ -476,6 +506,7 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false, fox_contact :
 		return
 	var close_guard: bool = is_instance_valid(world.companion) and Space.flat(world.companion.position-floor_pos).length() < 5.1
 	if ward > 0.0 and world.active == 1 and (not autonomous_ward or close_guard):
+		playtest.emit("guardian_attack",{"phase":"result","attack_id":turn_index,"move":attack,"target":"player","result":"warded","autonomous_ward":autonomous_ward})
 		ward = 0.0
 		if autonomous_ward:
 			combat.brain.protects += 1
@@ -492,6 +523,7 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false, fox_contact :
 		world.notify("踏风化劲 · 接一记杖反",2.35)
 		return
 	enemy.move_hit = true
+	playtest.emit("guardian_attack",{"phase":"result","attack_id":turn_index,"move":attack,"target":"player","result":"hit"})
 	var source := enemy.move_end if attack == 2 else enemy.move_from
 	var away := (floor_pos-source).slide(Vector3.UP).normalized()
 	var direction := away if away.length_squared() > 0.01 else facing
@@ -502,10 +534,10 @@ func resolve(enemy: Beast, floor_pos: Vector3, immediate := false, fox_contact :
 		world.player.impact_weight = 1.0
 		world.player.impact_direction = clampf(world.player.global_basis.x.dot(direction),-0.85,0.85)
 		combat.cancel_staff()
-		world.take_hit([28.0,24.0,34.0][attack],direction,2)
+		world.take_hit([28.0,24.0,34.0][attack],direction,2,enemy.id,["pounce","sweep","quake"][attack],turn_index)
 		world.knock = direction*float([9.1,7.15,10.4][attack])
 	else:
-		world.take_hit([23.0,19.0,29.0][attack],direction,2)
+		world.take_hit([23.0,19.0,29.0][attack],direction,2,enemy.id,["pounce","sweep","quake"][attack],turn_index)
 
 func staff_damage(enemy: Beast, point: Vector3, direction: Vector3, marked: bool) -> Vector2:
 	hero_pressure = minf(2.4,hero_pressure+1.15)
@@ -557,6 +589,7 @@ func add_posture(enemy: Beast, amount: float) -> void:
 	posture = 0.0
 	exposed = 2.35
 	breaks += 1
+	playtest.emit("guardian_break",{"attack_id":turn_index,"target":enemy.id,"exposed":exposed})
 	enemy.move_age = -1.0
 	enemy.move_phase = 0.0
 	enemy.windup = 0.0
@@ -576,6 +609,7 @@ func add_posture(enemy: Beast, amount: float) -> void:
 func arm_ward(at: Vector3, automatic := false) -> void:
 	ward = 1.35 if automatic else 3.1
 	autonomous_ward = automatic
+	playtest.emit("ward",{"autonomous":automatic,"duration":ward})
 	combat.vfx.wind_guard(at,false)
 	world.notify("踏风护势 · 可化解一次守兽重击",2.1)
 

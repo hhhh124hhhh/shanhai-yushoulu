@@ -2,8 +2,12 @@ config_version=5
 
 [application]
 config/name="山海驭兽录"
+config/version="0.3.0-playtest.1"
 run/main_scene="res://world.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
+
+[autoload]
+Playtest="*res://playtest_log.gd"
 
 [display]
 window/size/viewport_width=1280

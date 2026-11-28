@@ -21,6 +21,10 @@ const Topography = preload("res://valley_topography.gd")
 const SliceDemo = preload("res://slice_showcase.gd")
 const Combat = preload("res://combat.gd")
 const Space = preload("res://combat_space.gd")
+const PartnerBrain = preload("res://partner_brain.gd")
+const PlaytestLog = preload("res://playtest_log.gd")
+
+@onready var playtest: PlaytestLog = get_node("/root/Playtest")
 const SPAWNS = [
 	Vector3(-2,0,3),Vector3(-15,0,-8),Vector3(-28,0,-32),Vector3(14,0,-40),
 	Vector3(25,0,-51),Vector3(34,0,-62),Vector3(-25,0,-59),Vector3(32,0,-78),
@@ -122,6 +126,9 @@ var environment_art: EnvironmentArt
 var framing: Framing
 var reference_view := false
 var slice_capture_slot := ""
+var playtest_resume_pending := false
+var playtest_region := ""
+var playtest_partner_signature := ""
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -153,6 +160,7 @@ func _ready() -> void:
 		get_tree().root.content_scale_size = Vector2i(540,960)
 	if not practice and (not demo_mode or slice_demo):
 		journey = Journey.new()
+	playtest.enter_scene("practice" if practice else ("showcase" if demo_mode else "journey"))
 	orbs = L.make(self,journey != null)
 	Routes.build(self)
 	if journey != null:
@@ -217,10 +225,13 @@ func _ready() -> void:
 		else:
 			showcase = CombatDemo.new() if combat_demo else Demo.new()
 		showcase.start(self)
+		playtest.begin_play("showcase")
 	elif practice:
+		playtest_resume_pending = true
 		resume_play()
 		notify("归墟试战 · 步战开局，Q 唤异兽",3.0)
 	elif fresh:
+		playtest_resume_pending = true
 		resume_play()
 		if menu_capture:
 			print("MENU CAPTURE: new journey %d" % capture_round)
@@ -256,8 +267,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and not paused:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			capture_on = not capture_on
+			playtest.emit("camera_input",{"mouse_capture":capture_on})
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			playtest.emit("input",{"action":"strike","device":"mouse"})
 			strike()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode in [KEY_ESCAPE,KEY_TAB]:
@@ -267,21 +280,27 @@ func _input(event: InputEvent) -> void:
 		if paused:
 			return
 		if event.physical_keycode == KEY_F5:
-			save_game()
+			playtest.emit("input",{"action":"save","device":"keyboard"})
+			save_game(true,"manual_key")
 		if event.physical_keycode == KEY_F9:
 			cinematic = not cinematic
 		match event.physical_keycode:
-			KEY_E: interact()
-			KEY_F: skill()
-			KEY_R: ride()
-			KEY_T: feed()
-			KEY_Q: cycle()
-			KEY_SPACE: dodge()
-			KEY_J: strike()
+			KEY_E: playtest_input("interact",interact)
+			KEY_F: playtest_input("art",skill)
+			KEY_R: playtest_input("ride",ride)
+			KEY_T: playtest_input("feed",feed)
+			KEY_Q: playtest_input("switch_partner",cycle)
+			KEY_SPACE: playtest_input("dodge",dodge)
+			KEY_J: playtest_input("strike",strike)
+
+func playtest_input(action: String, execute: Callable) -> void:
+	if playtest.enabled:
+		playtest.emit("input",{"action":action,"device":"keyboard","state":playtest_state()})
+	execute.call()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(pages) and not demo_mode and pages.current not in [&"title",&"failure"] and hp > 0.0:
-		save_game(false)
+		save_game(false,"window_close")
 
 func _physics_process(delta: float) -> void:
 	if menu_capture:
@@ -289,6 +308,7 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or paused:
 		return
 	t += delta
+	playtest.advance(delta)
 	if practice_finish > 0.0:
 		practice_finish -= delta
 		if practice_finish <= 0.0:
@@ -384,6 +404,17 @@ func _physics_process(delta: float) -> void:
 	update_falls(delta)
 	combat.vfx.advance(delta)
 	update_hud()
+	if playtest.enabled:
+		playtest.observe_resources(hp,fruit,tokens)
+		if playtest_region != hud.area.text:
+			playtest_region = hud.area.text
+			playtest.emit("region_enter",{"region":playtest_region,"position":PlaytestLog.point(player.position)})
+		var held := ""
+		for key in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_SHIFT,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+			if Input.is_physical_key_pressed(key):
+				held += OS.get_keycode_string(key)+" "
+		playtest.sample(self,held.strip_edges(),sprint)
+		observe_playtest_partner()
 	for i in range(orbs.size()):
 		orbs[i].position.y = 1.82+sin(t*2.3+i)*0.29
 		orbs[i].rotation.y = t*0.65
@@ -631,6 +662,7 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 			beast.seen = true
 			if not seen.has(beast.kind):
 				seen[beast.kind] = true
+				playtest.emit("species_discovered",{"target":beast.id,"species":beast.kind})
 				notify("图鉴发现 · "+Beast.NAMES[beast.kind])
 		if journey != null:
 			journey.look_out(self,beast,floor_pos,delta)
@@ -645,8 +677,12 @@ func skill() -> void:
 		return
 	combat.request_art()
 
-func damage(enemy: Beast, amount: float, direction: Vector3, force: float) -> void:
+func damage(enemy: Beast, amount: float, direction: Vector3, force: float, source := "staff") -> void:
+	var before := enemy.hp
 	enemy.hp = maxf(0,enemy.hp-amount)
+	if playtest.enabled:
+		playtest.emit("damage",{"source":source,"target":enemy.id,"species":enemy.kind,"before":before,
+			"after":enemy.hp,"amount":before-enemy.hp,"force":force,"position":PlaytestLog.point(enemy.position)})
 	enemy.hit = minf(1.25,force+0.37)
 	if enemy.id == 8:
 		enemy.recoil_axis = enemy.global_basis.inverse()*direction
@@ -663,6 +699,7 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float) -> vo
 		enemy.stagger = 0.19+force*0.16
 		enemy.impulse = direction*(1.7+force*3.2)*(0.64 if enemy.kind == 2 else 1.0)
 	if enemy.hp <= 0:
+		playtest.emit("beast_defeated",{"target":enemy.id,"species":enemy.kind,"guardian":enemy.id == 8})
 		if enemy.id == 8:
 			victory = true
 			if practice:
@@ -676,17 +713,25 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float) -> vo
 			gain_xp(active,2)
 		remove_beast(enemy,true)
 
-func take_hit(amount: float, from: Vector3, species: int) -> void:
+func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move := "wild_art", attack_id := 0) -> void:
+	var before := hp
 	hp -= amount
 	invuln = 0.50
 	recoil = [0.61,0.40,1.0][species]
 	knock = from*float([3.2,2.0,5.2][species])
 	play_sound("hurt_stone" if species == 2 else "hurt_light")
+	var hit_seq := 0
+	if playtest.enabled:
+		hit_seq = playtest.emit("damage",{"source":move,"attacker":attacker,"attack_id":attack_id,"species":species,
+			"target":"player","before":before,"after":maxf(0.0,hp),"amount":minf(before,amount),
+			"position":PlaytestLog.point(player.position),"direction":PlaytestLog.point(from)})
 	if hp <= 0.0:
 		if demo_mode and not menu_capture:
 			retreat()
 		else:
 			hp = 0.0
+			if playtest.enabled:
+				playtest.mark_death(playtest_state(),hit_seq)
 			open_page(&"failure")
 
 func nearby_shrine() -> int:
@@ -699,6 +744,10 @@ func nearby_shrine() -> int:
 
 func interact() -> void:
 	var focus := Interactions.choose(self)
+	if playtest.enabled:
+		playtest.emit("interaction",{"verb":str(focus.get("verb","none")),"target":focus.get("index",-1),
+			"status":"unavailable" if focus.is_empty() or not focus.problem.is_empty() else "selected",
+			"reason":str(focus.get("problem",""))})
 	if focus.is_empty():
 		notify("完成上下鞍后再互动。" if boarding() else ("试战中无法使用驿火或结契。" if practice else "靠近驿火、兽迹或异兽后按 E。"))
 	elif not focus.problem.is_empty():
@@ -717,6 +766,7 @@ func attempt_bond() -> void:
 	tokens -= 1
 	var species := target.kind
 	var had_fox := party.has(0)
+	playtest.emit("bond",{"target":target.id,"species":species,"first_of_species":not party.has(species),"tokens":tokens})
 	var point := target.position
 	projectile(player.position+Vector3.UP*1.25,point+Vector3.UP*1.15,Color("#ffce82"),0.30)
 	effect(point,Color("#ffce82"),4.4,0.8)
@@ -795,7 +845,9 @@ func attune(index: int) -> void:
 		play_sound("bond")
 		if index == 3:
 			gate_finish_pending = true
-	var saved := save_game(false)
+	var saved := save_game(false,"shrine")
+	playtest.emit("shrine",{"checkpoint":index,"first_light":first_visit,"saved":saved,
+		"hp":hp,"tokens":tokens,"fruit":fruit})
 	var result := "体力和契印已恢复 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
 	var state := "驿火已点亮 · 灵果 +3" if first_visit else "驿火补给"
 	notify("%s · %s\n%s" % [L.REGIONS[index],state,result],4.2)
@@ -820,6 +872,7 @@ func retreat() -> void:
 	notify("驿火把你唤回 · 旅程继续",3.6)
 
 func set_companion(species: int) -> void:
+	playtest.emit("companion_selected",{"previous":active,"requested":species})
 	combat.brain.change_partner()
 	companion_clear_time = 0.0
 	mounted = false
@@ -921,6 +974,7 @@ func boarding_plan(up: bool) -> Dictionary:
 func begin_boarding(up: bool) -> bool:
 	var plan := boarding_plan(up)
 	if plan.has("problem"):
+		playtest.emit("ride_result",{"up":up,"species":active,"status":"blocked","reason":plan.problem})
 		if journey != null or not boarding():
 			notify(plan.problem)
 		return false
@@ -944,6 +998,7 @@ func begin_boarding(up: bool) -> bool:
 		companion.windup = 0.0
 		play_sound("staff_air",companion.position)
 	board_t = 0.0
+	playtest.emit("ride_result",{"up":up,"species":active,"status":"started","vault":board_vault})
 	player.saddle_kind = active
 	velocity = Vector3.ZERO
 	play_sound("grip",companion.position)
@@ -972,6 +1027,7 @@ func advance_boarding(delta: float) -> Vector3:
 	if progress >= 1.0:
 		mounted = board_up
 		board_t = -1.0
+		playtest.emit("ride_result",{"up":mounted,"species":active,"status":"complete","vault":board_vault})
 		if not mounted and combat_view:
 			companion_clear_time = 0.53 if board_vault else 0.43
 			companion_clear_lane = companion.global_basis.x.normalized()*(-board_side)
@@ -995,6 +1051,7 @@ func advance_boarding(delta: float) -> Vector3:
 
 func feed() -> void:
 	if active < 0 or fruit <= 0:
+		playtest.emit("feed_result",{"status":"blocked","species":active,"fruit":fruit})
 		notify("需要出战伙伴和灵果。")
 		return
 	fruit -= 1
@@ -1002,24 +1059,29 @@ func feed() -> void:
 	record.bond += 1
 	hp = minf(100,hp+17)
 	gain_xp(active,3)
+	playtest.emit("feed_result",{"status":"ok","species":active,"fruit":fruit,"bond":record.bond,"hp":hp})
 	effect(companion.position,Color("#80e9bf"),2.45,0.56)
 	play_sound("bond")
 	notify(Beast.NAMES[active]+" · 羁绊 %d   等级 %d" % [record.bond,record.level])
 
 func gain_xp(species: int, amount: int) -> void:
 	var record: Dictionary = party[species]
+	var before: int = record.level
 	record.xp += amount
 	while record.xp >= record.level*3:
 		record.xp -= record.level*3
 		record.level += 1
+	playtest.emit("growth",{"species":species,"xp_added":amount,"xp":record.xp,"level":record.level,"level_before":before,"bond":record.bond})
 
 func dodge() -> void:
 	if dodge_cd > 0 or boarding() or combat.guardian.hero_stun > 0.0:
+		playtest.emit("dodge_result",{"status":"blocked","reason":"cooldown" if dodge_cd > 0 else ("boarding" if boarding() else "stunned")})
 		return
 	var duel := combat.guardian.nearby() and not mounted
 	if combat.staff_age >= 0.0 and not mounted:
 		if duel and combat.staff_age < Traveler.STAFF_CONTACT_END+0.13:
 			combat.guardian.denied_cancel += 1
+			playtest.emit("dodge_result",{"status":"blocked","reason":"staff_commitment"})
 			return
 		combat.cancel_staff()
 	dodge_cd = 0.91 if duel else 0.85
@@ -1031,9 +1093,12 @@ func dodge() -> void:
 		if input.length_squared() > 0.1:
 			dodge_dir = input
 	effect(L.grounded(player.position),Color("#caf4de"),1.7,0.32)
+	if playtest.enabled:
+		playtest.emit("dodge_result",{"status":"started","direction":PlaytestLog.point(dodge_dir),"invuln_s":invuln})
 	play_sound("step")
 
 func notify(message: String, seconds := 2.6) -> void:
+	playtest.emit("feedback",{"message":message,"seconds":seconds})
 	toast_message = message
 	hud.show_toast(message)
 	toast_time = seconds
@@ -1046,14 +1111,7 @@ func update_hud() -> void:
 		hud.show_toast(journey.caption)
 	else:
 		hud.show_toast("")
-	var here := 0
-	if player.position.z < -18:
-		here = 1
-	if player.position.z < -39 and player.position.x > 7:
-		here = 2
-	if player.position.z < -79:
-		here = 3
-	hud.area.text = L.REGIONS[here]
+	hud.area.text = L.REGIONS[region_at_player()]
 	var route_target: Array = journey.objective(self) if journey != null else []
 	if practice:
 		hud.objective.text = "归墟试战 · 守兽已伏" if victory else "归墟试战 · 裂碑狰"
@@ -1139,6 +1197,9 @@ func toggle_pause() -> void:
 		&"confirm", &"guide", &"journal", &"settings": open_page(parent_page)
 
 func open_page(name: StringName) -> void:
+	playtest.emit("page",{"from":str(pages.current),"page":str(name)})
+	if name == &"complete":
+		playtest.end_play("complete")
 	paused = true
 	page_elapsed = 0.0
 	hud.view.hide()
@@ -1163,8 +1224,10 @@ func open_page(name: StringName) -> void:
 		print("MENU CAPTURE: page ",name)
 
 func page_action(action: StringName) -> void:
+	playtest.emit("page_action",{"action":str(action),"page":str(pages.current)})
 	match action:
 		&"practice":
+			playtest.end_play("enter_practice")
 			get_tree().set_meta(ENTER_PRACTICE,true)
 			get_tree().reload_current_scene()
 		&"new":
@@ -1180,26 +1243,37 @@ func page_action(action: StringName) -> void:
 			parent_page = pages.current
 			open_page(action)
 		&"save":
-			pages.feedback("已保存进度" if save_game(false) else "保存失败，请检查存储空间。")
+			pages.feedback("已保存进度" if save_game(false,"pause_menu") else "保存失败，请检查存储空间。")
 		&"retry":
 			retreat()
 			set_companion(active)
-			save_game(false)
+			save_game(false,"retry")
+			playtest_resume_pending = true
 			resume_play()
+			if playtest.enabled:
+				playtest.recover("retry",playtest_state())
 		&"title":
 			var defeated := pages.current == &"failure"
-			if defeated or practice or save_game(false):
+			if defeated or practice or save_game(false,"return_title"):
+				if defeated and playtest.enabled:
+					playtest.recover("title",playtest_state())
+				playtest.end_play("title")
 				get_tree().reload_current_scene()
 			else:
 				pages.feedback("保存失败。请留在当前旅程。")
 		&"quit":
-			if pages.current == &"title" or practice or save_game(false):
+			if pages.current == &"title" or practice or save_game(false,"menu_quit"):
 				get_tree().quit()
 			else:
 				pages.feedback("保存失败，旅程仍在运行。")
 
 func resume_play() -> void:
 	var from_title := pages.current == &"title" or pages.current == &""
+	if from_title or playtest_resume_pending:
+		var reason := "practice" if practice and pages.current == &"" else ("continue" if pages.current == &"title" else ("retry" if pages.current == &"failure" else "new"))
+		playtest.begin_play(reason)
+	playtest_resume_pending = false
+	playtest.emit("play_resume",{"from":str(pages.current)})
 	pages.dismiss()
 	paused = false
 	hud.view.visible = not cinematic
@@ -1211,9 +1285,10 @@ func resume_play() -> void:
 func start_new_journey() -> void:
 	var data := {"version":1,"position":[L.START.x,L.START.z],"party":{},"seen":[],"claimed":[],
 		"seals":[0],"active":-1,"fruit":4,"tokens":6,"hp":100,"checkpoint":0,"victory":false}
-	if not write_journey(data):
+	if not write_journey(data,"new_journey"):
 		pages.feedback("无法创建旅程，当前存档仍保留。")
 		return
+	playtest.end_play("restart")
 	get_tree().set_meta(ENTER_FRESH,true)
 	if menu_capture:
 		get_tree().set_meta(CAPTURE_ROUND,capture_round+1)
@@ -1274,8 +1349,9 @@ func save_settings() -> void:
 	if config.save(settings_path()) != OK:
 		pages.feedback("设置已应用，无法保存到本机。")
 
-func save_game(announce := true) -> bool:
+func save_game(announce := true, reason := "gameplay") -> bool:
 	if practice:
+		playtest.save_result("write",save_path(),"skipped","","practice")
 		if announce:
 			notify("练习独立于旅程存档")
 		return false
@@ -1285,7 +1361,7 @@ func save_game(announce := true) -> bool:
 		"victory":victory}
 	if journey != null:
 		data["valley"] = journey.pack()
-	var ok := write_journey(data)
+	var ok := write_journey(data,reason)
 	has_saved = has_saved or ok
 	if announce:
 		notify("旅程已保存" if ok else "存档写入失败")
@@ -1300,12 +1376,13 @@ func save_path() -> String:
 		return slice_capture_slot
 	return DEMO_SAVE if demo_mode else SAVE
 
-func write_journey(data: Dictionary) -> bool:
+func write_journey(data: Dictionary, reason := "gameplay") -> bool:
 	var path := save_path()
 	var staging := path+".tmp"
 	var payload := JSON.stringify(data)
 	var file := FileAccess.open(staging,FileAccess.WRITE)
 	if file == null:
+		playtest.save_result("write",path,"staging_open_failed","",reason)
 		return false
 	file.store_string(payload)
 	file.flush()
@@ -1315,8 +1392,11 @@ func write_journey(data: Dictionary) -> bool:
 		ok = DirAccess.rename_absolute(staging,path) == OK
 	if not ok:
 		DirAccess.remove_absolute(staging)
+		playtest.save_result("write",path,"staging_or_replace_failed","",reason)
 		return false
-	return FileAccess.get_file_as_string(path) == payload
+	var verified := FileAccess.get_file_as_string(path) == payload
+	playtest.save_result("write",path,"ok" if verified else "verify_failed",payload.sha256_text() if verified and playtest.enabled else "",reason)
+	return verified
 
 func pack_keys(source: Dictionary) -> Dictionary:
 	var result := {}
@@ -1329,17 +1409,24 @@ func load_game() -> bool:
 	if path == SAVE and not FileAccess.file_exists(path):
 		path = COMBAT_SAVE if FileAccess.file_exists(COMBAT_SAVE) else PREVIOUS_SAVE
 	if not FileAccess.file_exists(path):
+		playtest.save_result("load",path,"missing")
 		return false
-	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var payload := FileAccess.get_file_as_string(path)
+	var revision := payload.sha256_text() if playtest.enabled else ""
+	var data = JSON.parse_string(payload)
 	if not data is Dictionary or data.get("version",0) != 1:
+		playtest.save_result("load",path,"invalid_version_or_json",revision)
 		return false
 	if not data.get("position",[]) is Array or not data.get("party",{}) is Dictionary:
+		playtest.save_result("load",path,"invalid_shape",revision)
 		return false
 	for section in ["seen","claimed","seals"]:
 		if not data.get(section,[]) is Array:
+			playtest.save_result("load",path,"invalid_shape",revision,section)
 			return false
 	for record in data.get("party",{}).values():
 		if not record is Dictionary:
+			playtest.save_result("load",path,"invalid_shape",revision,"party_record")
 			return false
 	var coords: Array = data.get("position",[L.START.x,L.START.z])
 	if coords.size() == 2:
@@ -1365,7 +1452,60 @@ func load_game() -> bool:
 	victory = data.get("victory",false)
 	if journey != null:
 		journey.restore(data.get("valley",{}))
+	playtest.save_result("load",path,"ok",revision)
 	return true
+
+func region_at_player() -> int:
+	var at := player.position
+	if at.z < -79:
+		return 3
+	if at.z < -39 and at.x > 7:
+		return 2
+	return 1 if at.z < -18 else 0
+
+func playtest_state() -> Dictionary:
+	var guard = combat.guardian
+	var enemy := target
+	if is_instance_valid(enemy) and enemy.position.distance_squared_to(player.position) > 144.0:
+		enemy = null
+	var boss: Beast = guard.guardian_body
+	var engaged: bool = (is_instance_valid(enemy) and (enemy.move_age >= 0.0 or enemy.hp < Beast.HEALTH[enemy.kind])) or guard.nearby()
+	var partner := playtest_beast(companion)
+	if not partner.is_empty():
+		partner["intent"] = combat.brain.intent
+		partner["goal"] = PlaytestLog.point(combat.brain.goal)
+	var guardian_state := playtest_beast(boss) if is_instance_valid(boss) and beasts.has(boss) and Space.flat(boss.position-player.position).length_squared() < 225.0 else {}
+	if not guardian_state.is_empty():
+		guardian_state.merge({"attack":guard.attack,"attack_id":guard.turn_index,"posture":guard.posture,
+			"exposed":guard.exposed,"opening":guard.opening,"opening_from_fox":guard.opening_from_fox,
+			"aim": "fox" if is_instance_valid(guard.fox_aim) else "player","ward":guard.ward})
+	return {"position":PlaytestLog.point(player.position),"velocity":PlaytestLog.point(velocity),"yaw":snappedf(player.rotation.y,0.001),
+		"camera_yaw":snappedf(yaw,0.001),"camera_pitch":snappedf(pitch,0.001),"region":L.REGIONS[region_at_player()],
+		"hp":hp,"fruit":fruit,"tokens":tokens,"checkpoint":checkpoint,"mounted":mounted,"boarding":boarding(),
+		"active":active,"party":pack_keys(party),"seen":seen.keys(),"seals":seals.keys(),"victory":victory,
+		"journey":journey.pack() if journey != null else {},"target":playtest_beast(enemy),"partner":partner,
+		"guardian":guardian_state,"engaged":engaged,"staff_age":combat.staff_age,"dodge_left":dodge_time,
+		"invuln":invuln,"stun":guard.hero_stun,"art_cd":skill_cd}
+
+func playtest_beast(beast: Beast) -> Dictionary:
+	if not is_instance_valid(beast):
+		return {}
+	return {"id":beast.id,"species":beast.kind,"position":PlaytestLog.point(beast.position),"hp":beast.hp,
+		"yaw":snappedf(beast.rotation.y,0.001),"move_age":beast.move_age,"windup":beast.windup,
+		"recovery":beast.recovery,"ember_mark":beast.ember_mark}
+
+func observe_playtest_partner() -> void:
+	if not is_instance_valid(companion):
+		playtest_partner_signature = ""
+		return
+	var intent: String = "mounted" if mounted else ("boarding" if boarding() else str(PartnerBrain.Intent.keys()[combat.brain.intent]).to_lower())
+	var enemy: Beast = combat.brain.last_enemy
+	var enemy_id := enemy.id if is_instance_valid(enemy) else -1
+	var signature := "%d:%s:%d" % [active,intent,enemy_id]
+	if playtest_partner_signature != signature:
+		playtest_partner_signature = signature
+		playtest.emit("partner_intent",{"species":active,"intent":intent,"target":enemy_id,"goal":PlaytestLog.point(combat.brain.goal),
+			"position":PlaytestLog.point(companion.position)})
 
 func effect(at: Vector3, hue: Color, radius: float, life: float, burst := true) -> void:
 	var node := F.pivot(self,at+Vector3.UP*0.10)
