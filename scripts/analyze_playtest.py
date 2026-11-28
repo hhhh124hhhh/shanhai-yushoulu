@@ -134,6 +134,43 @@ def analyze(rows, issues, video_zero):
     }
 
 
+def attach_ai(report, rows, path, video_zero):
+    """Join test-driver decisions only to their own verified game session."""
+    driver_file = path.with_name("ai_decisions.jsonl")
+    if not driver_file.is_file():
+        return
+    run = rows[0]["data"].get("ai_run")
+    if not run or report["source"] not in {"state_ai", "vision_ai", "scripted_ai"}:
+        report["issues"].append("Driver trace has no corresponding AI session")
+        return
+    driver = []
+    with driver_file.open(encoding="utf-8") as stream:
+        for line_no, line in enumerate(stream, 1):
+            try:
+                event = json.loads(line)
+                if event["run"] != run or event["session"] != report["session"] or event["source"] != report["source"]:
+                    raise ValueError
+                event["video_s"] = round(event["ms"] / 1000 - video_zero, 3)
+                driver.append(event)
+            except (KeyError, TypeError, ValueError):
+                report["issues"].append(f"Driver line {line_no}: corrupt or from another session")
+    ai_summary = path.with_name("ai_summary.json")
+    summary = None
+    if ai_summary.is_file():
+        try:
+            candidate = json.loads(ai_summary.read_text(encoding="utf-8"))
+            if candidate["run"] == run and candidate["session"] == report["session"] and candidate["source"] == report["source"]:
+                summary = candidate
+        except (KeyError, TypeError, ValueError):
+            report["issues"].append("Invalid AI summary")
+    report["ai"] = {"run": run, "summary": summary, "decision_trace": driver}
+    for death in report["deaths"]:
+        chain = death["event_chain"]
+        if chain:
+            begin, end = chain[0]["ms"], chain[-1]["ms"]
+            death["driver_events"] = [event for event in driver if begin <= event["ms"] <= end]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session", type=Path, help="Session folder or events.jsonl file")
@@ -144,7 +181,9 @@ def main():
     path = args.session / "events.jsonl" if args.session.is_dir() else args.session
     try:
         rows, issues = read_events(path)
-        result = json.dumps(analyze(rows, issues, args.video_zero), ensure_ascii=False, indent=2)
+        report = analyze(rows, issues, args.video_zero)
+        attach_ai(report, rows, path, args.video_zero)
+        result = json.dumps(report, ensure_ascii=False, indent=2)
         if args.output:
             args.output.write_text(result + "\n", encoding="utf-8")
         else:

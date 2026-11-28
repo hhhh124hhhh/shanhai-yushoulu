@@ -1,5 +1,7 @@
 extends Node
 
+const AIEvents = preload("res://ai_game_events.gd")
+
 const OUTPUT := "user://playtest"
 const SCHEMA := 1
 const FLUSH_MS := 2000
@@ -36,6 +38,9 @@ var sample_at := 0.0
 var last_inputs := ""
 var last_resources := Vector3.ZERO
 var have_resources := false
+var ai_run := ""
+var next_observation_ms := 0
+var ai_events: AIEvents
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -45,9 +50,22 @@ func _ready() -> void:
 	for arg in args:
 		if arg.ends_with("-showcase") and not test:
 			return
-	if DisplayServer.get_name() == "headless" and not test:
-		return
 	source = "automated_test" if test else ("editor_playtest" if OS.has_feature("editor") else "player")
+	if not test:
+		for arg in args:
+			if arg.begins_with("--ai-run="):
+				ai_run = arg.trim_prefix("--ai-run=")
+		var valid_id := RegEx.new()
+		valid_id.compile("^[0-9a-f]{32}$")
+		if valid_id.search(ai_run) != null:
+			for candidate in ["vision_ai","state_ai","scripted_ai"]:
+				if "--ai-player="+candidate in args:
+					source = candidate
+					break
+		if not source in ["vision_ai","state_ai","scripted_ai"]:
+			ai_run = ""
+	if DisplayServer.get_name() == "headless" and not test and (ai_run.is_empty() or "--ai-transport=game_events" not in args):
+		return
 	build_id = str(ProjectSettings.get_setting("application/config/version","unversioned"))
 	start_ms = Time.get_ticks_msec()
 	started_utc = Time.get_unix_time_from_system()
@@ -64,9 +82,12 @@ func _ready() -> void:
 			profile.close()
 	stream = FileAccess.open(output_dir.path_join("events.jsonl"),FileAccess.WRITE)
 	enabled = stream != null
+	if enabled and not ai_run.is_empty() and "--ai-transport=game_events" in args:
+		ai_events = AIEvents.new(output_dir,ai_run)
 	emit("session_start",{"started_utc_unix":started_utc,"source":source,"profile_id":profile_id,
 		"engine":Engine.get_version_info().get("string",""),"platform":OS.get_name(),"physics_hz":Engine.physics_ticks_per_second,
-		"video_recording":OS.get_cmdline_args().has("--write-movie")})
+		"video_recording":OS.get_cmdline_args().has("--write-movie"),"ai_run":ai_run,
+		"ai_transport":"game_events" if ai_events != null else ("desktop" if not ai_run.is_empty() else "")})
 	flush(true)
 
 func identifier() -> String:
@@ -196,6 +217,26 @@ func emit(event: String, data: Dictionary = {}) -> int:
 func _process(_delta: float) -> void:
 	if enabled and Time.get_ticks_msec() >= next_flush:
 		flush(true)
+
+func observe_ai(world: Node3D) -> void:
+	if not enabled or ai_run.is_empty():
+		return
+	if ai_events != null:
+		ai_events.step(world.get_viewport())
+	var now := Time.get_ticks_msec()
+	if now < next_observation_ms:
+		return
+	next_observation_ms = now+150
+	var result := {"schema":1,"run":ai_run,"session":session_id,"build":build_id,"source":source,
+		"seq":sequence,"ms":now-start_ms,"play_ms":int(sim_s*1000.0)}
+	if source != "vision_ai":
+		result["screen"] = world.ai_public_screen()
+	var temporary := output_dir.path_join("observation.tmp")
+	var file := FileAccess.open(temporary,FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(result))
+		file.close()
+		DirAccess.rename_absolute(temporary,output_dir.path_join("observation.json"))
 
 func flush(update_summary := false, complete := false) -> void:
 	if not enabled:

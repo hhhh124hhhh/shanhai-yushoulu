@@ -302,6 +302,10 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(pages) and not demo_mode and pages.current not in [&"title",&"failure"] and hp > 0.0:
 		save_game(false,"window_close")
 
+func _process(_delta: float) -> void:
+	if not playtest.ai_run.is_empty():
+		playtest.observe_ai(self)
+
 func _physics_process(delta: float) -> void:
 	if menu_capture:
 		advance_menu_capture(delta)
@@ -1486,6 +1490,38 @@ func playtest_state() -> Dictionary:
 		"journey":journey.pack() if journey != null else {},"target":playtest_beast(enemy),"partner":partner,
 		"guardian":guardian_state,"engaged":engaged,"staff_age":combat.staff_age,"dodge_left":dodge_time,
 		"invuln":invuln,"stun":guard.hero_stun,"art_cd":skill_cd}
+
+func ai_public_screen() -> Dictionary:
+	var view := {"page":str(pages.current) if paused else "playing","hud":{},"buttons":[]}
+	if paused:
+		var viewport_size := get_viewport().get_visible_rect().size
+		for action in pages.actions:
+			var button: Button = pages.actions[action]
+			if button.disabled or not button.is_visible_in_tree():
+				continue
+			var center := button.get_global_rect().get_center()/viewport_size
+			view.buttons.append({"action":str(action),"label":button.text,"x":center.x,"y":center.y,"focused":button.has_focus()})
+		return view
+	if not hud.view.is_visible_in_tree():
+		return view
+	view.hud = {"region":hud.area.text,"objective":hud.objective.text,"waypoint":hud.waypoint.text,
+		"resources":hud.resources.text,"party":hud.party.text,"status":hud.status.text,
+		"notice":hud.toast.text if hud.toast.is_visible_in_tree() else "",
+		"target":hud.target.text if hud.target.is_visible_in_tree() else "",
+		"hint":hud.tip.text if hud.tip.is_visible_in_tree() else "",
+		"hp":hud.health.value,"hp_max":hud.health.max_value}
+	if hud.target_hp.is_visible_in_tree():
+		view.hud["target_health_fraction"] = hud.target_hp.value/hud.target_hp.max_value
+	view["self_motion"] = {"position_xz":[snappedf(player.position.x,0.10),snappedf(player.position.z,0.10)],
+		"camera_heading":snappedf(yaw,0.03),"body_heading":snappedf(player.rotation.y,0.03),"mounted":mounted}
+	if is_instance_valid(target) and view.hud.target.contains(Beast.NAMES[target.kind]):
+		var chest := target.position+Vector3.UP*(1.4 if target.kind == 2 else 0.75)
+		if camera.is_position_in_frustum(chest) and camera_clearance(camera.position,chest) >= 0.99:
+			var screen := camera.unproject_position(chest)/get_viewport().get_visible_rect().size
+			var offset := Space.flat(target.position-player.position)
+			view["visible_target"] = {"x":snappedf(screen.x,0.01),"y":snappedf(screen.y,0.01),
+				"range":snappedf(offset.length(),0.5),"bearing":snappedf(atan2(offset.x,-offset.y),PI/12.0)}
+	return view
 
 func playtest_beast(beast: Beast) -> Dictionary:
 	if not is_instance_valid(beast):
