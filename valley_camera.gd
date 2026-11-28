@@ -1,17 +1,41 @@
 extends RefCounted
 
 const Land = preload("res://landscape.gd")
+const Routes = preload("res://valley_routes.gd")
+const Journey = preload("res://valley_journey.gd")
+const FOX_CUT = preload("res://fox_camera_coat.gdshader")
 const CELL := 6.0
-const HOME_ANGLE := [0.0,-0.46,0.46,-0.86,0.86,-1.18,1.18]
+const ANGLES := [0.0,-0.36,0.36,-0.68,0.68,-1.02,1.02]
+# Local lift keeps the path and landmark in view without taking over the orbit.
+const ZONES := [
+	[Vector2(2,7),6.0,1.00],
+	[Vector2(Routes.EMBER_GAP.x,Routes.EMBER_GAP.z),7.0,0.85],
+	[Vector2(Journey.CAMP.x,Journey.CAMP.z),8.0,0.58],
+	[Vector2(0,-96),6.5,0.68],
+]
 
 var bins := {}
 var fading := {}
+var cached_ally: Node3D
+var ally_meshes: Array[Node] = []
+var fox_mesh: MeshInstance3D
+var fox_material: ShaderMaterial
+var fox_original: Material
+var fox_blend := 0.0
+var last_fox_depth := 0.0
 var shoulder := 0.0
+var zone_lift := 0.0
+var aim := Vector3.ZERO
+var last_hero := Vector3.ZERO
+var encounter_mix := 0.0
 var camera_frames := 0
 var compressed_frames := 0
 var min_distance := INF
 var prop_frames := 0
 var terrain_frames := 0
+var ally_frames := 0
+var encounter_frames := 0
+var cut_frames := 0
 
 func register_scene(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -19,7 +43,7 @@ func register_scene(node: Node) -> void:
 		var box := mesh.get_aabb()
 		var transformed := mesh.global_transform*box
 		var size := transformed.size
-		if size.length_squared() > 0.72 and size.length_squared() < 328.0 and mesh.material_override is StandardMaterial3D:
+		if size.length_squared() > 0.22 and size.length_squared() < 460.0 and mesh.material_override is StandardMaterial3D:
 			var entry := {"mesh":mesh,"bounds":box,"inverse":mesh.global_transform.affine_inverse()}
 			for x in range(floori(transformed.position.x/CELL),floori(transformed.end.x/CELL)+1):
 				for z in range(floori(transformed.position.z/CELL),floori(transformed.end.z/CELL)+1):
@@ -31,167 +55,270 @@ func register_scene(node: Node) -> void:
 		register_scene(child)
 
 func terrain_clearance(origin: Vector3, eye: Vector3) -> float:
-	var steps := maxi(6,ceili(origin.distance_to(eye)*1.8))
-	for index in range(1,steps+1):
-		var fraction := float(index)/steps
+	var count := maxi(8,ceili(origin.distance_to(eye)*3.0))
+	for index in range(1,count+1):
+		var fraction := float(index)/count
 		var at := origin.lerp(eye,fraction)
-		if at.y < Land.elevation(at.x,at.z)+0.26:
-			return maxf(0.10,fraction-1.0/steps)
+		if at.y < Land.elevation(at.x,at.z)+0.32:
+			return maxf(0.12,fraction-1.0/count)
 	return 1.0
 
-func hard_clearance(world: Node3D, origin: Vector3, anchor: Vector3, eye: Vector3) -> float:
-	var clear := minf(terrain_clearance(origin,eye),world.camera_clearance(origin,eye,false))
-	if anchor.distance_squared_to(origin) > 0.018:
-		clear = minf(clear,terrain_clearance(anchor,eye))
-	return clear
+func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vector3:
+	var hero: Vector3 = world.player.position
+	# A rest checkpoint can relocate the player across the valley in one tick.
+	if camera_frames > 0 and hero.distance_squared_to(last_hero) > 9.0:
+		instant = true
+		shoulder = 0.0
+	last_hero = hero
+	var ride: float = smoothstep(0.0,1.0,world.rider_blend)
+	var chest := hero+Vector3.UP*lerpf(1.15,0.93,ride)
+	var face := chest+Vector3.UP*0.46
+	var boss: Vector3 = chest
+	var fight: bool = world.tactical_camera()
+	var lookout: Node3D = null
+	var foreground_deer: Node3D = null
+	for actor in world.beasts:
+		if actor.id == 8 and not world.victory and actor.position.distance_squared_to(hero) < 20.0*20.0:
+			lookout = actor
+		if world.mounted and actor.kind == 1 and actor.position.distance_squared_to(hero) < 6.5*6.5:
+			foreground_deer = actor
+	if lookout != null:
+		boss = lookout.position-lookout.global_basis.z.normalized()*1.42+Vector3.UP*1.97
+	encounter_mix = lerpf(encounter_mix,1.0 if fight else 0.0,weight(delta,4.7,instant))
+	var heading := Vector3.FORWARD.rotated(Vector3.UP,world.yaw)
+	var separation := boss-chest
+	var attention := smoothstep(-0.02,0.65,heading.dot(separation.normalized()))
+	var anticipating := lookout != null and attention > 0.12
+	var lead: Vector3 = world.player.steps.velocity.limit_length(5.0)*lerpf(0.07,0.105,ride)
+	var desired_aim := chest+Vector3.UP*0.14+lead*(1.0-encounter_mix*0.55)
+	desired_aim += separation.limit_length(7.3)*(0.29*encounter_mix*attention)
+	aim = aim.lerp(desired_aim,weight(delta,14.0,instant))
+	var region_lift := 0.0
+	for zone in ZONES:
+		var at: Vector2 = zone[0]
+		var distance := at.distance_to(Vector2(hero.x,hero.z))
+		region_lift = maxf(region_lift,float(zone[2])*(1.0-smoothstep(0.0,zone[1],distance)))
+	zone_lift = lerpf(zone_lift,region_lift,weight(delta,6.0,instant))
 
-func subject(world: Node3D) -> Vector3:
-	return world.player.position+Vector3.UP*(0.70 if world.mounted or world.boarding() else 1.08)
-
-func align(world: Node3D, origin: Vector3, orbit: Vector3, delta: float, instant: bool) -> Vector3:
-	var straight := origin+orbit.rotated(Vector3.UP,world.yaw)
-	straight.y = maxf(straight.y,Land.elevation(straight.x,straight.z)+0.95)
-	var anchor := subject(world)
+	# Test the actual posed partner, including the skinned tail fan.
 	var ally: Node3D = world.companion
-	var near_beast := is_instance_valid(ally) and anchor.distance_squared_to(ally.position) < 32.0
-	var straight_clear := hard_clearance(world,origin,anchor,straight)
-	var desired := origin.lerp(straight,straight_clear)
+	var ally_points := partner_samples(ally) if is_instance_valid(ally) and ally.position.distance_squared_to(hero) < 110.0 else PackedVector3Array()
+	var desired := aim
+	var best := INF
 	var best_angle := 0.0
-	var best_cost := pose_cost(world,origin,anchor,straight,straight_clear,0.0,0.0,ally if near_beast else null)
-	if straight_clear < 0.98 or best_cost > 0.20 or absf(shoulder) > 0.06:
-		for angle: float in HOME_ANGLE:
-			for lift: float in [0.0,1.25]:
-				if angle == 0.0 and lift == 0.0:
-					continue
-				var point := origin+orbit.rotated(Vector3.UP,world.yaw+angle)+Vector3.UP*lift
-				point.y = maxf(point.y,Land.elevation(point.x,point.z)+0.95)
-				var clearance := hard_clearance(world,origin,anchor,point)
-				var cost := pose_cost(world,origin,anchor,point,clearance,angle,lift,ally if near_beast else null)
-				if cost < best_cost:
-					best_cost = cost
-					best_angle = angle
-					desired = origin.lerp(point,clearance)
-	shoulder = lerpf(shoulder,best_angle,1.0 if instant else 1.0-exp(-delta*7.0))
-	if instant:
-		return desired
-	var eye: Vector3 = world.camera.position
-	var damp := 1.0-exp(-delta*8.8)
-	var smoothed := eye.lerp(desired,damp)
-	var clear := hard_clearance(world,origin,anchor,smoothed)
-	var settled := origin.lerp(smoothed,clear)
-	# Leave a steep bank or column promptly when the smoothed arc crosses it.
-	if clear < 0.76 and settled.distance_to(origin)+1.0 < desired.distance_to(origin):
-		for weight: float in [0.45,0.74,1.0]:
-			var bridge := smoothed.lerp(desired,weight)
-			var fraction := hard_clearance(world,origin,anchor,bridge)
-			if fraction > 0.93:
-				return origin.lerp(bridge,fraction)
-	return settled
-
-func pose_cost(world: Node3D, origin: Vector3, anchor: Vector3, eye: Vector3, clear: float, angle: float, lift: float, ally: Node3D) -> float:
-	var visible_eye := origin.lerp(eye,clear)
-	var foliage: float = world.camera_clearance(origin,visible_eye)
-	var cost := (1.0-clear)*3.9+absf(angle)*0.15+absf(angle-shoulder)*0.17+lift*0.09
-	cost += (1.0-foliage)*0.29
-	if ally == null:
-		return cost
-	var body := ally.position+Vector3.UP*(0.85 if ally.kind == 0 else 1.38)
-	var rear := ally.global_basis.z.normalized()
-	var tail := body+rear*(1.82 if ally.kind == 0 else 1.49)+Vector3.UP*0.51
-	var start := anchor+(visible_eye-anchor).normalized()*(1.10 if world.mounted else 0.55)
-	cost += world.screen_obstruction(tail,start,visible_eye,1.28 if ally.kind == 0 else 0.87)*0.70
-	if not world.mounted:
-		cost += world.screen_obstruction(body,start,visible_eye,0.92)*0.51
-	return cost
-
-func update(world: Node3D, eye: Vector3, delta: float, apply_fade: bool) -> void:
-	var center := subject(world)
+	var lift_amount := 0.38*ride+0.32*encounter_mix+zone_lift
+	for angle: float in ANGLES:
+		if best < 0.18:
+			break
+		for lift: float in [0.0,1.10]:
+			if best < 0.18:
+				break
+			var eye := aim+orbit.rotated(Vector3.UP,world.yaw+angle)+Vector3.UP*(lift_amount+lift)
+			eye.y = maxf(eye.y,Land.elevation(eye.x,eye.z)+1.05)
+			var terrain := minf(terrain_clearance(chest,eye),terrain_clearance(aim,eye))
+			eye = chest.lerp(eye,terrain)
+			var cost := (1.0-terrain)*6.0+absf(angle)*0.62+absf(angle-shoulder)*0.60+lift*0.35
+			var visible: float = world.camera_clearance(chest,eye,false)
+			cost += (1.0-visible)*1.6
+			if anticipating:
+				var guard_weight := 1.45 if fight else 2.15
+				cost += (1.0-world.camera_clearance(boss,eye,false))*guard_weight*attention
+			for part in ally_points:
+				cost += obstruction(part,chest,eye,0.57)*0.92
+				cost += obstruction(part,face,eye,0.44)*0.58
+				if fight and attention > 0.0:
+					cost += obstruction(part,boss,eye,0.50)*0.69*attention
+			if cost < best:
+				best = cost
+				best_angle = angle
+				desired = eye
+	shoulder = lerpf(shoulder,best_angle,weight(delta,7.0,instant))
+	var settled: Vector3 = world.camera.position.lerp(desired,weight(delta,9.5,instant))
+	var clear := terrain_clearance(chest,settled)
+	if clear < 0.82:
+		var bridge := settled.lerp(desired,0.66)
+		if terrain_clearance(chest,bridge) > 0.96:
+			settled = bridge
+			clear = 1.0
+	settled = chest.lerp(settled,clear)
+	settled.y = maxf(settled.y,Land.elevation(settled.x,settled.z)+0.42)
 	var hits := {}
-	select_props(center,eye,hits)
-	if world.tactical_camera():
-		select_props(world.guardian_camera_head(),eye,hits)
-		if is_instance_valid(world.companion) and not world.mounted:
-			consider_ally(world,world.companion,center,world.guardian_camera_head(),eye,hits)
-	if apply_fade:
-		apply_visibility(hits,delta)
+	select_props(chest,settled,hits)
+	select_props(face,settled,hits)
+	if anticipating:
+		select_props(boss,settled,hits,false)
+		select_props(lookout.position+Vector3.UP*1.31,settled,hits,false)
+	var prop_hit := not hits.is_empty()
+	var ally_hit := cut_partner(ally,ally_points,chest,face,boss,settled,hits,delta,instant)
+	if foreground_deer != null:
+		cut_actor_parts(foreground_deer.find_children("*","MeshInstance3D",true,false),chest,face,chest,settled,hits)
+	apply_visibility(hits,delta,instant)
 	if delta > 0.0:
 		camera_frames += 1
-		var distance := eye.distance_to(center)
+		var distance := settled.distance_to(chest)
 		min_distance = minf(min_distance,distance)
 		compressed_frames += int(distance < 2.8)
-		prop_frames += int(not hits.is_empty())
-		terrain_frames += int(terrain_clearance(center,eye) < 0.99)
+		prop_frames += int(prop_hit)
+		terrain_frames += int(terrain_clearance(chest,settled) < 0.99)
+		ally_frames += int(ally_hit)
+		encounter_frames += int(fight)
+		cut_frames += int(not fading.is_empty() or fox_blend > 0.01)
+	return settled
 
-func apply_visibility(hits: Dictionary, delta: float) -> void:
-	for item in hits:
-		if not fading.has(item):
-			var original := item.material_override as StandardMaterial3D
-			if original == null and item.mesh.get_surface_count() == 1:
-				original = item.mesh.surface_get_material(0) as StandardMaterial3D
-			if original == null:
-				continue
-			var variant := original.duplicate() as StandardMaterial3D
-			variant.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
-			fading[item] = {"original":item.material_override,"variant":variant,"alpha":1.0,"tint":original.albedo_color}
-			item.material_override = variant
-	for item in fading.keys():
-		if not is_instance_valid(item):
-			fading.erase(item)
-			continue
-		var state: Dictionary = fading[item]
-		var alpha: float = state.alpha
-		var target: float = hits.get(item,1.0)
-		var easing := 22.0 if target < alpha else 6.3
-		alpha = lerpf(alpha,target,1.0-exp(-delta*easing))
-		if target < 0.07 and delta > 0.0:
-			alpha = minf(alpha,0.18)
-		if alpha > 0.988 and target > 0.99:
-			item.material_override = state.original
-			fading.erase(item)
+func weight(delta: float, rate: float, instant: bool) -> float:
+	return 1.0 if instant else 1.0-exp(-delta*rate)
+
+func obstruction(point: Vector3, subject: Vector3, eye: Vector3, radius: float) -> float:
+	var ray := subject-eye
+	var progress := (point-eye).dot(ray)/maxf(0.01,ray.length_squared())
+	if progress < -0.08 or progress > 0.94:
+		return 0.0
+	return maxf(0.0,radius-point.distance_to(eye+ray*maxf(0.0,progress)))
+
+func partner_samples(ally: Node3D) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	if ally.kind == 0:
+		var fox: Skeleton3D = ally.fox
+		points.append(fox.to_global(fox.get_bone_global_pose(fox.skull).origin))
+		points.append(fox.to_global(Vector3(0,1.32,0)))
+		for column: int in [0,2,4,6,8]:
+			var tail: Vector3i = fox.tail_joints[column]
+			var mid := fox.get_bone_global_pose(tail.y).origin
+			var tip := fox.get_bone_global_pose(tail.z).origin
+			points.append(fox.to_global(mid))
+			points.append(fox.to_global(mid.lerp(tip,0.67)))
+	else:
+		points.append(ally.rig.to_global(Vector3(0,1.42,0)))
+		points.append(ally.head.global_position)
+		if ally.kind == 1:
+			points.append(ally.head.to_global(Vector3(-0.60,0.91,0.25)))
+			points.append(ally.head.to_global(Vector3(0.60,0.91,0.25)))
+		for tail in ally.tails:
+			points.append(tail.to_global(Vector3(0,0,0.62)))
+	return points
+
+func cut_partner(ally: Node3D, points: PackedVector3Array, chest: Vector3, face: Vector3, boss: Vector3, eye: Vector3,
+		hits: Dictionary, delta: float, instant: bool) -> bool:
+	if cached_ally != ally:
+		if is_instance_valid(fox_mesh):
+			fox_mesh.material_override = fox_original
+		cached_ally = ally
+		ally_meshes = []
+		fox_mesh = null
+		fox_blend = 0.0
+		if is_instance_valid(ally):
+			ally_meshes = ally.find_children("*","MeshInstance3D",true,false)
+			if ally.kind == 0:
+				fox_mesh = ally.fox.get_node("CandleFoxSkinnedMesh")
+				fox_original = fox_mesh.material_override
+				fox_material = ShaderMaterial.new()
+				fox_material.shader = FOX_CUT
+	var direction := (aim-eye).normalized()
+	var depth := (chest-eye).dot(direction)-0.49
+	var cut := false
+	if is_instance_valid(fox_mesh):
+		var near_limit := minf(3.15,depth-0.35)
+		for point in points:
+			var point_depth := (point-eye).dot(direction)
+			if obstruction(point,chest,eye,0.77) > 0.12 or obstruction(point,face,eye,0.68) > 0.10:
+				cut = true
+			if point_depth > -0.15 and point_depth < near_limit:
+				var screen_radius := 0.83+maxf(0.0,point_depth)*0.52
+				if (point-eye-direction*point_depth).length_squared() < screen_radius*screen_radius:
+					cut = true
+			if obstruction(point,boss,eye,0.62) > 0.11:
+				cut = true
+				depth = maxf(depth,minf(point_depth+0.44,(boss-eye).dot(direction)-0.32))
+		if cut:
+			last_fox_depth = maxf(0.60,depth)
+		fox_blend = lerpf(fox_blend,1.0 if cut else 0.0,weight(delta,28.0 if cut else 6.0,instant))
+		if fox_blend > 0.009:
+			fox_mesh.material_override = fox_material
+			fox_material.set_shader_parameter("camera_cut_depth",last_fox_depth)
+			fox_material.set_shader_parameter("camera_cut_strength",fox_blend)
 		else:
-			var tint: Color = state.tint
+			fox_mesh.material_override = fox_original
+	return cut_actor_parts(ally_meshes,chest,face,boss,eye,hits) or cut
+
+func cut_actor_parts(parts: Array[Node], chest: Vector3, face: Vector3, boss: Vector3, eye: Vector3, hits: Dictionary) -> bool:
+	var cut := false
+	var chest_stop := chest.move_toward(eye,0.26)
+	var face_stop := face.move_toward(eye,0.26)
+	var boss_stop := boss.move_toward(eye,0.26)
+	for node in parts:
+		var mesh := node as MeshInstance3D
+		if not is_instance_valid(mesh) or mesh == fox_mesh or not mesh.material_override is StandardMaterial3D:
+			continue
+		var bounds := mesh.get_aabb()
+		var inverse := mesh.global_transform.affine_inverse()
+		var from := inverse*eye
+		if bounds.has_point(from) or bounds.intersects_segment(from,inverse*chest_stop) != null or bounds.intersects_segment(from,inverse*face_stop) != null or bounds.intersects_segment(from,inverse*boss_stop) != null:
+			hits[mesh] = 0.15
+			cut = true
+	return cut
+
+func select_props(center: Vector3, eye: Vector3, hits: Dictionary, near_probe := true) -> void:
+	var ray := (center-eye).normalized()
+	var side := ray.cross(Vector3.UP).normalized()
+	var seen := {}
+	var first := Vector2i(floori((minf(center.x,eye.x)-0.7)/CELL),floori((minf(center.z,eye.z)-0.7)/CELL))
+	var last := Vector2i(floori((maxf(center.x,eye.x)+0.7)/CELL),floori((maxf(center.z,eye.z)+0.7)/CELL))
+	for x in range(first.x,last.x+1):
+		for z in range(first.y,last.y+1):
+			for entry in bins.get(Vector2i(x,z),[]):
+				var mesh: MeshInstance3D = entry.mesh
+				if seen.has(mesh) or not is_instance_valid(mesh) or not mesh.is_visible_in_tree():
+					continue
+				seen[mesh] = true
+				var inverse: Transform3D = entry.inverse
+				var bounds: AABB = entry.bounds
+				var from := inverse*eye
+				var stop := inverse*center
+				var target_alpha := 1.0
+				if bounds.has_point(from) or (near_probe and near_plane_hit(bounds,inverse,eye,ray,side)):
+					target_alpha = 0.04
+				elif bounds.intersects_segment(from,stop) != null and not bounds.has_point(stop):
+					target_alpha = 0.13
+				elif near_probe and (bounds.intersects_segment(from,stop+inverse.basis*side*0.32) != null or bounds.intersects_segment(from,stop-inverse.basis*side*0.32) != null):
+					target_alpha = 0.33
+				if target_alpha < 1.0:
+					hits[mesh] = minf(hits.get(mesh,1.0),target_alpha)
+
+func near_plane_hit(bounds: AABB, inverse: Transform3D, eye: Vector3, ray: Vector3, side: Vector3) -> bool:
+	var reach := ray*1.10
+	for offset in [Vector3.ZERO,side*0.63,-side*0.63,Vector3.UP*0.50,Vector3.DOWN*0.50]:
+		var start: Vector3 = inverse*(eye+offset)
+		if bounds.intersects_segment(start,start+inverse.basis*reach) != null:
+			return true
+	return false
+
+func apply_visibility(hits: Dictionary, delta: float, instant: bool) -> void:
+	for mesh in hits:
+		if fading.has(mesh):
+			continue
+		var original := mesh.material_override as StandardMaterial3D
+		var variant := original.duplicate() as StandardMaterial3D
+		variant.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fading[mesh] = {"original":original,"variant":variant,"alpha":original.albedo_color.a}
+		mesh.material_override = variant
+	for mesh in fading.keys():
+		if not is_instance_valid(mesh):
+			fading.erase(mesh)
+			continue
+		var state: Dictionary = fading[mesh]
+		var tint: Color = state.original.albedo_color
+		var goal := minf(tint.a,hits.get(mesh,tint.a))
+		var alpha := lerpf(state.alpha,goal,weight(delta,26.0 if goal < state.alpha else 4.6,instant))
+		if hits.has(mesh):
+			alpha = minf(alpha,goal+0.16)
+		if absf(alpha-tint.a) < 0.012 and not hits.has(mesh):
+			mesh.material_override = state.original
+			fading.erase(mesh)
+		else:
 			tint.a = alpha
 			state.variant.albedo_color = tint
 			state.alpha = alpha
 
-func select_props(center: Vector3, eye: Vector3, hits: Dictionary) -> void:
-	var seen := {}
-	var horizontal := (eye-center).cross(Vector3.UP).normalized()*0.39
-	var first := Vector2i(floori(minf(center.x,eye.x)/CELL),floori(minf(center.z,eye.z)/CELL))
-	var last := Vector2i(floori(maxf(center.x,eye.x)/CELL),floori(maxf(center.z,eye.z)/CELL))
-	for x in range(first.x,last.x+1):
-		for z in range(first.y,last.y+1):
-			for data in bins.get(Vector2i(x,z),[]):
-				var mesh: MeshInstance3D = data.mesh
-				if seen.has(mesh):
-					continue
-				seen[mesh] = true
-				var inverse: Transform3D = data.inverse
-				var bounds: AABB = data.bounds
-				var a := inverse*eye
-				var b := inverse*center
-				var opacity := 1.0
-				if bounds.has_point(a):
-					opacity = 0.03
-				elif bounds.intersects_segment(a,b) != null:
-					opacity = 0.16
-				else:
-					var side := inverse.basis*horizontal
-					var above := inverse.basis*Vector3.UP*0.49
-					if bounds.intersects_segment(a,b+side) != null or bounds.intersects_segment(a,b-side) != null or bounds.intersects_segment(a,b+above) != null:
-						opacity = 0.37
-				if opacity < 1.0:
-					hits[mesh] = minf(hits.get(mesh,1.0),opacity)
-
-func consider_ally(world: Node3D, ally: Node3D, hero: Vector3, enemy: Vector3, eye: Vector3, hits: Dictionary) -> void:
-	var rear := ally.global_basis.z.normalized()
-	var tail := ally.position+Vector3.UP*1.42+rear*1.65
-	if tail.distance_squared_to(eye) > 18.0:
-		return
-	if maxf(world.screen_obstruction(tail,hero,eye,1.18),world.screen_obstruction(tail,enemy,eye,1.18)) < 0.6:
-		return
-	for item in ally.find_children("*","MeshInstance3D",true,false):
-		hits[item] = 0.24
-
 func report() -> void:
-	print("VIEW AUDIT frames=%d compressed=%d terrain=%d prop=%d min=%.3fm" % [camera_frames,compressed_frames,terrain_frames,prop_frames,min_distance])
+	print("JOURNEY CAMERA frames=%d compressed=%d terrain=%d props=%d ally=%d fades=%d encounter=%d min=%.3fm" % [
+		camera_frames,compressed_frames,terrain_frames,prop_frames,ally_frames,cut_frames,encounter_frames,min_distance])

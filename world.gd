@@ -399,9 +399,10 @@ func update_camera(delta: float, instant := false) -> void:
 	combat_view = practice or showcase is GuardianDemo or showcase is PartnerDemo or showcase is DuelDemo or (is_instance_valid(target) and target.id == 8)
 	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
 	var pulse := sin(PI*camera_contact)*camera_contact
+	if framing != null and not reference_view:
+		update_journey_camera(delta,instant,pulse)
+		return
 	var look := player.position+Vector3(0,0.87 if mounted else 1.18,0)
-	if framing != null and not reference_view and not combat_view:
-		look.y += smoothstep(0.0,1.0,rider_blend)*(0.43 if mounted else 0.18)
 	if not instant:
 		var lead := player.steps.velocity.limit_length(5.0)*(0.073 if not mounted else 0.105)
 		look += lead*(0.54 if combat_view else 1.0)
@@ -433,28 +434,24 @@ func update_camera(delta: float, instant := false) -> void:
 	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+1.1)
 	var exploring := environment_art != null and not combat_view
 	var blend := 1.0 if instant else 1.0-exp(-delta*9.0)
-	var next_camera: Vector3
-	if exploring and framing != null and not reference_view:
-		next_camera = framing.align(self,look,orbit,delta,instant)
-	else:
-		var open_fraction := exploration_clearance(look,desired) if exploring else camera_clearance(look,desired)
-		var pinched := exploring and open_fraction < 0.83
-		if pinched:
-			var rear := desired-look
-			for angle in [0.0,-0.62,0.62,-1.07,1.07]:
-				var alternate := look+rear.rotated(Vector3.UP,angle)+Vector3.UP*1.68
-				var clearance := exploration_clearance(look,alternate)
-				if clearance > open_fraction+0.12:
-					desired = alternate
-					open_fraction = clearance
-				if open_fraction >= 0.99:
-					break
-		desired = look.lerp(desired,open_fraction)
-		if open_fraction < 0.99 or pinched:
-			blend = maxf(blend,0.74)
-		next_camera = camera.position.lerp(desired,blend)
-		if exploring:
-			next_camera = look.lerp(next_camera,exploration_clearance(look,next_camera))
+	var open_fraction := exploration_clearance(look,desired) if exploring else camera_clearance(look,desired)
+	var pinched := exploring and open_fraction < 0.83
+	if pinched:
+		var rear := desired-look
+		for angle in [0.0,-0.62,0.62,-1.07,1.07]:
+			var alternate := look+rear.rotated(Vector3.UP,angle)+Vector3.UP*1.68
+			var clearance := exploration_clearance(look,alternate)
+			if clearance > open_fraction+0.12:
+				desired = alternate
+				open_fraction = clearance
+			if open_fraction >= 0.99:
+				break
+	desired = look.lerp(desired,open_fraction)
+	if open_fraction < 0.99 or pinched:
+		blend = maxf(blend,0.74)
+	var next_camera := camera.position.lerp(desired,blend)
+	if exploring:
+		next_camera = look.lerp(next_camera,exploration_clearance(look,next_camera))
 	if tactical_camera():
 		# A safe destination can still cross a column mid-shoulder change.
 		next_camera = look.lerp(next_camera,camera_clearance(look,next_camera))
@@ -467,12 +464,21 @@ func update_camera(delta: float, instant := false) -> void:
 				var bridge := next_camera.move_toward(shoulder_goal,0.38)
 				if camera_clearance(look,bridge) >= 0.99 and camera_clearance(head,bridge) > clearance:
 					next_camera = bridge
-	if framing != null:
-		framing.update(self,next_camera,delta,not reference_view)
 	camera.position = next_camera
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
 	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0)+2.4*gait_lens,blend)
+
+func update_journey_camera(delta: float, instant: bool, pulse: float) -> void:
+	var ride := smoothstep(0.0,1.0,rider_blend)
+	var pace := smoothstep(5.8,14.6,velocity.slide(Vector3.UP).length())*ride
+	var distance := camera_distance+0.85*ride+0.30*framing.encounter_mix+0.5*pace+0.10*pulse
+	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
+	camera.position = framing.compose(self,orbit,delta,instant)
+	if camera.position.distance_squared_to(framing.aim) > 0.01:
+		camera.look_at(framing.aim)
+	var lens := (51.0 if portrait else 56.0)+5.5*ride+1.6*pace+3.5*framing.encounter_mix
+	camera.fov = lerpf(camera.fov,lens,framing.weight(delta,6.5,instant))
 
 func exploration_clearance(look: Vector3, destination: Vector3) -> float:
 	var available := camera_clearance(look,destination)
