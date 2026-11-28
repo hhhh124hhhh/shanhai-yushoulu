@@ -14,6 +14,7 @@ var target: Label
 var tip: Label
 var party: Label
 var toast: Label
+var toast_panel: PanelContainer
 var status: Label
 var camera_help: Label
 var health: ProgressBar
@@ -99,9 +100,10 @@ func build(is_portrait: bool) -> void:
 	tip = label(center,15,MINT)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var notice := block(Vector4(0.5,0,0.5,0),Vector4(-214,151,214,151))
+	toast_panel = notice.get_parent().get_parent() as PanelContainer
 	toast = label(notice,20)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice.get_parent().get_parent().hide()
+	toast_panel.hide()
 	status = label(view,13,MINT)
 	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	status.offset_left = -206
@@ -111,7 +113,7 @@ func build(is_portrait: bool) -> void:
 
 func show_toast(message: String) -> void:
 	toast.text = message
-	toast.get_parent().get_parent().visible = not message.is_empty()
+	toast_panel.visible = not message.is_empty()
 
 func show_target(title: String, help: String, ratio: float) -> void:
 	target.text = title
