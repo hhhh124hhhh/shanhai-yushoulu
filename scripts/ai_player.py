@@ -16,7 +16,7 @@ import sys
 import time
 from uuid import uuid4
 
-from ai_actions import LANDMARKS, Skill, public_screen, validate
+from ai_actions import LANDMARKS, Skill, ThreatReflex, public_screen, validate
 from ai_provider import ChatModel
 from ai_win32 import FocusLost, GameWindow
 
@@ -346,6 +346,7 @@ def play(args, observer, driver, record, model):
     accepted = 0
     usage = Counter()
     errors = Counter()
+    reflex = ThreatReflex()
     expired = time.monotonic() + args.seconds
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="strategy")
     outcome = "wall_budget"
@@ -404,6 +405,7 @@ def play(args, observer, driver, record, model):
                     accepted += 1
                     record.active_decision = previous_decision
                     driver.release()
+                    reflex.reset()
                     if skill:
                         record.emit("skill_superseded", previous=skill.plan)
                     record.active_decision = calls
@@ -421,6 +423,12 @@ def play(args, observer, driver, record, model):
                     settle = 1.15 if skill.plan["action"] == "menu" else 0.30
                     verifying = (time.monotonic() + settle, before_skill, result, skill.plan)
                     skill = None
+            if skill is None and source == "state_ai" and not args.no_reflex:
+                if future is not None:
+                    reflex.tick(driver, obs, record.emit)
+                elif reflex.cue:
+                    driver.release()
+                    reflex.reset()
             prefetch = skill and skill.plan["action"] in {"wait", "goto", "waypoint", "fight", "bond"} and now >= skill.until - 1.0
             if future is None and not verifying and (skill is None or prefetch) and now >= next_call:
                 if calls >= args.decisions:
@@ -584,6 +592,7 @@ def main():
     parser.add_argument("--json-mode", action="store_true")
     parser.add_argument("--thinking-off", action="store_true")
     parser.add_argument("--save-frames", action="store_true")
+    parser.add_argument("--no-reflex", action="store_true", help="Disable state-mode defense while waiting for the model")
     parser.add_argument("--vision-width", type=int, default=640, choices=range(320, 961),
                         metavar="320..960", help="Maximum image width sent to the vision model")
     parser.add_argument("--require-complete", action="store_true", help="Return nonzero if the chapter was not completed")

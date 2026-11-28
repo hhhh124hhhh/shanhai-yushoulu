@@ -90,6 +90,51 @@ def key_vector(direction):
     return int("d" in keys) - int("a" in keys), int("s" in keys) - int("w" in keys)
 
 
+class ThreatReflex:
+    """One defensive response to a visible tell while no strategy is executing."""
+
+    DELAY = {"伏身直扑": 0.44, "甩首横扫": 0.54, "蓄力碎地": 0.76}
+
+    def __init__(self):
+        self.cue = ""
+        self.started = 0.0
+        self.last_roll = 0.0
+        self.rolled = False
+
+    def reset(self):
+        self.cue = ""
+        self.rolled = False
+
+    def tick(self, driver, observation, on_trigger):
+        screen = public_screen(observation)
+        hud = screen.get("hud", {})
+        motion = screen.get("self_motion", {})
+        hint = hud.get("hint", "")
+        cue = next((word for word in self.DELAY if word in hint), "")
+        if screen.get("page") != "playing" or not motion or not cue:
+            if self.cue:
+                driver.release()
+                self.reset()
+            return
+        now = time.monotonic()
+        if self.cue != cue:
+            self.cue, self.started, self.rolled = cue, now, False
+            on_trigger("reflex_cue", cue=cue, basis="visible_hud")
+        foe = screen.get("visible_target") or {}
+        bearing = foe.get("bearing", -motion["camera_heading"])
+        dx, dz = math.sin(bearing), -math.cos(bearing)
+        if cue == "伏身直扑":
+            direction = (-dz, dx)
+        else:
+            direction = (-dx, -dz)
+        driver.set_keys(walk_keys(*direction, motion["camera_heading"]))
+        if not self.rolled and now - self.started >= self.DELAY[cue] and now - self.last_roll >= 0.96:
+            driver.tap("space")
+            self.rolled = True
+            self.last_roll = now
+            on_trigger("reflex_dodge", cue=cue, basis="visible_hud")
+
+
 class Skill:
     def __init__(self, decision):
         self.plan = decision
