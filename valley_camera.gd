@@ -172,11 +172,14 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var fight: bool = world.tactical_camera()
 	var lookout: Node3D = null
 	var foreground_deer: Node3D = null
+	var foreground_wild: Node3D = null
 	for actor in world.beasts:
 		if actor.id == 8 and not world.victory and actor.position.distance_squared_to(hero) < 20.0*20.0:
 			lookout = actor
 		if world.mounted and actor.kind == 1 and actor.position.distance_squared_to(hero) < 6.5*6.5:
 			foreground_deer = actor
+		if actor.id != 8 and actor.position.distance_squared_to(hero) < 7.0*7.0:
+			foreground_wild = actor
 	if lookout != null:
 		boss = lookout.position-lookout.global_basis.z.normalized()*1.42+Vector3.UP*1.97
 	encounter_mix = lerpf(encounter_mix,1.0 if fight else 0.0,weight(delta,4.7,instant))
@@ -247,6 +250,8 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var ally_hit := cut_partner(ally,ally_points,chest,face,boss,settled,hits,delta,instant)
 	if foreground_deer != null:
 		cut_actor_parts(foreground_deer.find_children("*","MeshInstance3D",true,false),chest,face,chest,settled,hits)
+	if foreground_wild != null:
+		cut_actor_parts(foreground_wild.find_children("*","MeshInstance3D",true,false),chest,face,chest,settled,hits)
 	apply_visibility(hits,delta,instant)
 	if delta > 0.0:
 		camera_frames += 1
