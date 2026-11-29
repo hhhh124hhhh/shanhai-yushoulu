@@ -221,6 +221,13 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			if anticipating:
 				var guard_weight := 1.45 if fight else 2.15
 				cost += (1.0-world.camera_clearance(boss,eye,false))*guard_weight*attention
+			for actor in world.beasts:
+				if actor.position.distance_squared_to(hero) > 100.0:
+					continue
+				var body: Vector3 = actor.position+Vector3.UP*1.1
+				cost += obstruction(body,chest,eye,1.10)*2.4
+				cost += obstruction(body,face,eye,0.86)*1.5
+				cost += maxf(0.0,2.1-eye.distance_to(body))*1.3
 			for part in ally_points:
 				cost += obstruction(part,chest,eye,0.57)*0.92
 				cost += obstruction(part,face,eye,0.44)*0.58

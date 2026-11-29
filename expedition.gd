@@ -9,6 +9,15 @@ var entered := {}
 var motes: Array[Node3D] = []
 var trees: Array[Node3D] = []
 var reveal_clock := 0.0
+var thorn: Node3D
+var opened_thorn := false
+var lake_attuned := false
+var lake_charge := 0.0
+var trial_phase := 0
+var trial_clock := 0.0
+var trial_mark := Vector3.INF
+var trial_delay := 0.0
+var route_water := false
 
 func build(world: Node3D) -> void:
 	root = F.pivot(world,Vector3.ZERO)
@@ -61,6 +70,16 @@ func build(world: Node3D) -> void:
 	for i in range(3):
 		var at := L.grounded(Vector3(-9+i*9,0,-206-i*5))
 		F.arc(root,[at,at+Vector3(-2,4,-1),at+Vector3(0,8,0),at+Vector3(3,11,1)],0.32,Color("#6d8062"))
+	thorn = F.pivot(root,L.grounded(Vector3(11,0,-152)))
+	for i in range(7):
+		var x := (i-3)*1.3
+		F.arc(thorn,[Vector3(x,0,0),Vector3(x-0.3,1.2,0.2),Vector3(x+0.35,2.4,-0.15)],0.16,Color("#843f37"))
+		F.oval(thorn,Vector3(x,1.1,0),Vector3(0.42,0.18,0.34),Color("#b36d4d"))
+	for i in range(28):
+		var z := -118.0-i*4.0
+		var x := sin(z*0.065)*12.0
+		var at := L.grounded(Vector3(x,0,z))
+		F.oval(root,at+Vector3.UP*0.03,Vector3(0.55,0.055,0.78),Color("#b3a47d") if z > -158 else Color("#6e9485")).rotation.y = sin(i)*0.5
 
 func gate(at: Vector3, color: Color, crown := false) -> void:
 	var p := F.pivot(root,at)
@@ -73,6 +92,9 @@ func gate(at: Vector3, color: Color, crown := false) -> void:
 			F.arc(p,[Vector3(0,5.3,0),Vector3((i-2)*0.7,6.1,0),Vector3((i-2)*1.1,7.3,0.3)],0.16,Color("#d6bb7d"))
 
 func update(world: Node3D, delta: float) -> void:
+	root.visible = world.player.position.z < -101.0
+	if not root.visible:
+		return
 	for i in range(motes.size()):
 		motes[i].position.y += sin(world.t*2.0+i)*delta*0.05
 	var z: float = world.player.position.z
@@ -81,7 +103,19 @@ func update(world: Node3D, delta: float) -> void:
 			entered[pair[0]] = true
 			world.journey.show(pair[2],5.0)
 			world.playtest.emit("chapter_milestone",{"id":"region_%d" % pair[0]})
+	var lake := (Vector2(z,world.player.position.x)-Vector2(-180,-25))/Vector2(15,15)
+	if not lake_attuned and world.active == 4 and lake.length_squared() < 0.36:
+		lake_charge += delta
+		if lake_charge >= 3.0:
+			lake_attuned = true
+			world.hp = 100.0
+			world.fruit += 2
+			world.playtest.emit("exploration_event",{"id":"turtle_lake_attunement","result":"complete"})
+			world.notify("鉴湖共鸣 · 玄甲回春   灵果 +2",3.2)
+	else:
+		lake_charge = 0.0
 	reveal_clock = maxf(0.0,reveal_clock-delta)
+	update_trial(world,delta)
 	if world.active == 5 and is_instance_valid(world.companion):
 		for i in range(world.journey.trace_nodes.size()):
 			if not world.journey.trail_notes.has(i):
@@ -104,11 +138,78 @@ func objective(world: Node3D) -> Array:
 		return ["登上建木天门，通过白泽试炼",L.SHRINES[6]]
 	return ["山海行记已完成 · 可回访各栖地",L.SHRINES[6]]
 
+func use_ability(world: Node3D) -> bool:
+	if world.player.position.distance_to(thorn.global_position) > 7.0:
+		return false
+	if world.active != 3 or world.boarding() or world.skill_cd > 0.0:
+		world.notify("丹鬃驳的破煞角可分开荆障 · 西侧林缘也可绕行")
+		return true
+	if not opened_thorn:
+		opened_thorn = true
+		thorn.hide()
+		world.skill_cd = 3.6
+		world.fruit += 2
+		world.tokens += 1
+		world.effect(thorn.global_position,Color("#f2ddbd"),4.2,0.75)
+		world.play_sound("break_stone",thorn.global_position)
+		world.playtest.emit("exploration_event",{"id":"bo_thorn_gate","result":"opened"})
+		world.notify("破煞角 · 丹穴短径开启   灵果 +2  契印 +1",3.4)
+	return true
+
+func constrain(world: Node3D, from: Vector3, next: Vector3) -> Vector3:
+	if opened_thorn or (from.z+152.0)*(next.z+152.0) >= 0.0:
+		return next
+	if absf(next.x-11.0) > 5.4:
+		return next
+	next.z = -151.35 if from.z > -152.0 else -152.65
+	return next
+
+func travel_modifier(world: Node3D, direction: Vector3) -> float:
+	var lake := (Vector2(world.player.position.x,world.player.position.z)-Vector2(-25,-180))/Vector2(15,15)
+	if lake.length_squared() >= 1.0:
+		return 1.0
+	if world.mounted and world.active == 4:
+		if not route_water:
+			route_water = true
+			world.playtest.emit("route_taken",{"id":16,"name":"玄甲泅渡 · 旋龟穿过鉴湖"})
+			world.journey.show("玄甲泅渡 · 旋龟带你穿过镜水",3.0)
+		return 1.08
+	world.velocity *= 0.985
+	return 0.52
+
+func update_trial(world: Node3D, delta: float) -> void:
+	if not is_instance_valid(world.target) or world.target.id != 21:
+		return
+	var boss = world.target
+	var phase := 1 if boss.hp < 165.0 else 0
+	phase = 2 if boss.hp < 82.0 else phase
+	if phase != trial_phase:
+		trial_phase = phase
+		trial_clock = 2.0
+		world.journey.show("白泽映出你的来路 · 观察金环再回应" if phase == 1 else "建木回响 · 金环收束前离开原地",4.0)
+		world.playtest.emit("boss_phase",{"id":21,"phase":phase})
+	trial_clock -= delta
+	if trial_delay > 0.0:
+		trial_delay -= delta
+		if trial_delay <= 0.0:
+			world.effect(trial_mark,Color("#f1d58a"),3.2,0.45)
+			if Space.flat(world.player.position-trial_mark).length() < 2.4 and world.invuln <= 0.0:
+				world.take_hit(16.0,Vector3.UP,5,21,"baize_memory_ring")
+			trial_mark = Vector3.INF
+	if trial_clock <= 0.0:
+		trial_clock = 7.5-1.6*trial_phase
+		trial_mark = L.grounded(world.player.position)
+		trial_delay = 1.25
+		world.effect(trial_mark,Color("#f1d58a"),2.4,1.25,false)
+		world.playtest.emit("boss_telegraph",{"id":21,"attack":"memory_ring","delay":trial_delay})
+
 func pack() -> Dictionary:
-	return {"entered":entered.keys()}
+	return {"entered":entered.keys(),"opened_thorn":opened_thorn,"lake_attuned":lake_attuned}
 
 func restore(data: Variant) -> void:
 	entered.clear()
 	if data is Dictionary:
 		for key in data.get("entered",[]):
 			entered[int(key)] = true
+		opened_thorn = data.get("opened_thorn",false) == true
+		lake_attuned = data.get("lake_attuned",false) == true

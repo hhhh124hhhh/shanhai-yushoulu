@@ -33,6 +33,12 @@ func update(delta: float) -> Vector3:
 		45:
 			return inspect_trace(7,46,delta)
 		46:
+			if not world.expedition.opened_thorn:
+				face(Vector3(11,0,-152),delta,1.8)
+				if flat_distance(Vector3(11,0,-152)) > 5.0:
+					return follow_path(Vector3(11,0,-152),delta)
+				world.skill()
+				return Vector3.ZERO
 			return travel(Vector3(-4,0,-157),2.0,47,delta)
 		47:
 			return travel(Vector3(-24,0,-173.5),2.2,48,delta)
@@ -43,7 +49,9 @@ func update(delta: float) -> Vector3:
 		50:
 			return bond_species(15,4,60.0,51,delta)
 		51:
-			return inspect_trace(9,52,delta)
+			return inspect_trace(9,59,delta)
+		59:
+			return climb(52)
 		52:
 			return travel(Vector3(0,0,-204),2.0,53,delta)
 		53:
@@ -51,12 +59,19 @@ func update(delta: float) -> Vector3:
 		54:
 			return inspect_trace(11,55,delta)
 		55:
+			if world.mounted:
+				world.ride()
+				return Vector3.ZERO
+			if world.boarding():
+				return Vector3.ZERO
 			return bond_species(21,5,92.0,56,delta)
 		56:
 			return travel(Vector3(0,0,-221.5),2.2,57,delta)
 		57:
 			return activate_shrine(6,58)
 		58:
+			if world.finale_time > 0.0:
+				return Vector3.ZERO
 			if not world.save_game(false):
 				fail("Final expedition save failed")
 				return Vector3.ZERO

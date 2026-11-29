@@ -130,6 +130,7 @@ var knock := Vector3.ZERO
 var board_vault := false
 var practice := false
 var practice_finish := 0.0
+var finale_time := 0.0
 var journey: Journey
 var expedition: Expedition
 var environment_art: EnvironmentArt
@@ -331,6 +332,16 @@ func _physics_process(delta: float) -> void:
 		if practice_finish <= 0.0:
 			open_page(&"complete")
 			return
+	if finale_time > 0.0:
+		finale_time -= delta
+		yaw += delta*0.12
+		if finale_time <= 0.0:
+			cinematic = false
+			playtest.emit("chapter_complete",{"chapter":"jianmu","party":party.keys(),"seals":seals.keys()})
+			if not demo_mode or menu_capture:
+				open_page(&"complete")
+				pages.feedback("建木天门已点亮 · 山海行记续章完成")
+				return
 	attack_cd = maxf(0,attack_cd-delta)
 	skill_cd = maxf(0,skill_cd-delta)
 	dodge_cd = maxf(0,dodge_cd-delta)
@@ -360,6 +371,7 @@ func _physics_process(delta: float) -> void:
 		speed = [11.4,14.6,10.2,12.0,8.4,11.0][active] if sprint else [8.0,9.7,7.4,8.4,6.2,7.8][active]
 	if environment_art != null and not duel:
 		speed *= Topography.travel_speed(player.position,direction,active if mounted else -1,L)
+		speed *= expedition.travel_modifier(self,direction)
 	var in_wind := Routes.in_crosswind(player.position)
 	if in_wind and not (mounted and active == 1):
 		speed *= 0.57
@@ -397,6 +409,7 @@ func _physics_process(delta: float) -> void:
 		next = Routes.constrain(floor_pos,next,mounted and active == 0)
 		if journey != null:
 			next = journey.constrain_stone(floor_pos,next,Space.BODY_RADIUS[active] if mounted else Space.WALK_RADIUS)
+			next = expedition.constrain(self,floor_pos,next)
 			next = Topography.keep_to_bank(floor_pos,next,L)
 		floor_pos = L.grounded(next)
 		if mounted:
@@ -753,6 +766,9 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 	var closest := 12.0
 	for beast in beasts:
 		var d := floor_pos.distance_to(beast.position)
+		beast.visible = d < 68.0
+		if d > 82.0:
+			continue
 		var facing := Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
 		var approach := (beast.position-floor_pos).slide(Vector3.UP).normalized()
 		var score := d+(1.65 if facing.dot(approach) < 0.0 else 0.0)
@@ -775,6 +791,8 @@ func strike() -> void:
 
 func skill() -> void:
 	if journey != null and journey.break_stone(self):
+		return
+	if expedition != null and expedition.use_ability(self):
 		return
 	combat.request_art()
 
@@ -801,6 +819,9 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float, sourc
 		enemy.impulse = direction*(1.7+force*3.2)*(0.64 if enemy.kind == 2 else 1.0)
 	if enemy.hp <= 0:
 		playtest.emit("beast_defeated",{"target":enemy.id,"species":enemy.kind,"guardian":enemy.id == 8})
+		if enemy.id == 21:
+			claimed[21] = true
+			journey.show("白泽颔首 · 建木天门已经回应",4.0)
 		if enemy.id == 8:
 			victory = true
 			if practice:
@@ -958,7 +979,12 @@ func attune(index: int) -> void:
 	var result := "体力和契印已恢复 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
 	var state := "驿火已点亮 · 灵果 +3" if first_visit else "驿火补给"
 	notify("%s · %s\n%s" % [L.REGIONS[index],state,result],4.2)
-	if index in [3,6] and saved and gate_finish_pending and (not demo_mode or menu_capture):
+	if index == 6 and saved and gate_finish_pending:
+		gate_finish_pending = false
+		finale_time = 3.2
+		cinematic = true
+		journey.show("七处驿火连成归途 · 你与异兽的名字留在建木年轮",3.2)
+	elif index == 3 and saved and gate_finish_pending and (not demo_mode or menu_capture):
 		gate_finish_pending = false
 		open_page(&"complete")
 		pages.feedback("归墟门驿火已点亮 · 续程已保存")
@@ -1338,7 +1364,7 @@ func open_page(name: StringName) -> void:
 	pages.display(name,{
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
-		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes,
+		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes, "finale":seals.has(6),
 	})
 	if name == &"title":
 		var focus := L.grounded(Vector3(-5.5,0,-0.7))+Vector3.UP*1.5

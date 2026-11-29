@@ -113,7 +113,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 				button(body,"重开游戏",&"new")
 			button(body,"返回标题",&"title")
 		&"complete":
-			header(body,"守兽已伏" if practice else "雾谷之旅完成","归墟灯明")
+			header(body,"守兽已伏" if practice else ("建木行记完成" if data.get("finale",false) else "雾谷之旅完成"),"建木灯明" if data.get("finale",false) else "归墟灯明")
 			if practice:
 				button(body,"重试守兽战",&"practice",true)
 			else:
@@ -137,7 +137,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 				text(body,String(entry),18,PAPER)
 			var traces: Array = data.get("traces",[])
 			if not traces.is_empty():
-				text(body,"兽迹 %d / 6" % traces.size(),16,BRASS)
+				text(body,"兽迹 %d / 12" % traces.size(),16,BRASS)
 				text(body," · ".join(traces),16,SUBTLE)
 			button(body,"返回",&"back",true)
 		&"settings":
