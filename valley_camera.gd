@@ -231,6 +231,7 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			for part in ally_points:
 				cost += obstruction(part,chest,eye,0.57)*0.92
 				cost += obstruction(part,face,eye,0.44)*0.58
+				cost += maxf(0.0,2.6-eye.distance_to(part))*2.8
 				if fight and attention > 0.0:
 					cost += obstruction(part,boss,eye,0.50)*0.69*attention
 			if cost < best:
