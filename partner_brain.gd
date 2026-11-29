@@ -3,10 +3,10 @@ extends Node
 const Land = preload("res://landscape.gd")
 const Beast = preload("res://beast.gd")
 const Space = preload("res://combat_space.gd")
-const TEMPO := [3.9, 5.1, 4.8]
-const PACE := [7.35, 5.55, 4.75]
-const LEASH := [8.6, 5.0, 7.6]
-const REACH := [3.74, 5.8, 4.72]
+const TEMPO := [3.9, 5.1, 4.8, 4.2, 5.4, 4.6]
+const PACE := [7.35, 5.55, 4.75, 6.25, 4.25, 5.15]
+const LEASH := [8.6, 5.0, 7.6, 6.4, 5.8, 7.2]
+const REACH := [3.74, 5.8, 4.72, 4.5, 4.5, 5.1]
 const FOX_FLANK_ANGLE := 1.25
 
 enum Intent { FOLLOW, WATCH, ORBIT, GUARD, SCREEN, EVADE, ACT }
@@ -21,15 +21,15 @@ var next_plan := 0.0
 var side := 1.0
 var following := false
 var pace := 0.0
-var observed := [0.0, 0.0, 0.0]
-var repositioned := [0.0, 0.0, 0.0]
-var avoided_space := [0, 0, 0]
-var cast := [0, 0, 0]
-var hits := [0, 0, 0]
+var observed := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var repositioned := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var avoided_space := [0, 0, 0, 0, 0, 0]
+var cast := [0, 0, 0, 0, 0, 0]
+var hits := [0, 0, 0, 0, 0, 0]
 var protects := 0
 var interrupts := 0
 var fox_support := 0
-var next_action := [0.0, 0.0, 0.0]
+var next_action := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 func _init(host: Node3D, controller: RefCounted) -> void:
 	world = host
@@ -134,6 +134,12 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) 
 			opportunity = enemy.id == 8 and player_threat and close_to_hero < 4.55 and enemy.windup > 0.66
 		2:
 			opportunity = enemy.id == 8 and enemy.guard_style == 2 and enemy.windup > 0.84
+		3:
+			opportunity = not in_danger and flank and enemy.windup <= 0.0
+		4:
+			opportunity = player_threat and world.hp < 80.0
+		5:
+			opportunity = not in_danger and enemy.windup > 0.35
 	if not opportunity:
 		return false
 	var direction := (enemy.position-partner.position).slide(Vector3.UP).normalized()

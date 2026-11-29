@@ -3,11 +3,11 @@ extends Node3D
 const F = preload("res://forms.gd")
 const Fox = preload("res://candle_fox.gd")
 const Steps = preload("res://ground_steps.gd")
-const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰"]
-const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩"]
-const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。"]
-const COLORS = [Color("#ff9a55"), Color("#a6fff0"), Color("#d78ef4")]
-const HEALTH = [70.0, 95.0, 185.0]
+const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰", "丹鬃驳", "鉴渊旋龟", "建木白泽"]
+const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩", "中曲 · 食虎", "怪水 · 玄甲", "东望 · 通晓"]
+const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。", "取意中曲之驳。白身黑尾，独角能御虎豹；结契后杖击更重。", "取意怪水旋龟。鸟首虺尾，玄甲藏潮；同行可减免伤害。", "取意白泽通晓万物。金瞳识灵，能映出附近未察的兽迹。"]
+const COLORS = [Color("#ff9a55"), Color("#a6fff0"), Color("#d78ef4"), Color("#f2ddbd"), Color("#5fc4aa"), Color("#f1d58a")]
+const HEALTH = [70.0, 95.0, 185.0, 125.0, 150.0, 235.0]
 const DEER_STEPS: Array[float] = [0.0,0.50,0.53,0.03]
 const ZHENG_STEPS: Array[float] = [0.0,0.28,0.52,0.79]
 
@@ -75,16 +75,16 @@ func build(species: int, companion := false) -> void:
 		rig.add_child(fox)
 		fox.build(companion)
 		return
-	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#422d58")][kind]
-	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#ae78bd")][kind]
-	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#281d35")][kind]
+	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#422d58"),Color("#d7d1bd"),Color("#315c58"),Color("#e1d5ac")][kind]
+	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#ae78bd"),Color("#f5e7cd"),Color("#85b9a0"),Color("#fff1c9")][kind]
+	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#281d35"),Color("#252c36"),Color("#173b3c"),Color("#65533c")][kind]
 	var gold: Color = COLORS[kind]
 	if kind == 2 and owned:
 		fur = Color("#243e4e")
 		pale = Color("#698f92")
 		dark = Color("#17282d")
 		gold = Color("#e8b976")
-	var tall: float = [1.23,1.53,1.36][kind]
+	var tall: float = [1.23,1.53,1.36,1.42,1.02,1.58][kind]
 	F.oval(rig, Vector3(0,tall,0), Vector3(0.61,0.54,1.03), fur)
 	F.oval(rig, Vector3(0,tall,-0.59), Vector3(0.62,0.67,0.59), fur)
 	F.oval(rig, Vector3(0,tall-0.24,-0.77), Vector3(0.47,0.41,0.49), pale)
@@ -119,22 +119,30 @@ func build(species: int, companion := false) -> void:
 			legs.append(leg)
 		for i in range(3):
 			F.oval(rig,Vector3(side*(0.54-i*0.023),tall+0.22-i*0.13,0.16+i*0.23),Vector3(0.07,0.083,0.16),gold)
-	if kind == 2:
+	if kind in [2,3,5]:
 		F.arc(head,[Vector3(0,0.25,-0.46),Vector3(0,0.63,-0.48),Vector3(0,0.97,-0.23)],0.21,gold)
 		for i in range(5):
 			F.arc(rig,[Vector3(0,tall+0.40,-0.5+i*0.28),Vector3(0,tall+0.78,-0.34+i*0.28),Vector3(0,tall+0.94,-0.09+i*0.28)],0.19,pale)
-	var tail_count: int = [9,1,5][kind]
+	if kind == 4:
+		F.oval(rig,Vector3(0,tall+0.28,0.16),Vector3(0.92,0.40,1.16),dark)
+		for i in range(7):
+			var a := TAU*i/7.0
+			F.oval(rig,Vector3(cos(a)*0.48,tall+0.57,sin(a)*0.57+0.12),Vector3(0.28,0.08,0.31),gold.darkened(0.25))
+	if kind == 5:
+		for side in [-1.0,1.0]:
+			F.arc(head,[Vector3(side*0.3,0.2,0),Vector3(side*0.65,0.75,0.1),Vector3(side*0.82,1.2,0.3)],0.12,gold)
+	var tail_count: int = [9,1,5,1,1,3][kind]
 	for i in range(tail_count):
 		var spread := i-(tail_count-1)*0.5
 		var tail := F.pivot(rig,Vector3(spread*0.065,tall+0.07,0.77))
 		tail.rotation.y = -spread*0.18
-		var length: float = [2.45,0.78,2.4][kind]-absf(spread)*0.13
+		var length: float = [2.45,0.78,2.4,1.45,1.05,2.1][kind]-absf(spread)*0.13
 		var lift := 0.65+0.20*(1+cos(i*1.8))
 		var tip := Vector3(0,lift+0.66,length)
 		F.arc(tail,[Vector3.ZERO,Vector3(0,0.02,length*0.28),Vector3(0,lift*0.45,length*0.60),Vector3(0,lift,length*0.86),tip],0.27 if kind == 0 else 0.21,fur)
 		F.oval(tail, tip+Vector3(0,-0.22,-0.15),Vector3(0.114,0.32,0.14),gold).rotation.x = 0.58
 		tails.append(tail)
-	scale = Vector3.ONE * [1.12,1.26,1.53][kind]
+	scale = Vector3.ONE * [1.12,1.26,1.53,1.34,1.28,1.48][kind]
 	saddle = F.pivot(rig,Vector3(0,tall+0.51,0.02))
 	if companion:
 		add_tack()

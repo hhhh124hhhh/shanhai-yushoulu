@@ -6,9 +6,9 @@ const Topography = preload("res://valley_topography.gd")
 static var sculpted := false
 static var layered_crown: ArrayMesh
 const START = Vector3(0,0,18)
-const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96)]
+const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96),Vector3(24,0,-139),Vector3(-24,0,-178),Vector3(0,0,-226)]
 const SHRINE_RADIUS := 3.30
-const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门"]
+const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门", "丹穴火林", "鉴湖泽台", "建木天门"]
 
 static func elevation(x: float, z: float) -> float:
 	var base := 1.23*sin(x*0.081+z*0.051)+0.84*cos(z*0.114)+0.45*sin(x*0.17-z*0.09)+2.0*exp(-pow((z+62.0)/22,2)-pow((x-27.0)/23,2))
@@ -63,7 +63,7 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	terrain.set_smooth_group(0)
 	var cell := 1 if journey else 2
 	for x in range(-58,58,cell):
-		for z in range(-124,43,cell):
+		for z in range(-244,43,cell):
 			for p in [Vector2(x,z),Vector2(x+cell,z),Vector2(x,z+cell),Vector2(x+cell,z),Vector2(x+cell,z+cell),Vector2(x,z+cell)]:
 				var path_center := 9.0*sin((p.y-13)*0.07)
 				var path := smoothstep(5.5,0.7,absf(p.x-path_center))
@@ -87,7 +87,7 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	pool.material_override = water_mat
 	for i in range(49):
 		var x := rng.randf_range(-164,164)
-		var z := rng.randf_range(-198,-114)
+		var z := rng.randf_range(-258,-114)
 		if i < 22:
 			x = rng.randf_range(55,132)*(1 if i%2==0 else -1)
 			z = rng.randf_range(-132,43)

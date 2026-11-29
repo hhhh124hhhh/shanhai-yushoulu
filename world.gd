@@ -19,6 +19,8 @@ const EnvironmentArt = preload("res://valley_environment.gd")
 const Framing = preload("res://valley_camera.gd")
 const Topography = preload("res://valley_topography.gd")
 const SliceDemo = preload("res://slice_showcase.gd")
+const Expedition = preload("res://expedition.gd")
+const ExpansionDemo = preload("res://expansion_showcase.gd")
 const Combat = preload("res://combat.gd")
 const Space = preload("res://combat_space.gd")
 const PartnerBrain = preload("res://partner_brain.gd")
@@ -28,10 +30,13 @@ const PlaytestLog = preload("res://playtest_log.gd")
 const SPAWNS = [
 	Vector3(-2,0,3),Vector3(-15,0,-8),Vector3(-28,0,-32),Vector3(14,0,-40),
 	Vector3(25,0,-51),Vector3(34,0,-62),Vector3(-25,0,-59),Vector3(32,0,-78),
-	Vector3(0,0,-92),Vector3(-13,0,-105),Vector3(14,0,-105)
+	Vector3(0,0,-92),Vector3(-13,0,-105),Vector3(14,0,-105),
+	Vector3(18,0,-128),Vector3(31,0,-144),Vector3(-16,0,-143),Vector3(16,0,-159),
+	Vector3(-19,0,-169),Vector3(-29,0,-184),Vector3(-13,0,-194),Vector3(17,0,-194),
+	Vector3(-17,0,-211),Vector3(14,0,-216),Vector3(0,0,-222)
 ]
-const SPECIES = [0,0,0,0,1,1,1,2,2,2,2]
-const SKILLS = ["烛火旋","风枝回响","玄岩崩"]
+const SPECIES = [0,0,0,0,1,1,1,2,2,2,2,3,3,3,1,4,4,4,5,3,4,5]
+const SKILLS = ["烛火旋","风枝回响","玄岩崩","破煞角","玄甲潮","万物瞳"]
 const SAVE = "user://journey-valley-slice.json"
 const COMBAT_SAVE = "user://journey-combat.json"
 const PREVIOUS_SAVE = "user://journey-v03.json"
@@ -126,6 +131,7 @@ var board_vault := false
 var practice := false
 var practice_finish := 0.0
 var journey: Journey
+var expedition: Expedition
 var environment_art: EnvironmentArt
 var framing: Framing
 var preparing_camera := false
@@ -143,7 +149,7 @@ func _ready() -> void:
 	var duel_demo := "--duel-showcase" in args or "--fox-duel-showcase" in args
 	hide_combat_hud = duel_demo or ((guardian_demo or partner_demo) and "--clean-combat" in args)
 	menu_capture = "--menu-showcase" in args
-	var slice_demo := "--slice-showcase" in args
+	var slice_demo := "--slice-showcase" in args or "--expansion-showcase" in args
 	reference_view = "--camera-reference" in args
 	if slice_demo:
 		var variant := "fox"
@@ -170,6 +176,8 @@ func _ready() -> void:
 	Routes.build(self)
 	if journey != null:
 		journey.build(self)
+		expedition = Expedition.new()
+		expedition.build(self)
 		environment_art = EnvironmentArt.new()
 		environment_art.build(self)
 		framing = Framing.new()
@@ -224,7 +232,7 @@ func _ready() -> void:
 		elif partner_demo:
 			showcase = PartnerDemo.new()
 		elif slice_demo:
-			showcase = SliceDemo.new()
+			showcase = ExpansionDemo.new() if "--expansion-showcase" in args else SliceDemo.new()
 		elif guardian_demo:
 			showcase = GuardianDemo.new()
 		else:
@@ -349,7 +357,7 @@ func _physics_process(delta: float) -> void:
 	var duel := combat.guardian.nearby() and not mounted
 	var speed := (5.35 if sprint else 3.75) if duel else (5.9 if sprint else 3.9)
 	if mounted:
-		speed = [11.4,14.6,10.2][active] if sprint else [8.0,9.7,7.4][active]
+		speed = [11.4,14.6,10.2,12.0,8.4,11.0][active] if sprint else [8.0,9.7,7.4,8.4,6.2,7.8][active]
 	if environment_art != null and not duel:
 		speed *= Topography.travel_speed(player.position,direction,active if mounted else -1,L)
 	var in_wind := Routes.in_crosswind(player.position)
@@ -379,7 +387,7 @@ func _physics_process(delta: float) -> void:
 	var old_floor := floor_pos
 	var next := floor_pos+(velocity+knock)*delta
 	next.x = clampf(next.x,-53,53)
-	next.z = clampf(next.z,-119,38)
+	next.z = clampf(next.z,-238,38)
 	if boarding():
 		reset_ride_recovery()
 		velocity = Vector3.ZERO
@@ -419,6 +427,7 @@ func _physics_process(delta: float) -> void:
 	update_wild(delta,floor_pos)
 	if journey != null:
 		journey.update(self,old_floor,floor_pos,delta)
+		expedition.update(self,delta)
 		environment_art.update(floor_pos,t)
 	update_camera(delta)
 	update_effects(delta)
@@ -807,10 +816,13 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float, sourc
 
 func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move := "wild_art", attack_id := 0) -> void:
 	var before := hp
+	if active == 4 and is_instance_valid(companion):
+		amount *= 0.68
+		playtest.emit("partner_passive",{"species":4,"effect":"damage_reduction"})
 	hp -= amount
 	invuln = 0.50
-	recoil = [0.61,0.40,1.0][species]
-	knock = from*float([3.2,2.0,5.2][species])
+	recoil = [0.61,0.40,1.0,0.52,0.75,0.46][species]
+	knock = from*float([3.2,2.0,5.2,3.6,4.2,2.8][species])
 	play_sound("hurt_stone" if species == 2 else "hurt_light")
 	var hit_seq := 0
 	if playtest.enabled:
@@ -923,6 +935,9 @@ func update_falls(delta: float) -> void:
 			falling.remove_at(index)
 
 func attune(index: int) -> void:
+	if index == 6 and not claimed.has(21):
+		notify("白泽试炼尚未完成 · 击退或结契建木白泽")
+		return
 	if index == 3 and not victory:
 		notify("归墟门尚未平息 · 迎战守门裂碑狰")
 		return
@@ -935,7 +950,7 @@ func attune(index: int) -> void:
 		fruit += 3
 		effect(L.grounded(L.SHRINES[index]),Color("#9effda"),5.7,1.0)
 		play_sound("bond")
-		if index == 3:
+		if index in [3,6]:
 			gate_finish_pending = true
 	var saved := save_game(false,"shrine")
 	playtest.emit("shrine",{"checkpoint":index,"first_light":first_visit,"saved":saved,
@@ -943,7 +958,7 @@ func attune(index: int) -> void:
 	var result := "体力和契印已恢复 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
 	var state := "驿火已点亮 · 灵果 +3" if first_visit else "驿火补给"
 	notify("%s · %s\n%s" % [L.REGIONS[index],state,result],4.2)
-	if index == 3 and saved and gate_finish_pending and (not demo_mode or menu_capture):
+	if index in [3,6] and saved and gate_finish_pending and (not demo_mode or menu_capture):
 		gate_finish_pending = false
 		open_page(&"complete")
 		pages.feedback("归墟门驿火已点亮 · 续程已保存")
@@ -1020,8 +1035,8 @@ func cycle() -> void:
 		if journey != null:
 			notify("完成上下鞍后再换伙伴。")
 		return
-	for i in range(1,4):
-		var k := posmod(active+i,3)
+	for i in range(1,7):
+		var k := posmod(active+i,6)
 		if party.has(k):
 			if k != active:
 				if mounted:
@@ -1253,7 +1268,7 @@ func update_hud() -> void:
 	hud.resources.text = "契印 %d   灵果 %d" % [tokens,fruit]
 	hud.health.value = hp
 	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
-	hud.status.text = "驿火 %d / 4" % seals.size()
+	hud.status.text = "驿火 %d / 7" % seals.size()
 	if active >= 0:
 		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s" % SKILLS[active]
 		if boarding():
@@ -1289,7 +1304,7 @@ func update_hud() -> void:
 		if target.id == 8:
 			hint = combat.guardian.hint(target)
 		elif target.windup > 0:
-			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点"][target.kind]
+			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点","驳将突进 · 侧向闪避","旋龟将旋甲 · 离开水环","白泽金瞳蓄光 · 横向脱离"][target.kind]
 		if verb == &"bond":
 			if focus.problem.is_empty():
 				hint = "E 趁落地结契" if target.kind == 0 else "E 结契"
@@ -1314,7 +1329,7 @@ func open_page(name: StringName) -> void:
 	hud.view.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var discovered: Array[String] = []
-	for species in range(3):
+	for species in range(6):
 		discovered.append(Beast.NAMES[species]+"  ·  "+Beast.LORE[species] if seen.has(species) else "尚未发现的异兽")
 	var notes: Array[String] = []
 	if journey != null:
@@ -1322,7 +1337,7 @@ func open_page(name: StringName) -> void:
 			notes.append(Journey.TRACE_NAMES[index])
 	pages.display(name,{
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
-		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 4 处驿火 · 已结契 %d / 3 种异兽" % [seals.size(),party.size()],
+		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes,
 	})
 	if name == &"title":
@@ -1480,6 +1495,7 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 		"victory":victory}
 	if journey != null:
 		data["valley"] = journey.pack()
+		data["expedition"] = expedition.pack()
 	var ok := write_journey(data,reason)
 	has_saved = has_saved or ok
 	if announce:
@@ -1549,13 +1565,13 @@ func load_game() -> bool:
 			return false
 	var coords: Array = data.get("position",[L.START.x,L.START.z])
 	if coords.size() == 2:
-		player.position = L.ground(clampf(float(coords[0]),-53,53),clampf(float(coords[1]),-119,38))
+		player.position = L.ground(clampf(float(coords[0]),-53,53),clampf(float(coords[1]),-238,38))
 		if journey != null:
 			player.position = Interactions.shrine_free_position(player.position,spatial_obstacles)
 	party.clear()
 	for k in data.get("party",{}):
 		var i := int(k)
-		if i in [0,1,2]:
+		if i in range(6):
 			var record: Dictionary = data.party[k]
 			party[i] = {"level":maxi(1,int(record.get("level",1))),"xp":maxi(0,int(record.get("xp",0))),"bond":maxi(1,int(record.get("bond",1)))}
 	for pair in [[seen,"seen"],[claimed,"claimed"],[seals,"seals"]]:
@@ -1567,15 +1583,22 @@ func load_game() -> bool:
 	fruit = int(data.get("fruit",4))
 	tokens = int(data.get("tokens",6))
 	hp = clampf(float(data.get("hp",100.0)),1,100)
-	checkpoint = clampi(int(data.get("checkpoint",0)),0,3)
+	checkpoint = clampi(int(data.get("checkpoint",0)),0,6)
 	victory = data.get("victory",false)
 	if journey != null:
 		journey.restore(data.get("valley",{}))
+		expedition.restore(data.get("expedition",{}))
 	playtest.save_result("load",path,"ok",revision)
 	return true
 
 func region_at_player() -> int:
 	var at := player.position
+	if at.z < -204:
+		return 6
+	if at.z < -158:
+		return 5
+	if at.z < -119:
+		return 4
 	if at.z < -79:
 		return 3
 	if at.z < -39 and at.x > 7:

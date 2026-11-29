@@ -10,12 +10,12 @@ const FX = preload("res://combat_fx.gd")
 const Land = preload("res://landscape.gd")
 const Traveler = preload("res://traveler.gd")
 const Beast = preload("res://beast.gd")
-const IMPACT := [0.48,0.63,0.79]
-const FINISH := [0.90,1.15,1.46]
-const WIDTH := [0.68,0.76,2.25]
-const REACH := [2.85,7.25,1.37]
-const START_RANGE := [3.03,5.3,3.45]
-const ALLY_START_RANGE := [3.75,5.3,4.65]
+const IMPACT := [0.48,0.63,0.79,0.56,0.86,0.70]
+const FINISH := [0.90,1.15,1.46,1.08,1.55,1.30]
+const WIDTH := [0.68,0.76,2.25,0.92,1.85,1.35]
+const REACH := [2.85,7.25,1.37,4.35,1.1,5.8]
+const START_RANGE := [3.03,5.3,3.45,3.7,3.3,4.9]
+const ALLY_START_RANGE := [3.75,5.3,4.65,4.4,4.3,5.0]
 
 var world: Node3D
 var playtest: PlaytestLog
@@ -33,10 +33,10 @@ var ally_target: Beast
 var ally_wait := 0.0
 var staff_contacts := 0
 var staff_whiffs := 0
-var arts_cast := [0,0,0]
-var arts_hit := [0,0,0]
+var arts_cast := [0,0,0,0,0,0]
+var arts_hit := [0,0,0,0,0,0]
 var interrupts := 0
-var avoided := [0,0,0]
+var avoided := [0,0,0,0,0,0]
 var recovery_hold := 0.0
 
 func _init(host: Node3D) -> void:
@@ -242,7 +242,7 @@ func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3,
 	if nearest.id == 8:
 		world.damage(nearest,special.x,direction,special.y)
 	else:
-		world.damage(nearest,(24.0 if world.mounted else 21.0)+(13.0 if marked else 0.0),direction,1.0 if marked else 0.52)
+		world.damage(nearest,(24.0 if world.mounted else 21.0)+(5.0 if world.active == 3 else 0.0)+(13.0 if marked else 0.0),direction,1.0 if marked else 0.52)
 	if marked and special.y < 1.0:
 		world.notify("击破余烬 · 追击",1.2)
 
@@ -268,7 +268,7 @@ func request_art() -> void:
 	if partner.move_age >= 0.0 and not partner.autonomous_move:
 		playtest.emit("art_request",{"status":"blocked","reason":"partner_committed"})
 		return
-	var skill_wait: float = [3.0,3.8,4.5][partner.kind]
+	var skill_wait: float = [3.0,3.8,4.5,3.6,5.0,4.2][partner.kind]
 	world.skill_cd = skill_wait
 	ally_target = world.target
 	ally_wait = 1.85
@@ -374,7 +374,7 @@ func start_move(beast: Beast, goal: Vector3, victim: Beast = null, autonomous :=
 		playtest.emit("beast_attack",{"actor":beast.id,"species":beast.kind,"owned":beast.owned,"autonomous":autonomous,
 			"target":victim.id if is_instance_valid(victim) else "player","phase":"commit",
 			"origin":PlaytestLog.point(beast.move_from),"end":PlaytestLog.point(beast.move_end),"windup":beast.windup})
-	world.play_sound(["fox_draw","deer_draw","stone_draw"][beast.kind],beast.position)
+	world.play_sound(["fox_draw","deer_draw","stone_draw","pounce_draw","deer_draw","ward_catch"][beast.kind],beast.position)
 
 func mounted_rush(partner: Beast) -> Vector3:
 	if partner.kind == 0 and partner.move_age >= 0.25 and partner.move_age < float(IMPACT[0]):
@@ -407,7 +407,7 @@ func advance_move(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		beast.move_age = -1.0
 		beast.move_phase = 0.0
 		beast.windup = 0.0
-		beast.cooldown = [1.25,1.7,1.45][beast.kind]
+		beast.cooldown = [1.25,1.7,1.45,1.35,1.9,1.55][beast.kind]
 		beast.recovery = 1.82 if beast.kind == 0 and not beast.owned else 0.16
 		if beast.owned and not beast.autonomous_move:
 			ally_target = null
@@ -435,13 +435,13 @@ func contact(beast: Beast, floor_pos: Vector3) -> void:
 		2:
 			sound_at = beast.move_end
 			vfx.stone_slam(sound_at,WIDTH[2])
-	world.play_sound(["fox_slice","deer_ring","stone_slam"][beast.kind],sound_at)
+	world.play_sound(["fox_slice","deer_ring","stone_slam","pounce_hit","wind_contact","ward_catch"][beast.kind],sound_at)
 	if beast.owned:
 		resolve_ally_art(beast,direction)
 	elif reaches_player(beast,floor_pos) and world.invuln <= 0.0:
 		beast.move_hit = true
 		playtest.emit("beast_attack",{"actor":beast.id,"species":beast.kind,"owned":false,"phase":"result","result":"hit"})
-		world.take_hit([13.0,13.0,22.0][beast.kind],direction,beast.kind,beast.id)
+		world.take_hit([13.0,13.0,22.0,17.0,19.0,18.0][beast.kind],direction,beast.kind,beast.id)
 	else:
 		avoided[beast.kind] += 1
 		playtest.emit("beast_attack",{"actor":beast.id,"species":beast.kind,"owned":false,"phase":"result",
@@ -473,6 +473,11 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		return
 	if beast.kind == 1:
 		world.hp = minf(100.0,world.hp+12.0)
+	elif beast.kind == 4:
+		world.hp = minf(100.0,world.hp+20.0)
+		world.invuln = maxf(world.invuln,0.65)
+	elif beast.kind == 5:
+		world.tokens = mini(9,world.tokens+1)
 		if is_instance_valid(beast.move_target) and beast.move_target.id == 8:
 			guardian.arm_ward(world.player.position)
 	var enemy: Beast = beast.move_target
@@ -527,10 +532,10 @@ func resolve_ally_art(beast: Beast, direction: Vector3) -> void:
 		world.damage(enemy,9.0 if beast.kind == 0 else 16.0,direction,0.42 if beast.kind == 0 else 1.04,"partner_autonomous")
 		return
 	if enemy.id == 8:
-		guardian.add_posture(enemy,[31.0,18.0,66.0][beast.kind])
+		guardian.add_posture(enemy,[31.0,18.0,66.0,42.0,35.0,48.0][beast.kind])
 	var record: Dictionary = world.party[beast.kind]
-	var amount: float = [29.0,25.0,41.0][beast.kind]
-	var force: float = [0.80,0.28,1.48][beast.kind]
+	var amount: float = [29.0,25.0,41.0,36.0,32.0,38.0][beast.kind]
+	var force: float = [0.80,0.28,1.48,0.94,0.75,0.68][beast.kind]
 	world.damage(enemy,amount+float(record.level-1)*7.0,direction,force,"partner_command")
 	world.gain_xp(beast.kind,1)
 

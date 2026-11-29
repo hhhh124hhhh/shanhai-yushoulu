@@ -16,9 +16,9 @@ const APPROACH := Vector3(6,0,-81)
 const STONE_GATE := Vector3(-29,0,-43)
 const STONE_HALF_WIDTH := 2.02
 const STONE_HALF_DEPTH := 0.80
-const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47)]
-const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡泽铃结","鹿角引风","守岩爪痕","岩隙里的玉牒"]
-const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","旧铃系在泽岸。顺着迷榖的光，就能望见听岚台。","风把祝余压向西边。鹿踏着坡脊上行，蹄印仍朝向风口。","前方的石柱有同样的白痕。守兽曾在这里巡界。","碑背青色矿脉间嵌着一枚玉牒。雾谷的巡山人把回路刻在这里。"]
+const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47),Vector3(13,0,-123),Vector3(30,0,-148),Vector3(-12,0,-159),Vector3(-29,0,-187),Vector3(15,0,-201),Vector3(-5,0,-217)]
+const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡泽铃结","鹿角引风","守岩爪痕","岩隙里的玉牒","丹穴赤果","驳的虎纹战痕","怪水鸟羽","旋龟浅滩甲片","建木金叶","白泽无字碑"]
+const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","旧铃系在泽岸。顺着迷榖的光，就能望见听岚台。","风把祝余压向西边。鹿踏着坡脊上行，蹄印仍朝向风口。","前方的石柱有同样的白痕。守兽曾在这里巡界。","碑背青色矿脉间嵌着一枚玉牒。雾谷的巡山人把回路刻在这里。","赤果只在丹穴火林下成熟。果香引来驳，也引来觊觎者。","独角挑开了仿虎的石靶。驳并非嗜斗，它在练习守护栖地。","鸟首旋龟换下的羽毛贴着水线，指向一处安全浅滩。","甲片上的涟漪仍缓慢转动。玄甲能替同行旅人卸去冲击。","金叶指向树冠更高处。建木年轮记录着每一次结契。","碑上没有文字。白泽等待的不是答案，而是你一路作出的选择。"]
 const AMBER := Color("#ffb071")
 const JADE := Color("#a8e4c8")
 const STONE := Color("#576479")
@@ -419,6 +419,16 @@ func reward(world: Node3D, index: int) -> String:
 			world.fruit += 2
 			world.tokens += 2
 			return "获得灵果 ×2、契印 ×2"
+		6, 8, 10:
+			world.fruit += 2
+			return "获得灵果 ×2"
+		7, 9:
+			world.tokens += 2
+			return "获得契印 ×2"
+		11:
+			world.fruit += 3
+			world.tokens += 3
+			return "获得灵果 ×3、契印 ×3"
 	world.fruit += 1
 	return "获得灵果 ×1"
 
@@ -433,6 +443,8 @@ func objective(world: Node3D) -> Array:
 			at = world.target.position
 		return ["沿焦痕寻访烛尾狐",at]
 	if world.victory:
+		if world.seals.has(3) and world.expedition != null:
+			return world.expedition.objective(world)
 		return ["雾谷之旅已完成" if world.seals.has(3) else "点亮归墟门，回望来路",Land.SHRINES[3]]
 	if world.seals.has(2):
 		return ["穿过山口，挑战归墟守兽",Land.SHRINES[3]]

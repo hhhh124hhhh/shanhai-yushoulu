@@ -4,6 +4,7 @@ param(
     [switch]$Showcase,
     [switch]$MenuShowcase,
     [switch]$Portrait,
+    [switch]$Expansion,
     [string]$Game
 )
 
@@ -22,7 +23,9 @@ if ([IO.Path]::GetExtension($outputPath) -ne ".mp4") {
 if (Test-Path -LiteralPath $outputPath) {
     throw "Choose an unused output path."
 }
-$ffmpeg = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+$ffmpegCommand = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+$ffmpeg = if ($ffmpegCommand) { $ffmpegCommand.Source } else { Join-Path $env:USERPROFILE "scoop\apps\ffmpeg\current\bin\ffmpeg.exe" }
+if (-not (Test-Path -LiteralPath $ffmpeg)) { throw "FFmpeg was not found on PATH or in the user Scoop installation." }
 $tempRecording = Join-Path ([IO.Path]::GetDirectoryName($outputPath)) ("shanhai-" + [Guid]::NewGuid().ToString("N") + ".avi")
 $options = @()
 $portraitDir = $null
@@ -49,7 +52,9 @@ window/stretch/mode="viewport"
         throw
     }
 }
-if ($MenuShowcase) {
+if ($Expansion) {
+    $options += "--expansion-showcase"
+} elseif ($MenuShowcase) {
     $options += "--menu-showcase"
 } elseif ($Showcase) {
     $options += "--showcase"
