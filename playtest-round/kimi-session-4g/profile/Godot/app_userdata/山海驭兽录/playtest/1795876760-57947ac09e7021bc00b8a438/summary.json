@@ -1,0 +1,140 @@
+{
+	"attempts": [
+		{
+			"end_play_ms": 478866,
+			"end_seq": 1335,
+			"id": 1,
+			"mode": "journey",
+			"outcome": "session_exit",
+			"reason": "new",
+			"start_play_ms": 0,
+			"start_seq": 11
+		}
+	],
+	"build": "0.3.0-playtest.2",
+	"clean_exit": true,
+	"counts": {
+		"attempt_end": 1,
+		"attempt_start": 1,
+		"beast_attack": 30,
+		"bond": 1,
+		"chapter_milestone": 1,
+		"companion_selected": 2,
+		"damage": 4,
+		"dodge_result": 1,
+		"feed_result": 2,
+		"feedback": 9,
+		"growth": 2,
+		"guardian_maneuver": 1,
+		"input": 10,
+		"interaction": 2,
+		"movement_input": 148,
+		"page": 1,
+		"page_action": 1,
+		"partner_intent": 7,
+		"play_resume": 1,
+		"region_enter": 3,
+		"resources": 7,
+		"ride_result": 6,
+		"save_io": 4,
+		"scene_enter": 2,
+		"session_end": 1,
+		"session_start": 1,
+		"species_discovered": 1,
+		"staff_result": 4,
+		"state_sample": 1081,
+		"trace": 1
+	},
+	"deaths": [],
+	"duration_ms": 482782,
+	"event_file": "events.jsonl",
+	"last_seq": 1336,
+	"latest_saved_snapshot": {
+		"operation": "write",
+		"previous_snapshot_sha256": "8a232c4f52e5ca0ba729d212570f043a9196a3c288df1a0cd2bc56248127ec28",
+		"reason": "window_close",
+		"slot": "journey-valley-slice.json",
+		"snapshot_sha256": "4ca89987362db63765294457fd12c6022c93e12b1a2c00c9be44edd2ce6f7f25",
+		"status": "ok"
+	},
+	"latest_state": {
+		"active": 0,
+		"art_cd": 0.0,
+		"boarding": false,
+		"camera_pitch": 0.29,
+		"camera_yaw": -13.633,
+		"checkpoint": 0,
+		"dodge_left": 0.0,
+		"engaged": false,
+		"fruit": 3,
+		"guardian": {},
+		"hp": 100.0,
+		"invuln": 0.0,
+		"journey": {
+			"notes": [
+				0
+			],
+			"opened_stone": false,
+			"rode_fox": true,
+			"routes": 0
+		},
+		"mounted": true,
+		"partner": {
+			"ember_mark": 0.0,
+			"goal": [
+				-9.89,
+				1.8,
+				-16.91
+			],
+			"hp": 28.0,
+			"id": 0,
+			"intent": 1,
+			"move_age": -1.0,
+			"position": [
+				-5.33,
+				1.61,
+				-16.16
+			],
+			"recovery": 1.60333333333333,
+			"species": 0,
+			"windup": 0.0,
+			"yaw": 50.769
+		},
+		"party": {
+			"0": {
+				"bond": 3,
+				"level": 2,
+				"xp": 3
+			}
+		},
+		"position": [
+			-5.24,
+			2.67,
+			-16.01
+		],
+		"region": "驿火渡",
+		"seals": [
+			0
+		],
+		"seen": [
+			0
+		],
+		"staff_age": -1.0,
+		"stun": 0.0,
+		"target": {},
+		"tokens": 5,
+		"velocity": [
+			0.0,
+			0.0,
+			0.0
+		],
+		"victory": false,
+		"yaw": 50.769
+	},
+	"play_ms": 478866,
+	"profile_id": "855bb47c9ff9589e161c9a38",
+	"schema": 1,
+	"session": "1795876760-57947ac09e7021bc00b8a438",
+	"source": "state_ai",
+	"started_utc_unix": 1795876760.104
+}

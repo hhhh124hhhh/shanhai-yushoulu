@@ -6,6 +6,12 @@ const Journey = preload("res://valley_journey.gd")
 const FOX_CUT = preload("res://fox_camera_coat.gdshader")
 const CELL := 6.0
 const ANGLES := [0.0,-0.36,0.36,-0.68,0.68,-1.02,1.02]
+const FADE_MATERIAL_META := &"camera_fade_material"
+# The normal approach and return views at the entrance arch exercise different GL draw specializations.
+const ENTRY_FADE_VIEWS := [
+	[Vector2(0.48,4.87),Vector3(0.42,6.65,12.36),Vector3(-0.012,0.458,0.889)],
+	[Vector2(0.71,7.96),Vector3(2.42,7.27,14.19),Vector3(0.222,0.547,0.807)],
+]
 # Local lift keeps the path and landmark in view without taking over the orbit.
 const ZONES := [
 	[Vector2(2,7),6.0,1.00],
@@ -16,6 +22,9 @@ const ZONES := [
 
 var bins := {}
 var fading := {}
+var entry_fade_meshes: Dictionary = {}
+var entry_fades_prepared := false
+var entry_fade_draw_ms: Array[float] = []
 var cached_ally: Node3D
 var ally_meshes: Array[Node] = []
 var fox_mesh: MeshInstance3D
@@ -44,6 +53,7 @@ func register_scene(node: Node) -> void:
 		var transformed := mesh.global_transform*box
 		var size := transformed.size
 		if size.length_squared() > 0.22 and size.length_squared() < 460.0 and mesh.material_override is StandardMaterial3D:
+			register_entry_fade_mesh(mesh)
 			var entry := {"mesh":mesh,"bounds":box,"inverse":mesh.global_transform.affine_inverse()}
 			for x in range(floori(transformed.position.x/CELL),floori(transformed.end.x/CELL)+1):
 				for z in range(floori(transformed.position.z/CELL),floori(transformed.end.z/CELL)+1):
@@ -53,6 +63,91 @@ func register_scene(node: Node) -> void:
 					bins[key].append(entry)
 	for child in node.get_children():
 		register_scene(child)
+
+func register_entry_fade_mesh(mesh: MeshInstance3D) -> void:
+	var at := mesh.global_position
+	var material := mesh.material_override as StandardMaterial3D
+	var group := -1
+	if Vector2(at.x,at.z).distance_squared_to(Vector2(0,12)) < 0.02 and material.albedo_texture == null and not material.emission_enabled:
+		group = 0 if material.cull_mode == BaseMaterial3D.CULL_BACK else (1 if material.cull_mode == BaseMaterial3D.CULL_DISABLED else -1)
+	elif Vector2(at.x,at.z).distance_squared_to(Vector2(6,8)) < 0.02 and material.albedo_texture != null and material.vertex_color_use_as_albedo:
+		group = 2
+	if group < 0:
+		return
+	var previous := entry_fade_meshes.get(group) as MeshInstance3D
+	if previous == null or (group == 0 and previous.position.y < mesh.position.y):
+		entry_fade_meshes[group] = mesh
+
+func fade_material(mesh: MeshInstance3D, original: StandardMaterial3D) -> StandardMaterial3D:
+	var cached: Dictionary = mesh.get_meta(FADE_MATERIAL_META,{})
+	if cached.get("original") == original:
+		return cached.variant
+	var variant := original.duplicate() as StandardMaterial3D
+	variant.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.set_meta(FADE_MATERIAL_META,{"original":original,"variant":variant})
+	return variant
+
+func prepare_entry_fades(camera: Camera3D) -> void:
+	entry_fades_prepared = true
+	if entry_fade_meshes.is_empty():
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	camera.add_child(layer)
+	var cover := ColorRect.new()
+	cover.color = Color("#15272b")
+	layer.add_child(cover)
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var message := Label.new()
+	message.text = "正在准备镜头材质…"
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cover.add_child(message)
+	message.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await RenderingServer.frame_post_draw
+
+	# Compatibility creates GPU programs at first draw. Draw the original scene meshes
+	# under their real lighting and viewport settings before handing over the camera.
+	var saved := camera.global_transform
+	for group in range(3):
+		var mesh := entry_fade_meshes.get(group) as MeshInstance3D
+		if not is_instance_valid(mesh):
+			continue
+		var focus := mesh.global_transform*mesh.get_aabb().get_center()
+		camera.global_position = focus+Vector3(0.0,2.0 if group == 1 else 0.45,2.85)
+		camera.look_at(focus)
+		await draw_entry_fades({mesh:0.3})
+	for view in ENTRY_FADE_VIEWS:
+		var hero: Vector2 = view[0]
+		var eye: Vector3 = view[1]
+		var back: Vector3 = view[2]
+		var chest := Land.grounded(Vector3(hero.x,0.0,hero.y))+Vector3.UP*1.15
+		var hits := {}
+		select_props(chest,eye,hits)
+		select_props(chest+Vector3.UP*0.46,eye,hits)
+		camera.global_position = eye
+		camera.look_at(eye-back)
+		await draw_entry_fades(hits)
+	camera.global_transform = saved
+	layer.queue_free()
+
+func draw_entry_fades(hits: Dictionary) -> void:
+	var originals := {}
+	for mesh: MeshInstance3D in hits:
+		var original := mesh.material_override as StandardMaterial3D
+		if original == null:
+			continue
+		var variant := fade_material(mesh,original)
+		var tint := original.albedo_color
+		tint.a = minf(tint.a,hits[mesh])
+		variant.albedo_color = tint
+		originals[mesh] = original
+		mesh.material_override = variant
+	var start := Time.get_ticks_usec()
+	await RenderingServer.frame_post_draw
+	entry_fade_draw_ms.append((Time.get_ticks_usec()-start)/1000.0)
+	for mesh in originals:
+		mesh.material_override = originals[mesh]
 
 func terrain_clearance(origin: Vector3, eye: Vector3) -> float:
 	var count := maxi(8,ceili(origin.distance_to(eye)*3.0))
@@ -297,8 +392,7 @@ func apply_visibility(hits: Dictionary, delta: float, instant: bool) -> void:
 		if fading.has(mesh):
 			continue
 		var original := mesh.material_override as StandardMaterial3D
-		var variant := original.duplicate() as StandardMaterial3D
-		variant.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var variant := fade_material(mesh,original)
 		fading[mesh] = {"original":original,"variant":variant,"alpha":original.albedo_color.a}
 		mesh.material_override = variant
 	for mesh in fading.keys():

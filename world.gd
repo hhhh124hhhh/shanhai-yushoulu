@@ -80,6 +80,10 @@ var dodge_cd := 0.0
 var dodge_time := 0.0
 var dodge_dir := Vector3.ZERO
 var invuln := 0.0
+var mount_stall := 0.0
+var mount_idle := 0.0
+var mount_stall_origin := Vector3.ZERO
+var mount_trail: Array[Vector3] = []
 var toast_time := 0.0
 var focus_time := 0.0
 var yaw := 0.0
@@ -124,6 +128,7 @@ var practice_finish := 0.0
 var journey: Journey
 var environment_art: EnvironmentArt
 var framing: Framing
+var preparing_camera := false
 var reference_view := false
 var slice_capture_slot := ""
 var playtest_resume_pending := false
@@ -259,7 +264,7 @@ func spawn_beast(id: int) -> void:
 	beasts.append(beast)
 
 func _input(event: InputEvent) -> void:
-	if demo_mode:
+	if demo_mode or preparing_camera:
 		return
 	if event is InputEventMouseMotion and capture_on and not paused:
 		yaw -= event.relative.x*0.004
@@ -338,6 +343,7 @@ func _physics_process(delta: float) -> void:
 		var turn := float(Input.is_physical_key_pressed(KEY_LEFT))-float(Input.is_physical_key_pressed(KEY_RIGHT))
 		yaw += turn*delta*2.0
 		direction = movement_input()
+	var ride_drive := direction.length_squared() > 0.25 and not demo_mode
 	if dodge_time > 0:
 		direction = dodge_dir
 	var duel := combat.guardian.nearby() and not mounted
@@ -375,6 +381,7 @@ func _physics_process(delta: float) -> void:
 	next.x = clampf(next.x,-53,53)
 	next.z = clampf(next.z,-119,38)
 	if boarding():
+		reset_ride_recovery()
 		velocity = Vector3.ZERO
 		floor_pos = advance_boarding(delta)
 	else:
@@ -384,6 +391,16 @@ func _physics_process(delta: float) -> void:
 			next = journey.constrain_stone(floor_pos,next,Space.BODY_RADIUS[active] if mounted else Space.WALK_RADIUS)
 			next = Topography.keep_to_bank(floor_pos,next,L)
 		floor_pos = L.grounded(next)
+		if mounted:
+			var voluntary := ride_drive and combat.guardian.hero_stun <= 0.0 and knock.length_squared() < 0.04 \
+				and dodge_time <= 0.0 and not locked and companion.move_age < 0.0
+			var refuge := ride_recovery(old_floor,floor_pos,voluntary,delta)
+			if refuge != floor_pos:
+				# Both bodies and downstream route checks start from the same recovered ground anchor.
+				floor_pos = refuge
+				old_floor = refuge
+				companion.position = refuge
+				velocity = Vector3.ZERO
 		player.position = floor_pos
 		if is_instance_valid(companion):
 			update_companion(delta,floor_pos,Space.flat(floor_pos-old_floor).length()/delta,rushing)
@@ -423,6 +440,77 @@ func _physics_process(delta: float) -> void:
 		orbs[i].position.y = 1.82+sin(t*2.3+i)*0.29
 		orbs[i].rotation.y = t*0.65
 		orbs[i].scale = Vector3.ONE*(1.2 if seals.has(i) else 0.63)
+
+func reset_ride_recovery() -> void:
+	mount_stall = 0.0
+	mount_idle = 0.0
+	mount_trail.clear()
+
+func ride_recovery(previous: Vector3, at: Vector3, driving: bool, delta: float) -> Vector3:
+	if not driving:
+		mount_idle += delta
+		if mount_idle >= 0.15:
+			mount_stall = 0.0
+		elif mount_stall > 0.0:
+			mount_stall += delta
+		return at
+	mount_idle = 0.0
+	if mount_stall == 0.0:
+		mount_stall_origin = previous
+	# Measure net displacement across input attempts, including sub-frame obstacle jitter.
+	if Space.flat(at-mount_stall_origin).length_squared() >= 0.36:
+		mount_stall = 0.0
+		if mount_trail.is_empty() or Space.flat(at-mount_trail[-1]).length_squared() >= 4.0:
+			mount_trail.append(at)
+			if mount_trail.size() > 8:
+				mount_trail.pop_front()
+		return at
+	mount_stall += delta
+	if mount_stall < 2.5:
+		return at
+	var refuge := Vector3.INF
+	for i in range(mount_trail.size()-1,-1,-1):
+		var candidate := mount_trail[i]
+		var gap := Space.flat(candidate-at).length_squared()
+		if gap >= 2.25 and gap <= 900.0 and ride_refuge_clear(candidate):
+			refuge = candidate
+			break
+	# A bank can clamp both movement axes after entering deep water at a corner.
+	# With no recent dry trail, look for the nearest legal bank before falling back to a shrine.
+	var ahead := at+velocity.slide(Vector3.UP).normalized()*0.45
+	if refuge == Vector3.INF and (Topography.depth(at,L) > 0.42 or Topography.depth(ahead,L) > 0.42):
+		for radius: float in [1.6,2.4,3.2,4.8,6.4]:
+			for sector in range(12):
+				var candidate := L.grounded(at+Vector3.BACK.rotated(Vector3.UP,TAU*sector/12.0)*radius)
+				if Routes.constrain(at,candidate,active == 0) != candidate or (journey != null and not journey.boarding_lane_clear(at,candidate)):
+					continue
+				if ride_refuge_clear(candidate) and dry_ride_margin(candidate):
+					refuge = candidate
+					break
+			if refuge != Vector3.INF:
+				break
+	if refuge == Vector3.INF and not practice:
+		for offset: Vector3 in [Vector3(0,0,6.2),Vector3(6.2,0,0),Vector3(-6.2,0,0),Vector3(0,0,-6.2)]:
+			var candidate := L.grounded(L.SHRINES[checkpoint]+offset)
+			if Space.flat(candidate-at).length_squared() >= 2.25 and ride_refuge_clear(candidate):
+				refuge = candidate
+				break
+	if refuge == Vector3.INF:
+		mount_stall = 0.0
+		return at
+	playtest.emit("mount_stuck",{"from":PlaytestLog.point(at),"to":PlaytestLog.point(refuge),"drive_s":mount_stall})
+	notify("坐骑受困 · 已回到路面",2.6)
+	reset_ride_recovery()
+	return refuge
+
+func ride_refuge_clear(at: Vector3) -> bool:
+	return Topography.depth(at,L) <= 0.42 and body_fits(at,companion.rotation.y,active,combat.blockers(at,companion))
+
+func dry_ride_margin(at: Vector3) -> bool:
+	for offset: Vector3 in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT]:
+		if Topography.depth(at+offset*0.85,L) > 0.42:
+			return false
+	return true
 
 func movement_input() -> Vector3:
 	var local := Vector3(
@@ -871,12 +959,29 @@ func retreat() -> void:
 	velocity = Vector3.ZERO
 	knock = Vector3.ZERO
 	combat.reset_input()
-	invuln = 2.5
+	invuln = 4.0
+	reset_ride_recovery()
 	tokens = maxi(tokens,3)
+	for beast in beasts:
+		if beast.owned or beast.id == 8:
+			continue
+		if Space.flat(beast.position-player.position).length() < 14.0:
+			beast.position = L.grounded(beast.home+Vector3(0.9,0,0.7))
+			beast.move_age = -1.0
+			beast.windup = 0.0
+			beast.recovery = 0.0
+			beast.cooldown = 2.5
 	notify("驿火把你唤回 · 旅程继续",3.6)
+
+func shrine_guard(at: Vector3) -> bool:
+	for index in seals:
+		if Space.flat(at-L.SHRINES[index]).length_squared() < 64.0:
+			return true
+	return false
 
 func set_companion(species: int) -> void:
 	playtest.emit("companion_selected",{"previous":active,"requested":species})
+	reset_ride_recovery()
 	combat.brain.change_partner()
 	companion_clear_time = 0.0
 	mounted = false
@@ -1228,6 +1333,8 @@ func open_page(name: StringName) -> void:
 		print("MENU CAPTURE: page ",name)
 
 func page_action(action: StringName) -> void:
+	if preparing_camera:
+		return
 	playtest.emit("page_action",{"action":str(action),"page":str(pages.current)})
 	match action:
 		&"practice":
@@ -1272,6 +1379,14 @@ func page_action(action: StringName) -> void:
 				pages.feedback("保存失败，旅程仍在运行。")
 
 func resume_play() -> void:
+	if preparing_camera:
+		return
+	if framing != null and not framing.entry_fades_prepared and not demo_mode \
+			and DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		preparing_camera = true
+		paused = true
+		await framing.prepare_entry_fades(camera)
+		preparing_camera = false
 	var from_title := pages.current == &"title" or pages.current == &""
 	if from_title or playtest_resume_pending:
 		var reason := "practice" if practice and pages.current == &"" else ("continue" if pages.current == &"title" else ("retry" if pages.current == &"failure" else "new"))
@@ -1472,7 +1587,7 @@ func playtest_state() -> Dictionary:
 	var enemy := target
 	if is_instance_valid(enemy) and enemy.position.distance_squared_to(player.position) > 144.0:
 		enemy = null
-	var boss: Beast = guard.guardian_body
+	var boss: Beast = guard.guardian_body if is_instance_valid(guard.guardian_body) else null
 	var engaged: bool = (is_instance_valid(enemy) and (enemy.move_age >= 0.0 or enemy.hp < Beast.HEALTH[enemy.kind])) or guard.nearby()
 	var partner := playtest_beast(companion)
 	if not partner.is_empty():

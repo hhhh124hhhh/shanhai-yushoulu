@@ -325,7 +325,7 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		return
 	var to_player := (floor_pos-beast.position).slide(Vector3.UP)
 	var distance := to_player.length()
-	var aggro: bool = distance < (13.5 if beast.kind == 2 else 10.5) and (beast.kind == 2 or beast.hp < Beast.HEALTH[beast.kind]-1)
+	var aggro: bool = distance < (13.5 if beast.kind == 2 else 10.5) and (beast.kind == 2 or beast.hp < Beast.HEALTH[beast.kind]-1) and not world.shrine_guard(beast.position)
 	if aggro:
 		turn(beast,world.heading(to_player),delta)
 		var range_limit: float = START_RANGE[beast.kind]

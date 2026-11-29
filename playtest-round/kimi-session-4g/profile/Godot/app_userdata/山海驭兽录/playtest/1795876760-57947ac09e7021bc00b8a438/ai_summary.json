@@ -1,0 +1,78 @@
+{
+  "outcome": "wall_budget",
+  "decisions_requested": 70,
+  "decisions_accepted": 57,
+  "errors": {
+    "invalid_json": 12
+  },
+  "usage": {
+    "prompt_tokens": 46373,
+    "completion_tokens": 40629,
+    "total_tokens": 87002
+  },
+  "run": "83c37b16f43a4f64bc78ebe4c587da94",
+  "session": "1795876760-57947ac09e7021bc00b8a438",
+  "source": "state_ai",
+  "transport": "game_events",
+  "build": "0.3.0-playtest.2",
+  "model": "kimi-k2-0905-preview",
+  "seed_sha256": null,
+  "game_clean_exit": true,
+  "game_counts": {
+    "attempt_end": 1,
+    "attempt_start": 1,
+    "beast_attack": 30,
+    "bond": 1,
+    "chapter_milestone": 1,
+    "companion_selected": 2,
+    "damage": 4,
+    "dodge_result": 1,
+    "feed_result": 2,
+    "feedback": 9,
+    "growth": 2,
+    "guardian_maneuver": 1,
+    "input": 10,
+    "interaction": 2,
+    "movement_input": 148,
+    "page": 1,
+    "page_action": 1,
+    "partner_intent": 7,
+    "play_resume": 1,
+    "region_enter": 3,
+    "resources": 7,
+    "ride_result": 6,
+    "save_io": 4,
+    "scene_enter": 2,
+    "session_end": 1,
+    "session_start": 1,
+    "species_discovered": 1,
+    "staff_result": 4,
+    "state_sample": 1081,
+    "trace": 1
+  },
+  "driver_counts": {
+    "driver_start": 1,
+    "strategy_request": 70,
+    "strategy_reply": 69,
+    "skill_start": 57,
+    "input_tap": 11,
+    "skill_result": 57,
+    "input_hold": 148,
+    "strategy_cancelled": 1,
+    "strategy_late_reply": 1,
+    "driver_end": 1
+  },
+  "game_attempts": [
+    {
+      "end_play_ms": 478866,
+      "end_seq": 1335,
+      "id": 1,
+      "mode": "journey",
+      "outcome": "session_exit",
+      "reason": "new",
+      "start_play_ms": 0,
+      "start_seq": 11
+    }
+  ],
+  "elapsed_s": 483.46
+}

@@ -1,0 +1,942 @@
+{
+	"attempts": [
+		{
+			"end_play_ms": 1307266,
+			"end_seq": 6155,
+			"id": 1,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "new",
+			"start_play_ms": 0,
+			"start_seq": 13
+		},
+		{
+			"end_play_ms": 2040499,
+			"end_seq": 12004,
+			"id": 2,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "retry",
+			"start_play_ms": 1307266,
+			"start_seq": 6162
+		},
+		{
+			"end_play_ms": 2139516,
+			"end_seq": 13015,
+			"id": 3,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "retry",
+			"start_play_ms": 2040499,
+			"start_seq": 12012
+		},
+		{
+			"end_play_ms": 2167916,
+			"end_seq": 13197,
+			"id": 4,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "retry",
+			"start_play_ms": 2139516,
+			"start_seq": 13023
+		},
+		{
+			"end_play_ms": 2190850,
+			"end_seq": 13383,
+			"id": 5,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "retry",
+			"start_play_ms": 2167916,
+			"start_seq": 13204
+		},
+		{
+			"end_play_ms": 2222450,
+			"end_seq": 13959,
+			"id": 6,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "retry",
+			"start_play_ms": 2190850,
+			"start_seq": 13390
+		},
+		{
+			"end_play_ms": 2249333,
+			"end_seq": 14540,
+			"id": 7,
+			"mode": "journey",
+			"outcome": "death",
+			"reason": "retry",
+			"start_play_ms": 2222450,
+			"start_seq": 13966
+		}
+	],
+	"build": "0.3.0-playtest.2",
+	"clean_exit": true,
+	"counts": {
+		"art_request": 4,
+		"attempt_end": 7,
+		"attempt_start": 7,
+		"beast_attack": 137,
+		"bond": 1,
+		"chapter_milestone": 2,
+		"companion_selected": 9,
+		"damage": 53,
+		"death": 7,
+		"death_recovery_end": 6,
+		"death_resolution": 7,
+		"dodge_result": 9,
+		"feed_result": 1,
+		"feedback": 30,
+		"growth": 1,
+		"guardian_attack": 2,
+		"guardian_maneuver": 9,
+		"input": 66,
+		"interaction": 2,
+		"movement_input": 7885,
+		"page": 12,
+		"page_action": 11,
+		"partner_art": 3,
+		"partner_intent": 154,
+		"play_resume": 7,
+		"region_enter": 8,
+		"resources": 59,
+		"ride_result": 28,
+		"route_taken": 1,
+		"save_io": 11,
+		"scene_enter": 3,
+		"session_end": 1,
+		"session_start": 1,
+		"shrine": 1,
+		"species_discovered": 3,
+		"staff_result": 62,
+		"state_sample": 5943
+	},
+	"deaths": [
+		{
+			"attempt": 1,
+			"from_seq": 6104,
+			"hit_seq": 6153,
+			"play_ms": 1307266,
+			"recovery_end_seq": 6180,
+			"resolution": "retry",
+			"resolution_seq": 6164,
+			"retry_attempt": 2,
+			"seq": 6154,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": -0.367,
+				"checkpoint": 0,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 4,
+				"guardian": {},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": true,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						27.56,
+						8.27,
+						-60.21
+					],
+					"hp": 7.0,
+					"id": 0,
+					"intent": 1,
+					"move_age": -1.0,
+					"position": [
+						34.12,
+						8.14,
+						-61.77
+					],
+					"recovery": 0.16,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -100.691
+				},
+				"party": {
+					"0": {
+						"bond": 1,
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"position": [
+					34.16,
+					9.2,
+					-62.03
+				],
+				"region": "听岚台",
+				"seals": [
+					0
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 185.0,
+					"id": 7,
+					"move_age": 0.800000000000001,
+					"position": [
+						33.47,
+						7.62,
+						-65.78
+					],
+					"recovery": 0.0,
+					"species": 2,
+					"windup": 0.0,
+					"yaw": 3.169
+				},
+				"tokens": 5,
+				"velocity": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"victory": false,
+				"yaw": -100.691
+			}
+		},
+		{
+			"attempt": 2,
+			"from_seq": 11877,
+			"hit_seq": 12002,
+			"play_ms": 2040499,
+			"recovery_end_seq": 12058,
+			"resolution": "retry",
+			"resolution_seq": 12014,
+			"retry_attempt": 3,
+			"seq": 12003,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": 0.867,
+				"checkpoint": 2,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 7,
+				"guardian": {
+					"aim": "player",
+					"attack": 2,
+					"attack_id": 1,
+					"ember_mark": 0.0,
+					"exposed": 0.0,
+					"hp": 185.0,
+					"id": 8,
+					"move_age": -1.0,
+					"opening": 0.0,
+					"opening_from_fox": false,
+					"position": [
+						0.09,
+						1.3,
+						-91.9
+					],
+					"posture": 0.0,
+					"recovery": 0.0,
+					"species": 2,
+					"ward": 0.0,
+					"windup": 0.0,
+					"yaw": 13.6
+				},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": false,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						-5.37,
+						1.46,
+						-96.58
+					],
+					"hp": 70.0,
+					"id": 0,
+					"intent": 2,
+					"move_age": -1.0,
+					"position": [
+						-8.08,
+						0.58,
+						-87.7
+					],
+					"recovery": 0.0,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -131.774
+				},
+				"party": {
+					"0": {
+						"bond": 1,
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"position": [
+					-6.4,
+					1.04,
+					-91.69
+				],
+				"region": "归墟门",
+				"seals": [
+					0,
+					2
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 185.0,
+					"id": 9,
+					"move_age": 0.800000000000001,
+					"position": [
+						-8.08,
+						0.94,
+						-92.83
+					],
+					"recovery": 0.0,
+					"species": 2,
+					"windup": 0.0,
+					"yaw": -2.655
+				},
+				"tokens": 6,
+				"velocity": [
+					-1.19,
+					0.0,
+					-1.01
+				],
+				"victory": false,
+				"yaw": -93.381
+			}
+		},
+		{
+			"attempt": 3,
+			"from_seq": 12875,
+			"hit_seq": 13013,
+			"play_ms": 2139516,
+			"recovery_end_seq": 13046,
+			"resolution": "retry",
+			"resolution_seq": 13025,
+			"retry_attempt": 4,
+			"seq": 13014,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": 0.8,
+				"checkpoint": 2,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 6,
+				"guardian": {},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": false,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						16.69,
+						4.33,
+						-57.77
+					],
+					"hp": 70.0,
+					"id": 0,
+					"intent": 2,
+					"move_age": -1.0,
+					"position": [
+						11.31,
+						1.99,
+						-57.49
+					],
+					"recovery": 0.0,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -96.33
+				},
+				"party": {
+					"0": {
+						"bond": 2,
+						"level": 2,
+						"xp": 0
+					}
+				},
+				"position": [
+					12.8,
+					2.12,
+					-61.68
+				],
+				"region": "听岚台",
+				"seals": [
+					0,
+					2
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 74.0,
+					"id": 4,
+					"move_age": 0.633333333333334,
+					"position": [
+						13.98,
+						3.07,
+						-56.53
+					],
+					"recovery": 0.0,
+					"species": 1,
+					"windup": 0.0,
+					"yaw": 0.191
+				},
+				"tokens": 6,
+				"velocity": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"victory": false,
+				"yaw": -93.448
+			}
+		},
+		{
+			"attempt": 4,
+			"from_seq": 13116,
+			"hit_seq": 13195,
+			"play_ms": 2167916,
+			"recovery_end_seq": 13273,
+			"resolution": "retry",
+			"resolution_seq": 13206,
+			"retry_attempt": 5,
+			"seq": 13196,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": 0.8,
+				"checkpoint": 2,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 6,
+				"guardian": {},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": false,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						29.9,
+						4.77,
+						-46.97
+					],
+					"hp": 70.0,
+					"id": 0,
+					"intent": 2,
+					"move_age": -1.0,
+					"position": [
+						30.02,
+						4.67,
+						-46.76
+					],
+					"recovery": 0.0,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -87.195
+				},
+				"party": {
+					"0": {
+						"bond": 2,
+						"level": 2,
+						"xp": 0
+					}
+				},
+				"position": [
+					28.22,
+					6.32,
+					-50.32
+				],
+				"region": "听岚台",
+				"seals": [
+					0,
+					2
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 74.0,
+					"id": 4,
+					"move_age": 0.633333333333334,
+					"position": [
+						25.54,
+						6.51,
+						-51.39
+					],
+					"recovery": 0.0,
+					"species": 1,
+					"windup": 0.0,
+					"yaw": -2.015
+				},
+				"tokens": 6,
+				"velocity": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"victory": false,
+				"yaw": -93.448
+			}
+		},
+		{
+			"attempt": 5,
+			"from_seq": 13304,
+			"hit_seq": 13381,
+			"play_ms": 2190850,
+			"recovery_end_seq": 13685,
+			"resolution": "retry",
+			"resolution_seq": 13392,
+			"retry_attempt": 6,
+			"seq": 13382,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": 0.8,
+				"checkpoint": 2,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 6,
+				"guardian": {},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": false,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						30.1,
+						4.71,
+						-46.85
+					],
+					"hp": 70.0,
+					"id": 0,
+					"intent": 2,
+					"move_age": -1.0,
+					"position": [
+						30.1,
+						4.7,
+						-46.84
+					],
+					"recovery": 0.0,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -93.461
+				},
+				"party": {
+					"0": {
+						"bond": 2,
+						"level": 2,
+						"xp": 0
+					}
+				},
+				"position": [
+					28.44,
+					6.28,
+					-50.22
+				],
+				"region": "听岚台",
+				"seals": [
+					0,
+					2
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 74.0,
+					"id": 4,
+					"move_age": 0.633333333333334,
+					"position": [
+						25.54,
+						6.51,
+						-51.39
+					],
+					"recovery": 0.0,
+					"species": 1,
+					"windup": 0.0,
+					"yaw": -2.015
+				},
+				"tokens": 6,
+				"velocity": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"victory": false,
+				"yaw": -93.05
+			}
+		},
+		{
+			"attempt": 6,
+			"from_seq": 13873,
+			"hit_seq": 13957,
+			"play_ms": 2222450,
+			"recovery_end_seq": 14274,
+			"resolution": "retry",
+			"resolution_seq": 13968,
+			"retry_attempt": 7,
+			"seq": 13958,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": -1.267,
+				"checkpoint": 2,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 6,
+				"guardian": {},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": false,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						37.81,
+						4.17,
+						-48.53
+					],
+					"hp": 70.0,
+					"id": 0,
+					"intent": 2,
+					"move_age": -1.0,
+					"position": [
+						32.86,
+						5.37,
+						-49.04
+					],
+					"recovery": 0.0,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -88.533
+				},
+				"party": {
+					"0": {
+						"bond": 2,
+						"level": 2,
+						"xp": 0
+					}
+				},
+				"position": [
+					37.86,
+					5.57,
+					-52.92
+				],
+				"region": "听岚台",
+				"seals": [
+					0,
+					2
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 74.0,
+					"id": 4,
+					"move_age": 0.633333333333334,
+					"position": [
+						35.06,
+						5.37,
+						-50.12
+					],
+					"recovery": 0.0,
+					"species": 1,
+					"windup": 0.0,
+					"yaw": -0.785
+				},
+				"tokens": 6,
+				"velocity": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"victory": false,
+				"yaw": -95.514
+			}
+		},
+		{
+			"attempt": 7,
+			"from_seq": 14465,
+			"hit_seq": 14538,
+			"play_ms": 2249333,
+			"resolution": "title",
+			"resolution_seq": 14547,
+			"seq": 14539,
+			"state": {
+				"active": 0,
+				"art_cd": 0.0,
+				"boarding": false,
+				"camera_pitch": 0.29,
+				"camera_yaw": -1.267,
+				"checkpoint": 2,
+				"dodge_left": 0.0,
+				"engaged": true,
+				"fruit": 6,
+				"guardian": {},
+				"hp": 0.0,
+				"invuln": 0.5,
+				"journey": {
+					"notes": [],
+					"opened_stone": false,
+					"rode_fox": true,
+					"routes": 2
+				},
+				"mounted": false,
+				"partner": {
+					"ember_mark": 0.0,
+					"goal": [
+						24.33,
+						2.43,
+						-42.19
+					],
+					"hp": 70.0,
+					"id": 0,
+					"intent": 2,
+					"move_age": -1.0,
+					"position": [
+						20.06,
+						2.38,
+						-44.54
+					],
+					"recovery": 0.0,
+					"species": 0,
+					"windup": 0.0,
+					"yaw": -100.972
+				},
+				"party": {
+					"0": {
+						"bond": 2,
+						"level": 2,
+						"xp": 0
+					}
+				},
+				"position": [
+					20.21,
+					1.82,
+					-43.04
+				],
+				"region": "听岚台",
+				"seals": [
+					0,
+					2
+				],
+				"seen": [
+					0,
+					1,
+					2
+				],
+				"staff_age": -1.0,
+				"stun": 0.0,
+				"target": {
+					"ember_mark": 0.0,
+					"hp": 74.0,
+					"id": 4,
+					"move_age": 0.633333333333334,
+					"position": [
+						23.6,
+						3.45,
+						-45.07
+					],
+					"recovery": 0.0,
+					"species": 1,
+					"windup": 0.0,
+					"yaw": 2.259
+				},
+				"tokens": 6,
+				"velocity": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"victory": false,
+				"yaw": -91.927
+			}
+		}
+	],
+	"duration_ms": 2525682,
+	"event_file": "events.jsonl",
+	"last_seq": 14553,
+	"latest_saved_snapshot": {
+		"operation": "load",
+		"previous_snapshot_sha256": "3de1812df154234390cb7f8011500d7a538f564e9723a8828c755b0047dbf584",
+		"reason": "",
+		"slot": "journey-valley-slice.json",
+		"snapshot_sha256": "3de1812df154234390cb7f8011500d7a538f564e9723a8828c755b0047dbf584",
+		"status": "ok"
+	},
+	"latest_state": {
+		"active": 0,
+		"art_cd": 0.0,
+		"boarding": false,
+		"camera_pitch": 0.29,
+		"camera_yaw": -1.267,
+		"checkpoint": 2,
+		"dodge_left": 0.0,
+		"engaged": true,
+		"fruit": 6,
+		"guardian": {},
+		"hp": 0.0,
+		"invuln": 0.5,
+		"journey": {
+			"notes": [],
+			"opened_stone": false,
+			"rode_fox": true,
+			"routes": 2
+		},
+		"mounted": false,
+		"partner": {
+			"ember_mark": 0.0,
+			"goal": [
+				24.33,
+				2.43,
+				-42.19
+			],
+			"hp": 70.0,
+			"id": 0,
+			"intent": 2,
+			"move_age": -1.0,
+			"position": [
+				20.06,
+				2.38,
+				-44.54
+			],
+			"recovery": 0.0,
+			"species": 0,
+			"windup": 0.0,
+			"yaw": -100.972
+		},
+		"party": {
+			"0": {
+				"bond": 2,
+				"level": 2,
+				"xp": 0
+			}
+		},
+		"position": [
+			20.21,
+			1.82,
+			-43.04
+		],
+		"region": "听岚台",
+		"seals": [
+			0,
+			2
+		],
+		"seen": [
+			0,
+			1,
+			2
+		],
+		"staff_age": -1.0,
+		"stun": 0.0,
+		"target": {
+			"ember_mark": 0.0,
+			"hp": 74.0,
+			"id": 4,
+			"move_age": 0.633333333333334,
+			"position": [
+				23.6,
+				3.45,
+				-45.07
+			],
+			"recovery": 0.0,
+			"species": 1,
+			"windup": 0.0,
+			"yaw": 2.259
+		},
+		"tokens": 6,
+		"velocity": [
+			0.0,
+			0.0,
+			0.0
+		],
+		"victory": false,
+		"yaw": -91.927
+	},
+	"play_ms": 2249333,
+	"profile_id": "938b80e54f8436ad0559537e",
+	"schema": 1,
+	"session": "1795872419-64d36f861d0ca4c1e40d3123",
+	"source": "player",
+	"started_utc_unix": 1795872419.919
+}
