@@ -94,6 +94,11 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var width := rng.randf_range(5,18)
 		var height := rng.randf_range(11,54)
 		var tint := rng.randf()
+		# Distant scenery previously overlapped the newly playable southern stretch.
+		# Give the playable width and its orbit camera room before placing the spires.
+		if journey and i >= 22:
+			var scenery_edge := 66.0+width*1.65
+			x = maxf(absf(x),scenery_edge)*(1.0 if x >= 0.0 else -1.0)
 		var rock_color := Color("#355267").lerp(Color("#825b67"),tint)
 		if journey:
 			rock_color = Color("#263e46").lerp(Color("#627675"),0.18+0.65*tint)
@@ -116,7 +121,10 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var z := rng.randf_range(-119,38)
 		if absf(x-9*sin((z-13)*0.07))>5.5:
 			var s := rng.randf_range(0.35,1.4)
-			F.oval(root,ground(x,z),Vector3(s,s*0.52,s*0.85),Color("#415d64")).rotation.y = rng.randf()*TAU
+			var boulder := F.oval(root,ground(x,z),Vector3(s,s*0.52,s*0.85),Color("#415d64"))
+			boulder.rotation.y = rng.randf()*TAU
+			if s >= 0.75:
+				boulder.set_meta(&"field_source","rock")
 			if s >= 0.62:
 				root.register_obstacle(ground(x,z),s*0.76)
 	meadow(root,rng)
@@ -168,6 +176,7 @@ static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius
 static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
 	root.register_obstacle(at,0.26*s)
 	var t := F.pivot(root,at)
+	t.set_meta(&"field_source","tree")
 	t.scale = Vector3.ONE*s
 	t.rotation.y = rng.randf()*TAU
 	var trunk := Transform3D(Basis.from_scale(Vector3(0.34,2.35,0.34)*s),t.to_global(Vector3(-0.18,2.12,0.04)))

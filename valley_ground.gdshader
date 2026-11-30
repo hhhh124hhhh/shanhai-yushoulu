@@ -2,6 +2,7 @@ shader_type spatial;
 
 varying vec2 ground_point;
 uniform bool journey = false;
+uniform int season_index = 0;
 
 float trail_segment(vec2 p, vec2 a, vec2 b, float width) {
 	vec2 segment = b - a;
@@ -62,6 +63,15 @@ void fragment() {
 		loam = mix(loam, mix(vec3(0.28, 0.33, 0.36), vec3(0.43, 0.41, 0.38), grain_band) * flecks, exposure * 0.78);
 		colors = mix(colors, loam, (1.0 - path_coverage) * boundary * 0.84);
 		ALBEDO = mix(colors, vec3(0.31, 0.385, 0.34) * flecks, wind * boundary * 0.83);
+	}
+	if (season_index == 1) {
+		ALBEDO *= vec3(0.94,1.06,0.91);
+	} else if (season_index == 2) {
+		ALBEDO *= vec3(1.17,0.99,0.80);
+	} else if (season_index == 3) {
+		float level = dot(normalize(NORMAL),normalize((VIEW_MATRIX * vec4(0.0,1.0,0.0,0.0)).xyz));
+		float frost = smoothstep(0.3,0.76,mottling) * smoothstep(0.45,0.96,level);
+		ALBEDO = mix(ALBEDO*vec3(0.86,0.94,1.07),vec3(0.48,0.56,0.58),frost*0.64);
 	}
 	ROUGHNESS = 0.98;
 }

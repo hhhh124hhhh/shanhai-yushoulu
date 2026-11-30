@@ -139,21 +139,20 @@ func objective(world: Node3D) -> Array:
 	return ["山海行记已完成 · 可回访各栖地",L.SHRINES[6]]
 
 func use_ability(world: Node3D) -> bool:
-	if world.player.position.distance_to(thorn.global_position) > 7.0:
+	if opened_thorn or world.player.position.distance_to(thorn.global_position) > 7.0:
 		return false
 	if world.active != 3 or world.boarding() or world.skill_cd > 0.0:
 		world.notify("丹鬃驳的破煞角可分开荆障 · 西侧林缘也可绕行")
 		return true
-	if not opened_thorn:
-		opened_thorn = true
-		thorn.hide()
-		world.skill_cd = 3.6
-		world.fruit += 2
-		world.tokens += 1
-		world.effect(thorn.global_position,Color("#f2ddbd"),4.2,0.75)
-		world.play_sound("break_stone",thorn.global_position)
-		world.playtest.emit("exploration_event",{"id":"bo_thorn_gate","result":"opened"})
-		world.notify("破煞角 · 丹穴短径开启   灵果 +2  契印 +1",3.4)
+	opened_thorn = true
+	thorn.hide()
+	world.skill_cd = 3.6
+	world.fruit += 2
+	world.tokens += 1
+	world.effect(thorn.global_position,Color("#f2ddbd"),4.2,0.75)
+	world.play_sound("break_stone",thorn.global_position)
+	world.playtest.emit("exploration_event",{"id":"bo_thorn_gate","result":"opened"})
+	world.notify("破煞角 · 丹穴短径开启   灵果 +2  契印 +1",3.4)
 	return true
 
 func constrain(world: Node3D, from: Vector3, next: Vector3) -> Vector3:

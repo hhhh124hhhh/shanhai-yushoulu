@@ -10,6 +10,8 @@ var objective: Label
 var waypoint: Label
 var area: Label
 var resources: Label
+var survival: Label
+var field_reticle: Label
 var target: Label
 var tip: Label
 var party: Label
@@ -20,6 +22,11 @@ var camera_help: Label
 var health: ProgressBar
 var target_hp: ProgressBar
 var portrait := false
+var reveal_time := 0.0
+var danger_time := 0.0
+var location_time := 0.0
+var previous_area := ""
+var previous_objective := ""
 
 func style(color: Color, border: Color, radius: int) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
@@ -80,7 +87,6 @@ func build(is_portrait: bool) -> void:
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var header := block(Vector4(0,0,0,0),Vector4(21,20,21,20))
-	label(header,13,GOLD).text = "山海驭兽录"
 	area = label(header,25)
 	objective = label(header,16,MINT)
 	waypoint = label(header,13,GOLD)
@@ -92,7 +98,7 @@ func build(is_portrait: bool) -> void:
 	party = label(bottom,16,GOLD)
 	health = bar(bottom,Color("#df8e71"),145)
 	camera_help = label(bottom,13)
-	camera_help.text = "Tab 手札   F5 存档   F9 取景"
+	camera_help.text = "G 同行   V 指令   F5 存档"
 	var center := block(Vector4(0.5,1,0.5,1),Vector4(-171,-182,171,-182))
 	target = label(center,19)
 	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -103,6 +109,7 @@ func build(is_portrait: bool) -> void:
 	toast_panel = notice.get_parent().get_parent() as PanelContainer
 	toast = label(notice,20)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast_panel.hide()
 	status = label(view,13,MINT)
 	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -110,6 +117,26 @@ func build(is_portrait: bool) -> void:
 	status.offset_top = -53
 	status.offset_right = -21
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+func add_field_reticle() -> void:
+	field_reticle = label(view,20,MINT)
+	field_reticle.text = "+"
+	field_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field_reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	field_reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	field_reticle.offset_left = -13.0
+	field_reticle.offset_right = 13.0
+	field_reticle.offset_top = -13.0
+	field_reticle.offset_bottom = 13.0
+	field_reticle.hide()
+
+func add_survival_readout() -> void:
+	var readout := block(Vector4(1,1,1,1),Vector4(-270,-157,-21,-157))
+	survival = label(readout,14)
+	survival.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if portrait:
+		resources.get_parent().get_parent().get_parent().offset_top = 208
+		target.get_parent().get_parent().get_parent().offset_top = -247
 
 func show_toast(message: String) -> void:
 	toast.text = message
@@ -121,3 +148,31 @@ func show_target(title: String, help: String, ratio: float) -> void:
 	target_hp.visible = ratio >= 0.0
 	target_hp.value = ratio*100
 	target.get_parent().get_parent().get_parent().visible = not title.is_empty()
+
+func reveal() -> void:
+	reveal_time = 8.0
+
+func update_context(delta: float, danger: bool, strained: bool, riding: bool, tracking: bool) -> void:
+	reveal_time = maxf(0.0,reveal_time-delta)
+	danger_time = 4.5 if danger else maxf(0.0,danger_time-delta)
+	if area.text != previous_area or objective.text != previous_objective:
+		location_time = 7.0
+		previous_area = area.text
+		previous_objective = objective.text
+	else:
+		location_time = maxf(0.0,location_time-delta)
+	var revealed := reveal_time > 0.0
+	var fighting := danger_time > 0.0
+	var show_route := revealed or tracking or (location_time > 0.0 and not fighting)
+	area.get_parent().get_parent().get_parent().visible = show_route
+	objective.visible = not objective.text.is_empty()
+	waypoint.visible = not waypoint.text.is_empty()
+	resources.get_parent().get_parent().get_parent().visible = revealed
+	health.visible = revealed or fighting or health.value < health.max_value*0.7
+	party.visible = revealed or fighting or riding
+	camera_help.visible = revealed
+	party.get_parent().get_parent().get_parent().visible = health.visible or party.visible or camera_help.visible
+	if not revealed and not fighting and not riding:
+		status.text = "F1 状态"
+	if survival != null:
+		survival.get_parent().get_parent().get_parent().visible = revealed or fighting or strained

@@ -2,7 +2,7 @@ extends SceneTree
 
 const L = preload("res://landscape.gd")
 const Journey = preload("res://valley_journey.gd")
-const SAVE := "user://journey-valley-slice.json"
+const SAVE := "user://journey-world-v07.json"
 
 var game: Node
 var checks := 0
@@ -180,7 +180,7 @@ func load_fixture(at: Vector3, species: Array, active: int, victory := false) ->
 	for kind in species:
 		party[str(kind)] = {"level":1,"xp":0,"bond":1}
 	var f := FileAccess.open(SAVE,FileAccess.WRITE)
-	f.store_string(JSON.stringify({"version":1,"position":[at.x,at.z],"party":party,"seen":[],"claimed":[8] if victory else [],"seals":[0],
+	f.store_string(JSON.stringify({"version":1,"life":{"gear":{"staff":true}},"position":[at.x,at.z],"party":party,"seen":[],"claimed":[8] if victory else [],"seals":[0],
 		"active":active,"fruit":4,"tokens":2,"hp":43 if species.is_empty() else 100,"checkpoint":0,"victory":victory}))
 	f.close()
 	await restart_from_title(current_scene == null)

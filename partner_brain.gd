@@ -3,6 +3,7 @@ extends Node
 const Land = preload("res://landscape.gd")
 const Beast = preload("res://beast.gd")
 const Space = preload("res://combat_space.gd")
+const Studies = preload("res://companion_studies.gd")
 const TEMPO := [3.9, 5.1, 4.8, 4.2, 5.4, 4.6]
 const PACE := [7.35, 5.55, 4.75, 6.25, 4.25, 5.15]
 const LEASH := [8.6, 5.0, 7.6, 6.4, 5.8, 7.2]
@@ -53,7 +54,8 @@ func hostile(at: Vector3) -> Beast:
 	return null
 
 func step(partner: Beast, floor_pos: Vector3, delta: float) -> void:
-	var enemy := hostile(floor_pos)
+	var order: int = world.studies.order(partner.kind)
+	var enemy: Beast = null if order == Studies.Order.FOLLOW else hostile(floor_pos)
 	if partner == combat.guardian.cornered_fox and combat.guardian.fox_disrupted > 0.0 and is_instance_valid(enemy):
 		intent = Intent.EVADE
 		observe(partner,enemy.position,true,delta)
@@ -87,7 +89,7 @@ func step(partner: Beast, floor_pos: Vector3, delta: float) -> void:
 	if world.bond_settle > 0.0:
 		partner.moving = 0.0
 		return
-	if is_instance_valid(enemy) and try_act(partner,enemy,floor_pos,in_danger):
+	if is_instance_valid(enemy) and try_act(partner,enemy,floor_pos,in_danger,order):
 		return
 	next_plan -= delta
 	if enemy != last_enemy or next_plan <= 0.0 or (in_danger and intent != Intent.EVADE):
@@ -107,7 +109,7 @@ func observe(partner: Beast, at: Vector3, alert: bool, delta: float) -> void:
 	partner.vigilance = move_toward(partner.vigilance,1.0 if alert else 0.0,delta*2.7)
 	partner.yield_pose = move_toward(partner.yield_pose,1.0 if intent == Intent.EVADE else 0.0,delta*6.5)
 
-func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> bool:
+func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool, order := Studies.Order.ASSIST) -> bool:
 	if world.t < float(next_action[partner.kind]) or (enemy.id != 8 and enemy.hp <= Beast.HEALTH[enemy.kind]*0.43):
 		return false
 	var distance := Space.flat(enemy.position-partner.position).length()
@@ -140,6 +142,8 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) 
 			opportunity = player_threat and world.hp < 80.0
 		5:
 			opportunity = not in_danger and enemy.windup > 0.35
+	if order == Studies.Order.GUARD:
+		opportunity = player_threat and enemy.windup > 0.36 and close_to_hero < 4.55 and not in_danger
 	if not opportunity:
 		return false
 	var direction := (enemy.position-partner.position).slide(Vector3.UP).normalized()
@@ -150,6 +154,8 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) 
 	cast[partner.kind] += 1
 	if tactical_fox(partner,enemy):
 		fox_support += 1
+	if order == Studies.Order.GUARD:
+		world.playtest.emit("partner_guard",{"species":partner.kind,"target":enemy.id})
 	combat.start_move(partner,enemy.position,enemy,true)
 	return true
 
@@ -158,7 +164,7 @@ func tactical_fox(partner: Beast, enemy: Beast) -> bool:
 
 func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> void:
 	var from_hero := (partner.position-floor_pos).slide(Vector3.UP)
-	if not is_instance_valid(enemy) or from_hero.length() > float(LEASH[partner.kind])+2.0:
+	if not is_instance_valid(enemy) or from_hero.length() > float(LEASH[partner.kind])+2.0 or world.studies.order(partner.kind) == Studies.Order.GUARD:
 		var heading: float = world.player.rotation.y
 		var forward := Vector3.FORWARD.rotated(Vector3.UP,heading)
 		var lateral := forward.cross(Vector3.UP)
@@ -167,7 +173,24 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 		following = true
 		var mobile: bool = world.velocity.length() > 1.05
 		intent = Intent.FOLLOW if mobile or from_hero.length() > 4.5 else Intent.WATCH
-		goal = floor_pos-forward*(2.35 if mobile else 1.55)+lateral*side*(2.20 if mobile else 2.65)
+		var width := float(Space.BODY_RADIUS[partner.kind])
+		var offset := lateral*side*(2.25+width*0.95)
+		var trail := forward*(2.1 if mobile else 0.9)
+		var camera_eye: Vector3 = world.camera.position
+		var best := INF
+		goal = partner.position
+		for candidate in [floor_pos+offset-trail,floor_pos-offset-trail,floor_pos-forward*(3.1+width),floor_pos+offset+forward*1.25,floor_pos-offset+forward*1.25]:
+			var spot := Land.grounded(candidate)
+			if absf(spot.y-floor_pos.y) > 1.38 or not world.body_fits(spot,partner.rotation.y,partner.kind,combat.blockers(spot,partner)):
+				continue
+			var cost := Space.flat(spot-partner.position).length()*0.26
+			if world.framing != null:
+				cost += world.framing.obstruction(spot+Vector3.UP*1.25,floor_pos+Vector3.UP*1.25,camera_eye,width+0.65)*6.0
+			cost += smoothstep(0.0,1.0,1.0-camera_eye.distance_to(spot)/4.0)*2.4
+			cost += 0.9 if lateral.dot(spot-floor_pos)*side < 0.0 else 0.0
+			if cost < best:
+				best = cost
+				goal = spot
 		return
 	following = false
 	var axis := (floor_pos-enemy.position).slide(Vector3.UP).normalized()
@@ -263,8 +286,18 @@ func steer(partner: Beast, enemy: Beast, delta: float) -> void:
 	var stride := minf(displacement.length(),pace*delta)
 	combat.move_beast(partner,pivot+direction*stride,delta)
 	if partner.moving < pace*0.33 and stride > 0.026:
-		var sidestep := direction.rotated(Vector3.UP,side*0.91)
-		combat.move_beast(partner,partner.position+sidestep*stride*0.79,delta)
+		var start := partner.position
+		var blockers: Array[Vector3] = combat.blockers(start,partner)
+		var best_step := start
+		var clearance := 0.0
+		for turn in [side*0.91,-side*0.91,side*1.45,-side*1.45]:
+			var sidestep := direction.rotated(Vector3.UP,turn)
+			var step: Vector3 = combat.body_move(start,start+sidestep*stride*0.79,partner.rotation.y,partner.kind,blockers)
+			var progress := start.distance_squared_to(step)
+			if progress > clearance and world.body_fits(step,partner.rotation.y,partner.kind,blockers):
+				best_step = step
+				clearance = progress
+		combat.move_beast(partner,best_step,delta)
 	repositioned[partner.kind] += Space.flat(partner.position-pivot).length()
 
 func point_threat(enemy: Beast, at: Vector3, radius: float) -> bool:

@@ -1,5 +1,7 @@
 extends "res://slice_showcase.gd"
 
+var showed_studies := false
+
 func start(scene: Node3D) -> void:
 	super.start(scene)
 	world.camera_distance = 7.6
@@ -27,6 +29,10 @@ func update(delta: float) -> Vector3:
 		42:
 			return activate_shrine(4,43)
 		43:
+			if world.study_showcase and not showed_studies:
+				showed_studies = true
+				demonstrate_training()
+				return Vector3.ZERO
 			return inspect_trace(6,44,delta)
 		44:
 			return bond_species(11,3,48.0,45,delta)
@@ -76,8 +82,24 @@ func update(delta: float) -> Vector3:
 				fail("Final expedition save failed")
 				return Vector3.ZERO
 			print("EXPEDITION PASS %.2fs party=%s seals=%s notes=%s" % [elapsed,world.party.keys(),world.seals.keys(),world.journey.trail_notes.keys()])
-			world.get_tree().quit()
+			if world.study_showcase:
+				show_completed_journey()
+			else:
+				world.get_tree().quit()
 	return Vector3.ZERO
+
+func demonstrate_training() -> void:
+	world.roster_species = 0
+	world.open_page(&"roster")
+	await world.get_tree().create_timer(2.1).timeout
+	world.page_action(&"roster_train")
+	await world.get_tree().create_timer(2.1).timeout
+	world.resume_play()
+
+func show_completed_journey() -> void:
+	world.open_page(&"complete")
+	await world.get_tree().create_timer(2.8).timeout
+	world.get_tree().quit()
 
 func activate_shrine(index: int, next: int) -> Vector3:
 	if world.nearby_shrine() != index:

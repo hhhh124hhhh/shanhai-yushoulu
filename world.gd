@@ -20,6 +20,7 @@ const Framing = preload("res://valley_camera.gd")
 const Topography = preload("res://valley_topography.gd")
 const SliceDemo = preload("res://slice_showcase.gd")
 const Expedition = preload("res://expedition.gd")
+const Studies = preload("res://companion_studies.gd")
 const ExpansionDemo = preload("res://expansion_showcase.gd")
 const Combat = preload("res://combat.gd")
 const Space = preload("res://combat_space.gd")
@@ -37,6 +38,21 @@ const SPAWNS = [
 ]
 const SPECIES = [0,0,0,0,1,1,1,2,2,2,2,3,3,3,1,4,4,4,5,3,4,5]
 const SKILLS = ["烛火旋","风枝回响","玄岩崩","破煞角","玄甲潮","万物瞳"]
+const Life = preload("res://world_life.gd")
+const LifeShowcase = preload("res://world_life_showcase.gd")
+const DepthShowcase = preload("res://world_depth_showcase.gd")
+const Field = preload("res://field_tactics.gd")
+const Frontier = preload("res://frontier.gd")
+const FrontierShowcase = preload("res://frontier_showcase.gd")
+const Habitat = preload("res://habitat.gd")
+const ValleyShowcase = preload("res://valley_showcase.gd")
+const WildShowcase = preload("res://wild_showcase.gd")
+const WORLD_SAVE = "user://journey-world-v07.json"
+const WORLD_V06_SAVE = "user://journey-world-v06.json"
+const WORLD_V05_SAVE = "user://journey-world-v05.json"
+const WORLD_V04_SAVE = "user://journey-world-v04.json"
+const WORLD_V03_SAVE = "user://journey-world-v03.json"
+const WORLD_PREVIOUS_SAVE = "user://journey-world-v02.json"
 const SAVE = "user://journey-valley-slice.json"
 const COMBAT_SAVE = "user://journey-combat.json"
 const PREVIOUS_SAVE = "user://journey-v03.json"
@@ -58,6 +74,7 @@ var combat: Combat
 var beasts: Array[Beast] = []
 var companion: Beast
 var target: Beast
+var imminent_threat: Beast
 var orbs: Array[Node3D]
 var effects: Array[Dictionary] = []
 var falling: Array[Dictionary] = []
@@ -132,7 +149,17 @@ var practice := false
 var practice_finish := 0.0
 var finale_time := 0.0
 var journey: Journey
+var life: Life
+var tactics: Field
+var frontier: Frontier
+var habitat: Habitat
+var life_showcase: LifeShowcase
+var creator_parent: StringName
+var journey_goal_visible := true
 var expedition: Expedition
+var studies := Studies.new()
+var roster_species := -1
+var study_showcase := false
 var environment_art: EnvironmentArt
 var framing: Framing
 var preparing_camera := false
@@ -144,6 +171,18 @@ var playtest_partner_signature := ""
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
+	if "--world-depth-showcase" in args or "--world-life-showcase" in args:
+		life_showcase = DepthShowcase.new() if "--world-depth-showcase" in args else LifeShowcase.new()
+		life_showcase.verify = "--verify" in args
+	if "--frontier-showcase" in args:
+		life_showcase = FrontierShowcase.new()
+		life_showcase.verify = "--verify" in args
+	if "--valley-showcase" in args or "--valley-journey" in args:
+		life_showcase = ValleyShowcase.new()
+		life_showcase.verify = "--verify" in args
+	if "--wild-encounters" in args:
+		life_showcase = WildShowcase.new()
+		life_showcase.verify = "--verify" in args
 	var combat_demo := "--combat-showcase" in args
 	var guardian_demo := "--guardian-showcase" in args
 	var partner_demo := "--partner-showcase" in args
@@ -151,6 +190,7 @@ func _ready() -> void:
 	hide_combat_hud = duel_demo or ((guardian_demo or partner_demo) and "--clean-combat" in args)
 	menu_capture = "--menu-showcase" in args
 	var slice_demo := "--slice-showcase" in args or "--expansion-showcase" in args
+	study_showcase = "--study-showcase" in args and "--expansion-showcase" in args
 	reference_view = "--camera-reference" in args
 	if slice_demo:
 		var variant := "fox"
@@ -181,6 +221,9 @@ func _ready() -> void:
 		expedition.build(self)
 		environment_art = EnvironmentArt.new()
 		environment_art.build(self)
+		if not demo_mode and not practice and not get_tree().has_meta(&"page_test") and (life_showcase == null or life_showcase is ValleyShowcase) and "--legacy-world-tests" not in args:
+			habitat = Habitat.new(self)
+			habitat.build()
 		framing = Framing.new()
 		framing.register_scene(self)
 	combat = Combat.new(self)
@@ -199,6 +242,19 @@ func _ready() -> void:
 	pages.action_requested.connect(page_action)
 	pages.volume_changed.connect(change_volume)
 	pages.fullscreen_changed.connect(change_fullscreen)
+	if not practice and not demo_mode and not get_tree().has_meta(&"page_test"):
+		life = Life.new()
+		life.build(self)
+		if life_showcase == null or life_showcase is DepthShowcase:
+			tactics = Field.new(self)
+			player.build_field_kit()
+			hud.add_field_reticle()
+		if life_showcase == null or life_showcase is FrontierShowcase:
+			frontier = Frontier.new(self)
+			frontier.build()
+		if habitat != null:
+			player.build_labor_tools()
+		hud.add_survival_readout()
 	load_settings()
 	camera = Camera3D.new()
 	camera.fov = 51 if portrait else 56
@@ -216,6 +272,10 @@ func _ready() -> void:
 		Score.play(self)
 	if (not demo_mode or menu_capture) and not practice:
 		has_saved = load_game()
+	if life != null:
+		life.sync(self)
+	if tactics != null:
+		tactics.sync()
 	if practice:
 		party = {0:{"level":1,"xp":0,"bond":1},1:{"level":1,"xp":0,"bond":1},2:{"level":1,"xp":0,"bond":1}}
 		seen = {0:true,1:true,2:true}
@@ -262,15 +322,19 @@ func spawn_world(guardian_only := false) -> void:
 		spawn_beast(i)
 
 func spawn_beast(id: int) -> void:
+	spawn_wild(id,SPECIES[id],SPAWNS[id])
+
+func spawn_wild(id: int, species: int, at: Vector3) -> Beast:
 	var beast := Beast.new()
 	add_child(beast)
-	beast.build(SPECIES[id])
+	beast.build(species)
 	beast.id = id
 	beast.seen = seen.has(beast.kind)
-	beast.home = L.grounded(SPAWNS[id])
+	beast.home = L.grounded(at)
 	beast.position = beast.home
 	beast.rotation.y = 2.15 if id == 0 else id*1.7
 	beasts.append(beast)
+	return beast
 
 func _input(event: InputEvent) -> void:
 	if demo_mode or preparing_camera:
@@ -286,7 +350,40 @@ func _input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			playtest.emit("input",{"action":"strike","device":"mouse"})
 			strike()
+	if event is InputEventKey and event.physical_keycode == KEY_H and tactics != null:
+		if not event.pressed:
+			tactics.stop_guard()
+		elif not paused and not event.echo and not cinematic:
+			tactics.start_guard()
+		if not paused:
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if life != null and event.physical_keycode == KEY_I and (not paused or pages.current in [&"life",&"workshop"]):
+			page_action(&"resume") if paused else open_page(&"life")
+			get_viewport().set_input_as_handled()
+			return
+		if habitat != null and not paused and event.physical_keycode in [KEY_O,KEY_K,KEY_M]:
+			var shortcut: StringName = {KEY_O:&"equipment",KEY_K:&"construction",KEY_M:&"trail"}[event.physical_keycode]
+			open_page(shortcut)
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_G and not practice and (not paused or pages.current == &"roster"):
+			if paused:
+				resume_play()
+			else:
+				roster_species = maxi(0,active)
+				open_page(&"roster")
+			get_viewport().set_input_as_handled()
+			return
+		if pages.current == &"roster" and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
+			roster_species = event.physical_keycode-KEY_1
+			if party.has(roster_species):
+				roster_action(&"roster_deploy")
+			else:
+				open_page(&"roster")
+			get_viewport().set_input_as_handled()
+			return
 		if event.physical_keycode in [KEY_ESCAPE,KEY_TAB]:
 			toggle_pause()
 			get_viewport().set_input_as_handled()
@@ -299,13 +396,45 @@ func _input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_F9:
 			cinematic = not cinematic
 		match event.physical_keycode:
+			KEY_F1: hud.reveal()
 			KEY_E: playtest_input("interact",interact)
 			KEY_F: playtest_input("art",skill)
 			KEY_R: playtest_input("ride",ride)
 			KEY_T: playtest_input("feed",feed)
 			KEY_Q: playtest_input("switch_partner",cycle)
+			KEY_V: playtest_input("partner_order",cycle_order)
 			KEY_SPACE: playtest_input("dodge",dodge)
 			KEY_J: playtest_input("strike",strike)
+			KEY_B:
+				if tactics != null:
+					tactics.swap()
+			KEY_Z:
+				if tactics != null:
+					tactics.examine()
+			KEY_U:
+				if frontier != null and not cinematic:
+					frontier.begin_thrust()
+			KEY_Y:
+				if frontier != null:
+					tactics.toggle_ammo()
+			KEY_C:
+				if life != null and not cinematic:
+					var mined := frontier.mine() if frontier != null else ""
+					if not mined.is_empty():
+						notify(mined)
+					elif habitat == null or not habitat.try_gather():
+						notify(life.gather(self))
+			KEY_X:
+				if life != null and not cinematic:
+					notify(life.eat())
+			KEY_L:
+				if life != null and not cinematic:
+					if life.gear.has("lantern"):
+						life.daylight_lamp = not life.daylight_lamp
+						life.update_world(self)
+						notify("点亮行灯" if life.daylight_lamp else "熄灭行灯")
+					else:
+						notify("在 I 旅人行囊制作行灯。")
 
 func playtest_input(action: String, execute: Callable) -> void:
 	if playtest.enabled:
@@ -321,6 +450,7 @@ func _process(_delta: float) -> void:
 		playtest.observe_ai(self)
 
 func _physics_process(delta: float) -> void:
+	var recorded_direction := life_showcase.update(self,delta) if life_showcase != null else Vector3.ZERO
 	if menu_capture:
 		advance_menu_capture(delta)
 	if not is_instance_valid(player) or paused:
@@ -354,19 +484,27 @@ func _physics_process(delta: float) -> void:
 	focus_time = maxf(0,focus_time-delta)
 	bond_settle = maxf(0,bond_settle-delta)
 	var direction := Vector3.ZERO
-	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
+	var sprint := Input.is_physical_key_pressed(KEY_SHIFT) or (life_showcase is FrontierShowcase and life_showcase.expansion != null)
 	if demo_mode and showcase != null:
 		direction = showcase.update(delta)
 		sprint = true
 	else:
 		var turn := float(Input.is_physical_key_pressed(KEY_LEFT))-float(Input.is_physical_key_pressed(KEY_RIGHT))
 		yaw += turn*delta*2.0
-		direction = movement_input()
+		direction = movement_input() if life_showcase == null else recorded_direction
 	var ride_drive := direction.length_squared() > 0.25 and not demo_mode
 	if dodge_time > 0:
 		direction = dodge_dir
 	var duel := combat.guardian.nearby() and not mounted
+	if life != null and not mounted and life.energy < 15.0:
+		sprint = false
 	var speed := (5.35 if sprint else 3.75) if duel else (5.9 if sprint else 3.9)
+	if habitat != null and not habitat.task.is_empty():
+		direction *= 0.10
+	if frontier != null and frontier.strike_time > 0.0:
+		direction *= 0.17
+	if tactics != null and tactics.guard_holding:
+		speed *= 0.55
 	if mounted:
 		speed = [11.4,14.6,10.2,12.0,8.4,11.0][active] if sprint else [8.0,9.7,7.4,8.4,6.2,7.8][active]
 	if environment_art != null and not duel:
@@ -393,7 +531,7 @@ func _physics_process(delta: float) -> void:
 	if duel:
 		traction = 18.0 if dodge_time > 0.0 else (8.0 if direction.dot(velocity) < 0.0 else 10.5)
 	velocity = velocity.lerp(direction*speed,1.0-exp(-delta*traction))
-	if direction.length_squared() > 0.01 and not locked:
+	if direction.length_squared() > 0.01 and not locked and (frontier == null or frontier.strike_time <= 0.0):
 		player.rotation.y = lerp_angle(player.rotation.y,heading(direction),1.0-exp(-delta*13.0))
 	var floor_pos := L.grounded(companion.position if mounted else player.position)
 	var old_floor := floor_pos
@@ -430,6 +568,14 @@ func _physics_process(delta: float) -> void:
 	player.dodge_weight = lerpf(player.dodge_weight,evade,1.0-exp(-delta*23.0))
 	var rush_pose := 1.0 if rushing else (0.27 if mounted and active == 0 and velocity.length() > 7.5 else 0.0)
 	player.mount_weight = lerpf(player.mount_weight,rush_pose,1.0-exp(-delta*17.0))
+	if tactics != null:
+		tactics.tick(delta)
+		tactics.sync()
+	if frontier != null:
+		player.pike_head.visible = life.gear.has("pike")
+		player.staff_tip.visible = not player.pike_head.visible
+		var pose := 1.0-frontier.strike_time/0.38 if frontier.strike_time > 0.0 else 0.0
+		player.pike_pose = pose if frontier.strike_time > 0.0 else move_toward(player.pike_pose,0.0,delta*7.0)
 	player.animate(delta,traveled,rider_blend,combat.staff_pose(delta),recoil,board_side if boarding() else 0.0)
 	combat.trace_staff()
 	footstep_time -= delta
@@ -441,12 +587,19 @@ func _physics_process(delta: float) -> void:
 	if journey != null:
 		journey.update(self,old_floor,floor_pos,delta)
 		expedition.update(self,delta)
+		studies.update(self)
 		environment_art.update(floor_pos,t)
 	update_camera(delta)
 	update_effects(delta)
 	update_falls(delta)
 	combat.vfx.advance(delta)
-	update_hud()
+	if life != null and not cinematic:
+		life.tick(self,delta,direction.length_squared() > 0.01,sprint and not mounted)
+		if frontier != null:
+			frontier.tick(delta)
+		if habitat != null:
+			habitat.tick(delta)
+	update_hud(delta)
 	if playtest.enabled:
 		playtest.observe_resources(hp,fruit,tokens)
 		if playtest_region != hud.area.text:
@@ -720,7 +873,11 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 			var step := companion_clear_lane*3.8*delta
 			combat.move_beast(companion,companion.position+step,delta)
 		else:
-			combat.brain.step(companion,floor_pos,delta)
+			var work: Vector3 = habitat.partner_work_point() if habitat != null else Vector3.INF
+			if work.is_finite() and combat.ally_wait <= 0.0 and companion.move_age < 0.0 and not life.threatened(self):
+				combat.follow(companion,work,delta)
+			else:
+				combat.brain.step(companion,floor_pos,delta)
 		update_beast_pose(companion,delta)
 		rider_blend = 0.0
 
@@ -763,19 +920,24 @@ func camera_clearance(from: Vector3, to: Vector3, include_canopy := true) -> flo
 
 func update_wild(delta: float, floor_pos: Vector3) -> void:
 	target = null
+	imminent_threat = null
 	var closest := 12.0
+	var facing := Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
 	for beast in beasts:
-		var d := floor_pos.distance_to(beast.position)
-		beast.visible = d < 68.0
-		if d > 82.0:
+		var relative := beast.position-floor_pos
+		var distance_sq := relative.length_squared()
+		var local_wildlife := beast.id >= SPAWNS.size()
+		var visible_in_range := distance_sq < (676.0 if local_wildlife else 4624.0)
+		if beast.visible != visible_in_range:
+			beast.visible = visible_in_range
+		if distance_sq > (1024.0 if local_wildlife else 6724.0):
 			continue
-		var facing := Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
-		var approach := (beast.position-floor_pos).slide(Vector3.UP).normalized()
-		var score := d+(1.65 if facing.dot(approach) < 0.0 else 0.0)
-		if d < 12.0 and score < closest:
-			target = beast
-			closest = score
-		if d < 9 and not beast.seen:
+		if distance_sq < 144.0:
+			var score := sqrt(distance_sq)+(1.65 if facing.dot(relative) < 0.0 else 0.0)
+			if score < closest:
+				target = beast
+				closest = score
+		if distance_sq < 81.0 and not beast.seen:
 			beast.seen = true
 			if not seen.has(beast.kind):
 				seen[beast.kind] = true
@@ -784,9 +946,27 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 		if journey != null:
 			journey.look_out(self,beast,floor_pos,delta)
 		combat.update_wild(beast,floor_pos,delta)
+		if habitat != null and distance_sq < 110.0 and beast.windup > 0.0:
+			if imminent_threat == null or beast.windup < imminent_threat.windup:
+				imminent_threat = beast
 		update_beast_pose(beast,delta)
 
 func strike() -> void:
+	if habitat != null and not habitat.task.is_empty():
+		return
+	if frontier != null and frontier.strike_time > 0.0:
+		return
+	if tactics != null:
+		if tactics.weapon == "sling" and not mounted:
+			tactics.shoot()
+			return
+		tactics.stop_guard()
+		if not life.gear.has("staff"):
+			notify("用 F 发动骑乘伙伴技，或下鞍后用藤索。" if mounted else "空手 · C 采集，I 制作行木杖或藤索。")
+			return
+	if life != null and not mounted and not life.gear.has("staff"):
+		notify("空手 · C 采集枝木和砾石，I 打开行囊制杖。")
+		return
 	combat.start_staff(not demo_mode)
 
 func skill() -> void:
@@ -794,9 +974,15 @@ func skill() -> void:
 		return
 	if expedition != null and expedition.use_ability(self):
 		return
+	if tactics != null and active >= 0:
+		tactics.stop_guard()
 	combat.request_art()
 
 func damage(enemy: Beast, amount: float, direction: Vector3, force: float, source := "staff") -> void:
+	if life != null and source == "staff" and life.gear.has("reinforced"):
+		amount *= 1.2
+	if tactics != null:
+		amount = tactics.followup(enemy,amount,source)
 	var before := enemy.hp
 	enemy.hp = maxf(0,enemy.hp-amount)
 	if playtest.enabled:
@@ -840,11 +1026,21 @@ func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move :
 	if active == 4 and is_instance_valid(companion):
 		amount *= 0.68
 		playtest.emit("partner_passive",{"species":4,"effect":"damage_reduction"})
+	var impact_scale := 1.0
+	if tactics != null:
+		var unguarded := amount
+		amount = tactics.receive(amount,from,attacker,species,move)
+		impact_scale = 0.26 if amount < unguarded else 1.0
+	if life != null:
+		life.wound = minf(100.0,life.wound+amount*(0.34 if life.gear.has("cloak") else 0.44))
+	if frontier != null and amount >= 5.0:
+		frontier.strike_time = 0.0
 	hp -= amount
 	invuln = 0.50
-	recoil = [0.61,0.40,1.0,0.52,0.75,0.46][species]
-	knock = from*float([3.2,2.0,5.2,3.6,4.2,2.8][species])
-	play_sound("hurt_stone" if species == 2 else "hurt_light")
+	recoil = float([0.61,0.40,1.0,0.52,0.75,0.46][species])*impact_scale
+	knock = from*float([3.2,2.0,5.2,3.6,4.2,2.8][species])*impact_scale
+	if impact_scale == 1.0:
+		play_sound("hurt_stone" if species == 2 else "hurt_light")
 	var hit_seq := 0
 	if playtest.enabled:
 		hit_seq = playtest.emit("damage",{"source":move,"attacker":attacker,"attack_id":attack_id,"species":species,
@@ -869,6 +1065,9 @@ func nearby_shrine() -> int:
 
 func interact() -> void:
 	var focus := Interactions.choose(self)
+	if habitat != null and habitat.allows_station(focus):
+		if habitat.interact():
+			return
 	if playtest.enabled:
 		playtest.emit("interaction",{"verb":str(focus.get("verb","none")),"target":focus.get("index",-1),
 			"status":"unavailable" if focus.is_empty() or not focus.problem.is_empty() else "selected",
@@ -879,8 +1078,17 @@ func interact() -> void:
 		notify(focus.problem)
 	else:
 		match focus.verb:
-			&"shrine": attune(focus.index)
-			&"trace": journey.collect(self,focus.index)
+			&"shrine":
+				var existed := seals.has(focus.index)
+				attune(focus.index)
+				if life != null and not existed and seals.has(focus.index):
+					life.record("点亮 "+L.REGIONS[focus.index])
+			&"trace":
+				journey.collect(self,focus.index)
+				if tactics != null:
+					var species: int = [0,0,-1,1,2,-1,3,3,4,4,5,5][focus.index]
+					if species >= 0:
+						tactics.learn(species,Field.TRACK,"由兽迹辨认 "+Beast.NAMES[species])
 			&"bond": attempt_bond()
 
 func attempt_bond() -> void:
@@ -901,9 +1109,13 @@ func attempt_bond() -> void:
 		gain_xp(species,2)
 	else:
 		party[species] = {"level":1,"xp":0,"bond":1}
+	if life != null:
+		life.record("与 "+Beast.NAMES[species]+" 结契")
 	if target.id == 8:
 		victory = true
 	claimed[target.id] = true
+	if habitat != null:
+		habitat.retire(target.id)
 	seen[species] = true
 	var first := active < 0
 	var bonded := target
@@ -931,6 +1143,10 @@ func attempt_bond() -> void:
 		journey.show("尾火不再戒备。靠近烛尾狐，按 R 上鞍。",5.2)
 
 func remove_beast(enemy: Beast, knocked_out := false) -> void:
+	if habitat != null:
+		habitat.retire(enemy.id)
+	if frontier != null:
+		frontier.casts.erase(enemy.id)
 	combat.vfx.update_mark(enemy,0.0)
 	combat.vfx.cancel_tell(enemy)
 	beasts.erase(enemy)
@@ -990,6 +1206,17 @@ func attune(index: int) -> void:
 		pages.feedback("归墟门驿火已点亮 · 续程已保存")
 
 func retreat() -> void:
+	if habitat != null:
+		habitat.task.clear()
+	if frontier != null:
+		frontier.reset_combat()
+	if tactics != null:
+		tactics.reset_transient()
+	if life != null:
+		life.energy = maxf(life.energy,50.0)
+		life.wound = minf(life.wound,35.0)
+		life.minute += 75.0
+		life.record("在驿火旁醒来")
 	combat.guardian.reset_transient()
 	player.position = L.grounded(L.SHRINES[checkpoint]+Vector3(0,0,4))
 	hp = 100
@@ -1012,6 +1239,10 @@ func retreat() -> void:
 			beast.windup = 0.0
 			beast.recovery = 0.0
 			beast.cooldown = 2.5
+			beast.wild_engaged = false
+			beast.wild_memory = 0.0
+			beast.wild_provoked = false
+			beast.wild_intent = "roam"
 	notify("驿火把你唤回 · 旅程继续",3.6)
 
 func shrine_guard(at: Vector3) -> bool:
@@ -1065,15 +1296,35 @@ func cycle() -> void:
 		var k := posmod(active+i,6)
 		if party.has(k):
 			if k != active:
-				if mounted:
-					if begin_boarding(false):
-						queued_partner = k
-					return
-				set_companion(k)
-				notify(Beast.NAMES[k]+" · 出战")
+				request_companion(k)
 			elif journey != null:
 				notify("只有一只已结契的伙伴。")
 			return
+
+func request_companion(species: int) -> void:
+	if not party.has(species) or species == active:
+		return
+	if boarding():
+		notify("完成上下鞍后再换伙伴。")
+		return
+	if mounted:
+		if begin_boarding(false):
+			queued_partner = species
+		return
+	set_companion(species)
+	notify(Beast.NAMES[species]+" · 出战")
+
+func cycle_order() -> void:
+	if active < 0 or practice:
+		return
+	change_order(active)
+	notify(Beast.NAMES[active]+" · "+Studies.ORDERS[studies.order(active)])
+
+func change_order(species: int) -> void:
+	studies.orders[species] = studies.next_order(species)
+	if species == active:
+		combat.brain.next_plan = 0.0
+	playtest.emit("partner_order",{"species":species,"order":Studies.ORDERS[studies.order(species)]})
 
 func ride() -> void:
 	begin_boarding(not mounted)
@@ -1082,8 +1333,9 @@ func boarding() -> bool:
 	return board_t >= 0.0
 
 func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector3]) -> bool:
+	var floor_height := L.elevation(at.x,at.z)
 	for sphere in Space.body(at,heading_y,kind):
-		if not Space.clear(sphere,sphere.y,obstacles):
+		if not Space.clear(sphere,sphere.y,obstacles) or absf(L.elevation(sphere.x,sphere.z)-floor_height) > 0.96+sphere.y*0.25:
 			return false
 	return true
 
@@ -1253,7 +1505,7 @@ func notify(message: String, seconds := 2.6) -> void:
 	hud.show_toast(message)
 	toast_time = seconds
 
-func update_hud() -> void:
+func update_hud(delta := 0.0) -> void:
 	hud.view.visible = not cinematic and not paused and not hide_combat_hud
 	if toast_time > 0.0:
 		hud.show_toast(toast_message)
@@ -1277,7 +1529,9 @@ func update_hud() -> void:
 		hud.objective.text = "骑乘向东，点亮听岚台"
 	else:
 		hud.objective.text = "深入归墟门，挑战裂碑狰"
-	if not victory or not seals.has(3):
+	if journey != null and party.has(studies.tracked) and not practice:
+		hud.waypoint.text = "观察 · %s" % direction_to(studies.location(self,studies.tracked))
+	elif not victory or not seals.has(3):
 		var destination: Vector3 = L.SHRINES[3] if victory or seals.has(2) else L.SHRINES[2]
 		if party.is_empty() and is_instance_valid(target):
 			destination = target.position
@@ -1285,13 +1539,27 @@ func update_hud() -> void:
 			destination = SPAWNS[0]
 		if journey != null:
 			destination = route_target[1]
-		var offset := destination-player.position
-		var bearings := ["北","东北","东","东南","南","西南","西","西北"]
-		var direction: String = bearings[posmod(roundi(atan2(offset.x,-offset.z)/(PI/4.0)),8)]
-		hud.waypoint.text = "%s   ·   %d 米" % [direction,roundi(Vector2(offset.x,offset.z).length())]
+		hud.waypoint.text = direction_to(destination)
 	else:
-		hud.waypoint.text = "已完成雾谷之旅"
+		hud.waypoint.text = "终章已完成" if seals.has(6) else direction_to(route_target[1]) if not route_target.is_empty() else ""
 	hud.resources.text = "契印 %d   灵果 %d" % [tokens,fruit]
+	if life != null:
+		hud.survival.text = life.condition()+"\n"+life.stamp()+"  ·  I 行囊"
+		if tactics != null:
+			hud.field_reticle.visible = tactics.weapon == "sling" and not mounted
+			hud.survival.text += "\n"+tactics.weapon_name()+"  ·  B 换武  Z 观察"
+			if frontier != null and frontier.ore_site() >= 0:
+				hud.survival.text += "\nC 开采铁脉"
+			if tactics.guard_holding:
+				hud.survival.text += "\n护臂格挡中"
+			elif tactics.opening > 0.0:
+				hud.survival.text += "\n空当 · J 追击 / F 协同"
+		if not journey_goal_visible:
+			hud.objective.text = ""
+			hud.waypoint.text = ""
+		elif not life.gear.has("staff") and not life.gear.has("sling") and party.is_empty():
+			hud.objective.text = "采集材料，制作行杖或藤索" if tactics != null else "采集枝木与砾石，制作第一把行木杖"
+			hud.waypoint.text = direction_to(L.START)
 	hud.health.value = hp
 	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
 	hud.status.text = "驿火 %d / 7" % seals.size()
@@ -1321,32 +1589,109 @@ func update_hud() -> void:
 	elif not close_target and Routes.in_crosswind(player.position):
 		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
 	elif is_instance_valid(target):
-		var ratio: float = target.hp/Beast.HEALTH[target.kind]
-		var hint := "左键 / J 杖击"
-		var title: String = Beast.NAMES[target.kind]
-		if target.ember_mark > 0.0:
+		var focus_beast := imminent_threat if verb != &"bond" and is_instance_valid(imminent_threat) else target
+		var ratio: float = focus_beast.hp/Beast.HEALTH[focus_beast.kind]
+		var hint := "J 投石 · B 换行杖" if tactics != null and tactics.weapon == "sling" and not mounted else "左键 / J 杖击"
+		var title: String = Beast.NAMES[focus_beast.kind]
+		if focus_beast.ember_mark > 0.0:
 			hint = "J  杖击引爆余烬"
 			title += " · 余烬"
-		if target.id == 8:
-			hint = combat.guardian.hint(target)
-		elif target.windup > 0:
-			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点","驳将突进 · 侧向闪避","旋龟将旋甲 · 离开水环","白泽金瞳蓄光 · 横向脱离"][target.kind]
+		if focus_beast.id == 8:
+			hint = combat.guardian.hint(focus_beast)
+		elif focus_beast.windup > 0:
+			hint = ["狐将扑击 · 横向闪避","鹿角引风 · 离开风线","裂碑狰将踏落 · 离开落点","驳将突进 · 侧向闪避","旋龟将旋甲 · 离开水环","白泽金瞳蓄光 · 横向脱离"][focus_beast.kind]
+		if habitat != null and focus_beast.id != 8:
+			if frontier.casts.has(focus_beast.id):
+				hint = "尾火离地 · 走出锁定落点"
+			elif focus_beast.windup > 0.0:
+				hint = combat.WildEcology.CUES[focus_beast.kind]
+			elif focus_beast.wild_intent == "watch" and focus_beast.wild_notice > 0.1:
+				hint = "受到注视 · 放慢脚步或绕开"
 		if verb == &"bond":
 			if focus.problem.is_empty():
-				hint = "E 趁落地结契" if target.kind == 0 else "E 结契"
-			elif ratio <= 0.43 and target.windup <= 0.0 and target.id != 8:
+				hint = "E 趁落地结契" if focus_beast.kind == 0 else "E 结契"
+			elif ratio <= 0.43 and focus_beast.windup <= 0.0 and focus_beast.id != 8:
 				hint = focus.problem
 		hud.show_target(title,hint,ratio)
 	else:
 		hud.show_target("","",-1)
+	if habitat != null:
+		var strained := life.energy < 42.0 or life.satiety < 38.0 or life.wound >= 16.0 or life.night() > 0.72
+		var danger := tactical_camera() or life.threatened(self) or is_instance_valid(imminent_threat)
+		hud.update_context(delta,danger,strained,mounted,studies.tracked >= 0)
 
 func toggle_pause() -> void:
 	match pages.current:
 		&"": open_page(&"pause")
-		&"pause": resume_play()
+		&"pause", &"roster": resume_play()
 		&"confirm", &"guide", &"journal", &"settings": open_page(parent_page)
+		&"life": resume_play()
+		&"trail": open_page(&"life")
+		&"create": cancel_creator()
+
+func direction_to(destination: Vector3) -> String:
+	var offset := destination-player.position
+	var bearings := ["北","东北","东","东南","南","西南","西","西北"]
+	var direction: String = bearings[posmod(roundi(atan2(offset.x,-offset.z)/(PI/4.0)),8)]
+	return "%s   ·   %d 米" % [direction,roundi(Vector2(offset.x,offset.z).length())]
+
+func roster_data() -> Dictionary:
+	var entries: Array[String] = []
+	for species in Beast.NAMES.size():
+		if party.has(species):
+			var record: Dictionary = party[species]
+			entries.append("%s  Lv.%d%s" % [Beast.NAMES[species],record.level," · 同行" if active == species else ""])
+		else:
+			entries.append("%s · 未结契" % Beast.NAMES[species] if seen.has(species) else "未发现的异兽")
+	var species := roster_species
+	var owned := party.has(species)
+	var title: String = Beast.NAMES[species] if owned or seen.has(species) else "未发现的异兽"
+	var clue: String = Studies.CLUES[species] if owned else "观察并结契后，可在这里安排行动。"
+	return {
+		"entries":entries, "selected":species, "title":title, "owned":owned, "active":active == species,
+		"use":Studies.USES[species] if owned else "",
+		"order":Studies.ORDERS[studies.order(species)], "next_order":Studies.ORDERS[studies.next_order(species)],
+		"clue":clue, "tracked":studies.tracked == species, "observed":studies.observed.has(species),
+		"trained":studies.trained.has(species), "at_fire":seals.has(nearby_shrine()),
+		"fruit":fruit, "count":studies.observed.size(),
+	}
+
+func roster_action(action: StringName) -> void:
+	var command := String(action).trim_prefix("roster_")
+	if command.is_valid_int():
+		roster_species = clampi(int(command),0,Beast.NAMES.size()-1)
+		open_page(&"roster")
+		return
+	var species := roster_species
+	if not party.has(species):
+		return
+	var message := ""
+	match command:
+		"deploy":
+			resume_play()
+			request_companion(species)
+			return
+		"order":
+			change_order(species)
+		"track":
+			if not studies.observed.has(species):
+				studies.tracked = -1 if studies.tracked == species else species
+				playtest.emit("companion_study",{"species":species,"status":"tracked" if studies.tracked == species else "untracked"})
+		"train":
+			if studies.observed.has(species) and not studies.trained.has(species) and seals.has(nearby_shrine()) and fruit > 0:
+				fruit -= 1
+				studies.trained[species] = true
+				studies.orders[species] = Studies.Order.GUARD
+				if species == active:
+					combat.brain.next_plan = 0.0
+				playtest.emit("companion_study",{"species":species,"status":"trained","cost_fruit":1})
+				message = "已学会护卫，现为该伙伴的行动指令。"
+	open_page(&"roster")
+	pages.feedback(message)
 
 func open_page(name: StringName) -> void:
+	if tactics != null:
+		tactics.stop_guard()
 	playtest.emit("page",{"from":str(pages.current),"page":str(name)})
 	if name == &"complete":
 		playtest.end_play("complete")
@@ -1365,6 +1710,11 @@ func open_page(name: StringName) -> void:
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes, "finale":seals.has(6),
+		"roster":roster_data() if name == &"roster" else {},
+		"life":life if name in [&"life",&"trail",&"equipment",&"construction",&"craft",&"site_bench",&"site_fire",&"site_bed",&"site_kiln",&"site_box"] else null, "world_life":life != null,
+		"goal_visible":journey_goal_visible,
+		"tactics":tactics, "frontier":frontier, "habitat":habitat,
+		"profile":Life.default_profile() if name == &"create" else {},
 	})
 	if name == &"title":
 		var focus := L.grounded(Vector3(-5.5,0,-0.7))+Vector3.UP*1.5
@@ -1377,20 +1727,35 @@ func page_action(action: StringName) -> void:
 	if preparing_camera:
 		return
 	playtest.emit("page_action",{"action":str(action),"page":str(pages.current)})
+	if pages.current == &"roster" and String(action).begins_with("roster_"):
+		roster_action(action)
+		return
+	if habitat != null and String(action).begins_with("station_"):
+		station_action(String(action).trim_prefix("station_"))
+		return
+	if life != null and String(action).begins_with("life_"):
+		life_action(String(action).trim_prefix("life_"))
+		return
 	match action:
+		&"life", &"trail", &"equipment", &"craft", &"construction": open_page(action)
+		&"create_cancel": cancel_creator()
+		&"create_begin": start_new_journey(pages.creator_profile())
 		&"practice":
 			playtest.end_play("enter_practice")
 			get_tree().set_meta(ENTER_PRACTICE,true)
 			get_tree().reload_current_scene()
 		&"new":
 			if pages.current == &"title" and not has_saved:
-				start_new_journey()
+				begin_creator()
 			else:
 				parent_page = pages.current
 				open_page(&"confirm")
-		&"restart": start_new_journey()
+		&"restart": begin_creator()
 		&"continue", &"resume": resume_play()
 		&"back": open_page(parent_page)
+		&"roster":
+			roster_species = maxi(0,active)
+			open_page(&"roster")
 		&"guide", &"journal", &"settings":
 			parent_page = pages.current
 			open_page(action)
@@ -1442,9 +1807,86 @@ func resume_play() -> void:
 		update_camera(0.0,true)
 		notify("沿山径寻找烛尾狐 · Tab 打开手札" if active < 0 else "旅程继续 · "+Beast.NAMES[active],3.0)
 
-func start_new_journey() -> void:
+func station_action(action: String) -> void:
+	var current: StringName = pages.current
+	if action in ["equip_staff","equip_sling"]:
+		var requested := action.trim_prefix("equip_")
+		if life.gear.has(requested):
+			tactics.weapon = requested
+			tactics.sync()
+		open_page(current)
+		return
+	if action.begins_with("put_") or action.begins_with("take_"):
+		var receipt := frontier.action(action)
+		open_page(current)
+		pages.feedback(receipt)
+		return
+	if action in ["commission","claim"]:
+		var receipt := habitat.commission() if action == "commission" else habitat.claim_work()
+		open_page(current)
+		pages.feedback(receipt)
+		return
+	if life.blocked(self):
+		pages.feedback("离开战斗并下鞍后再操作。")
+		return
+	resume_play()
+	if action in ["char","iron","collect","pike","sharp","roof"]:
+		habitat.start_task("forge",action,0.66,"craft")
+	elif action.begins_with("make_"):
+		habitat.start_task("craft",action.trim_prefix("make_"),0.68,"craft")
+	elif action in ["sleep","rest"]:
+		habitat.start_task("rest",action == "sleep",1.10 if action == "sleep" else 0.70,"bed")
+	elif action in ["pitch","kiln"]:
+		habitat.start_task("build",action,0.82,"craft")
+
+func life_action(action: String) -> void:
+	var result := ""
+	match action:
+		"eat": result = life.eat()
+		"rest": result = life.rest(self,false)
+		"sleep": result = life.rest(self,true)
+		"camp": result = life.pitch(self)
+		"workshop":
+			open_page(&"workshop")
+			return
+		"goal":
+			journey_goal_visible = not journey_goal_visible
+			result = "章节目标已重新显示" if journey_goal_visible else "自由旅行 · 已隐藏章节指引"
+		"mark":
+			var note := pages.trail_note()
+			if note.is_empty():
+				pages.feedback("写下想记录的事情。")
+				return
+			result = life.mark(self,note)
+	if action.begins_with("make_"):
+		var item := action.trim_prefix("make_")
+		result = life.make(self,item)
+		if tactics != null and life.gear.has(item):
+			tactics.select_new(item)
+	if frontier != null and action.begins_with("work_"):
+		result = frontier.action(action.trim_prefix("work_"))
+	var page := pages.current
+	open_page(page)
+	pages.feedback(result)
+
+func begin_creator() -> void:
+	if life == null:
+		start_new_journey()
+		return
+	creator_parent = pages.current
+	open_page(&"create")
+
+func cancel_creator() -> void:
+	open_page(creator_parent)
+
+func start_new_journey(profile: Dictionary = {}) -> void:
 	var data := {"version":1,"position":[L.START.x,L.START.z],"party":{},"seen":[],"claimed":[],
 		"seals":[0],"active":-1,"fruit":4,"tokens":6,"hp":100,"checkpoint":0,"victory":false}
+	if life != null:
+		var fresh_life := Life.new()
+		fresh_life.profile = Life.normalize_profile(profile)
+		fresh_life.record("空手从驿火渡启程")
+		data["life"] = fresh_life.pack()
 	if not write_journey(data,"new_journey"):
 		pages.feedback("无法创建旅程，当前存档仍保留。")
 		return
@@ -1522,6 +1964,16 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 	if journey != null:
 		data["valley"] = journey.pack()
 		data["expedition"] = expedition.pack()
+		data["studies"] = studies.pack()
+	if life != null:
+		data["life"] = life.pack()
+		data["show_goal"] = journey_goal_visible
+	if tactics != null:
+		data["field"] = tactics.pack()
+	if frontier != null:
+		data["frontier"] = frontier.pack()
+	if habitat != null:
+		data["habitat"] = habitat.pack()
 	var ok := write_journey(data,reason)
 	has_saved = has_saved or ok
 	if announce:
@@ -1529,13 +1981,21 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 	return ok
 
 func save_path() -> String:
+	if life_showcase is WildShowcase:
+		return "user://wild-v07-capture.json"
+	if life_showcase is ValleyShowcase:
+		return "user://valley-v07-capture.json"
+	if life_showcase is FrontierShowcase:
+		return "user://world-frontier-capture.json"
+	if life_showcase != null:
+		return "user://world-depth-capture.json" if life_showcase is DepthShowcase else "user://world-life-capture.json"
 	if get_tree().has_meta(&"page_test"):
 		return TEST_SAVE
 	if menu_capture:
 		return MENU_SAVE
 	if not slice_capture_slot.is_empty():
 		return slice_capture_slot
-	return DEMO_SAVE if demo_mode else SAVE
+	return DEMO_SAVE if demo_mode else (WORLD_SAVE if life != null else SAVE)
 
 func write_journey(data: Dictionary, reason := "gameplay") -> bool:
 	var path := save_path()
@@ -1567,6 +2027,11 @@ func pack_keys(source: Dictionary) -> Dictionary:
 
 func load_game() -> bool:
 	var path := save_path()
+	if path == WORLD_SAVE and not FileAccess.file_exists(path):
+		for previous in [WORLD_V06_SAVE,WORLD_V05_SAVE,WORLD_V04_SAVE,WORLD_V03_SAVE,WORLD_PREVIOUS_SAVE,SAVE]:
+			path = previous
+			if FileAccess.file_exists(previous):
+				break
 	if path == SAVE and not FileAccess.file_exists(path):
 		path = COMBAT_SAVE if FileAccess.file_exists(COMBAT_SAVE) else PREVIOUS_SAVE
 	if not FileAccess.file_exists(path):
@@ -1614,6 +2079,21 @@ func load_game() -> bool:
 	if journey != null:
 		journey.restore(data.get("valley",{}))
 		expedition.restore(data.get("expedition",{}))
+		var study_data = data.get("studies",{})
+		studies.restore(study_data if study_data is Dictionary else {},party)
+	if life != null:
+		var layer = data.get("life",{})
+		life.restore(layer if layer is Dictionary else {},not data.has("life"))
+		if tactics != null:
+			var field = data.get("field",{})
+			tactics.restore(field if field is Dictionary else {})
+		if frontier != null:
+			var production = data.get("frontier",{})
+			frontier.restore(production if production is Dictionary else {})
+		if habitat != null:
+			var region_data = data.get("habitat",{})
+			habitat.restore(region_data if region_data is Dictionary else {})
+		journey_goal_visible = bool(data.get("show_goal",true))
 	playtest.save_result("load",path,"ok",revision)
 	return true
 

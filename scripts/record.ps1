@@ -5,6 +5,7 @@ param(
     [switch]$MenuShowcase,
     [switch]$Portrait,
     [switch]$Expansion,
+    [switch]$Studies,
     [string]$Game
 )
 
@@ -52,7 +53,9 @@ window/stretch/mode="viewport"
         throw
     }
 }
-if ($Expansion) {
+if ($Studies) {
+    $options += "--expansion-showcase", "--study-showcase"
+} elseif ($Expansion) {
     $options += "--expansion-showcase"
 } elseif ($MenuShowcase) {
     $options += "--menu-showcase"

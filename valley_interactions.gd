@@ -54,7 +54,7 @@ static func choose(world: Node3D) -> Dictionary:
 		return {}
 	var problem := bond_problem(world)
 	var shrine: int = shrine_at(world) if world.journey != null else world.nearby_shrine()
-	var guardian: bool = is_instance_valid(world.target) and world.target.id == 8
+	var guardian: bool = is_instance_valid(world.target) and (world.target.id == 8 or (world.target.id == 21 and not world.seals.has(6)))
 	if guardian and problem.is_empty():
 		return {"verb":&"bond","problem":""}
 	if shrine >= 0:

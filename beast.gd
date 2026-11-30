@@ -3,6 +3,7 @@ extends Node3D
 const F = preload("res://forms.gd")
 const Fox = preload("res://candle_fox.gd")
 const Steps = preload("res://ground_steps.gd")
+var framing_meshes: Array[Node] = []
 const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰", "丹鬃驳", "鉴渊旋龟", "建木白泽"]
 const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩", "中曲 · 食虎", "怪水 · 玄甲", "东望 · 通晓"]
 const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。", "取意中曲之驳。白身黑尾，独角能御虎豹；结契后杖击更重。", "取意怪水旋龟。鸟首虺尾，玄甲藏潮；同行可减免伤害。", "取意白泽通晓万物。金瞳识灵，能映出附近未察的兽迹。"]
@@ -64,6 +65,17 @@ var flight := 0.0
 var turn_lean := 0.0
 var drive := 0.0
 var transient_load := 0.0
+var wild_intent := "roam"
+var wild_notice := 0.0
+var wild_engaged := false
+var wild_provoked := false
+var wild_committed := false
+var wild_memory := 0.0
+var wild_known := Vector3.ZERO
+var wild_last_hp := INF
+var wild_turn := 0.0
+var wild_side := 1.0
+var wild_blocked := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -148,6 +160,7 @@ func build(species: int, companion := false) -> void:
 		add_tack()
 
 func add_tack() -> void:
+	framing_meshes.clear()
 	if is_instance_valid(fox):
 		fox.add_tack(fox.socket)
 		return
@@ -157,6 +170,11 @@ func add_tack() -> void:
 	F.oval(saddle,Vector3(0,-0.015,-0.02),Vector3(0.48,0.088,0.43),leather)
 	for side in [-1.0,1.0]:
 		F.arc(saddle,[Vector3(side*0.31,-0.03,-0.24),Vector3(side*0.37,0.06,-0.61),Vector3(side*0.30,0.18,-0.94)],0.025,leather)
+
+func camera_parts() -> Array[Node]:
+	if framing_meshes.is_empty():
+		framing_meshes = find_children("*","MeshInstance3D",true,false)
+	return framing_meshes
 
 func animate(delta: float) -> void:
 	stepper.sample(self,delta)
@@ -178,6 +196,11 @@ func animate(delta: float) -> void:
 	brace_pose = move_toward(brace_pose,0.0,delta*1.95)
 	rig.position.x = recoil_axis.x*recoil_amount*0.23
 	rig.position.z = recoil_axis.z*recoil_amount*0.26
+	if not owned and id != 8 and wild_intent != "roam":
+		var attentive := wild_intent in ["watch","brace","pursue","flank","search"]
+		vigilance = move_toward(vigilance,0.68 if attentive else 0.0,delta*3.0)
+		attention = move_toward(attention,wild_turn*0.36 if attentive else 0.0,delta*3.0)
+		wild_turn = move_toward(wild_turn,0.0,delta*4.2)
 	var anticipation := move_phase if move_phase >= 0.0 else 0.0
 	var follow_through := -move_phase if move_phase < 0.0 else 0.0
 	if is_instance_valid(fox):
@@ -225,6 +248,24 @@ func animate(delta: float) -> void:
 		head.rotation.y = anticipation*0.56-follow_through*0.61
 	else:
 		rig.rotation.y = 0.0
+	if not owned and id != 8:
+		head.rotation.y += attention*(1.0-maxf(anticipation,follow_through))
+		rig.rotation.z += 0.075*attention
+		if wild_committed:
+			match kind:
+				3:
+					rig.position.y -= anticipation*0.38
+					rig.rotation.x -= anticipation*0.32
+					head.rotation.x += anticipation*0.30-follow_through*0.31
+				4:
+					rig.position.y -= anticipation*0.57
+					rig.rotation.x -= anticipation*0.43
+					rig.rotation.y += follow_through*0.52
+					head.rotation.x += anticipation*0.48
+				5:
+					rig.position.y -= anticipation*0.39
+					rig.rotation.x -= anticipation*0.28
+					head.rotation.x += anticipation*0.40-follow_through*0.24
 	var body_load := sin(PI*clampf(transient_load,0.0,1.0)*0.78)
 	rig.position.y += flight*0.53-body_load*(0.17 if deer else 0.27)-absf(drive)*0.14-0.095-stride*(0.052 if deer else 0.085)
 	rig.position.z += drive*0.18+(anticipation*0.14 if guard_style == 2 else 0.0)
