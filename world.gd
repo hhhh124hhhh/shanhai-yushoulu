@@ -1923,7 +1923,10 @@ func resume_play() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
 	if from_title:
 		update_camera(0.0,true)
-		notify("沿山径寻找烛尾狐 · Tab 打开手札" if active < 0 else "旅程继续 · "+Beast.NAMES[active],3.0)
+		# The entry fades resume after _ready, so this line would land on top of the
+		# ladder's own first announcement. The ladder owns guidance while it runs.
+		if tutorial == null:
+			notify("沿山径寻找烛尾狐 · Tab 打开手札" if active < 0 else "旅程继续 · "+Beast.NAMES[active],3.0)
 
 func station_action(action: String) -> void:
 	var current: StringName = pages.current

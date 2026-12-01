@@ -7,18 +7,27 @@ extends "res://scripts/check_gameplay_regressions.gd"
 
 const LIMIT := 120.0
 
+var capture := ""
+var dumping := false
+var frames := 0
+
 func _run() -> void:
+	capture = capture_dir()
+	if not capture.is_empty():
+		DirAccess.make_dir_recursive_absolute(capture)
+		physics_frame.connect(dump_frame)
 	if FileAccess.file_exists(SAVE):
 		push_error("A fresh test profile is required.")
 		quit(2)
 		return
 	await open_title()
+	dumping = not capture.is_empty()
 	if not check(game.pages.actions.has(&"tutorial"),"title offers the two-minute ladder"):
 		await report()
 		return
 	await enter_ladder()
-	if not check(is_instance_valid(game.tutorial) and game.hud.objective.text.contains("教学 1/6"),
-			"ladder opens on the walking rung"):
+	var opened := await wait_line("教学 1/6")
+	if not check(opened and is_instance_valid(game.tutorial),"ladder opens on the walking rung"):
 		await report()
 		return
 	await glide(L.START+Vector3(0,0,16),1.5,60)
@@ -55,6 +64,34 @@ func _run() -> void:
 		"hp":game.hp,"staff":game.life.gear.has("staff"),"fox":game.party.has(0),"mounted":game.mounted}))
 	check(game.tutorial.done and clock <= LIMIT,"the whole ladder fits inside two minutes")
 	await report()
+
+# A rendered window needs a few seconds of intro before the objective line is
+# written, so the harness waits for the ladder text instead of counting frames.
+# The windowed run is the only way to see the real pixels, and a desktop capture
+# gets buried under whatever else is open, so the harness writes the rendered
+# viewport out itself and ffmpeg stitches it afterwards.
+func capture_dir() -> String:
+	for value in OS.get_cmdline_user_args():
+		if value.begins_with("--capture="):
+			return value.trim_prefix("--capture=")
+	return ""
+
+func dump_frame() -> void:
+	if not dumping:
+		return
+	frames += 1
+	if frames % 2 != 0 or not is_instance_valid(game):
+		return
+	var image: Image = game.get_viewport().get_texture().get_image()
+	image.save_jpg(capture+"/f%06d.jpg" % int(frames/2))
+
+func wait_line(needle: String) -> bool:
+	for i in range(300):
+		if is_instance_valid(game) and is_instance_valid(game.tutorial) and game.hud.objective.text.contains(needle):
+			return true
+		await ticks(1)
+	print("LINE WAIT stuck toast=",game.hud.toast.text," objective=",game.hud.objective.text)
+	return false
 
 func enter_ladder() -> void:
 	await ticks(4)
