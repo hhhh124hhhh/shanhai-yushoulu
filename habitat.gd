@@ -8,6 +8,7 @@ const LABELS := {
 	"tree":"赤叶树","rock":"岩脉","brush":"伏地药丛","berry":"野果灌木","reed":"岸边芦苇",
 	"bed":"铺盖","bench":"手作台","fire":"灶火","kiln":"土炉","box":"储箱"
 }
+const BED_REACH := 1.35
 const RESOURCE_ANCHORS := [
 	[Vector3(5,0,20),Vector3(7.3,0,23.5),Vector3(6,0,5),Vector3(-2,0,25)],
 	[Vector3(-13,0,-18),Vector3(-32,0,-15),Vector3(-15,0,-29),Vector3(-29,0,-34)],
@@ -295,10 +296,32 @@ func station_obstacles(at: Vector3) -> Array[Vector3]:
 
 func allows_station(focus: Dictionary) -> bool:
 	if focus.get("verb") == &"shrine":
-		# The HUD names the shrine as the target, so E must act on it. Without
-		# this, standing between the first torch and its bed opens the bed page.
-		return not focus.get("problem","").is_empty() and host.seals.has(int(focus.get("index",-1)))
+		# Every regional camp is built inside its wayfire ring, so the torch cannot
+		# simply own the E: the bench would become unusable and a resting traveler
+		# could never lie down. An unlit or blocked torch still takes the press, and
+		# once the fire is burning only the work you are actually at outranks it.
+		if not focus.get("problem","").is_empty():
+			return true
+		if not host.seals.has(int(focus.get("index",-1))):
+			return false
+		return station_over_torch(Land.SHRINES[int(focus.get("index",-1))])
 	return focus.get("verb") not in [&"bond",&"trace"] or not focus.get("problem","").is_empty()
+
+func station_over_torch(shrine: Vector3) -> bool:
+	var station := nearest_station(host.player.position)
+	if station.is_empty():
+		return false
+	# The hearth cooks for the whole camp, but a traveler standing in its ring is
+	# standing at the wayfire first; meals stay craftable at the 听澜 camp and the
+	# wagon, and the bed only answers someone already lying on it.
+	if station.kind == "fire":
+		return false
+	var at: Vector3 = station.node.global_position if station.has("node") else station.at
+	var ground: Vector3 = Land.grounded(host.player.position)
+	var gap := ground.distance_squared_to(Land.grounded(at))
+	if station.kind == "bed" and gap > BED_REACH * BED_REACH:
+		return false
+	return gap < ground.distance_squared_to(Land.grounded(shrine))
 
 func update_focus() -> void:
 	var at: Vector3 = host.player.position

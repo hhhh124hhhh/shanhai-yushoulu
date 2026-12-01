@@ -1635,6 +1635,8 @@ func update_hud(delta := 0.0) -> void:
 			hint = focus.problem
 			if index == 3 and tactical_camera():
 				hint += "\n"+combat.guardian.hint(target)
+		elif habitat != null and habitat.station_over_torch(L.SHRINES[index]):
+			hint = "已燃  ·  E "+String(Habitat.LABELS[habitat.nearest_station(player.position).kind])
 		hud.show_target(L.REGIONS[index],hint,-1)
 	elif verb == &"trace":
 		hud.show_target(Journey.TRACE_NAMES[focus.index],"E  察看兽迹",-1)

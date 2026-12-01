@@ -28,6 +28,8 @@ var field_resting := false
 var field_return := Vector3.INF
 var field_dismounted := false
 var opening_report := 0.0
+var field_leg_key := ""
+var field_clock := 0.0
 
 func fox(game: Node3D) -> Vector3:
 	if clock > opening_report and not game.party.has(0):
@@ -63,8 +65,13 @@ func update(game: Node3D, delta: float) -> Vector3:
 	if not field_return.is_finite():
 		field_return = game.player.position
 		field_dismounted = game.mounted
+	var leg_key := "%d-%d" % [region,leg]
+	if leg_key != field_leg_key:
+		field_leg_key = leg_key
+		field_clock = 0.0
 	clock += delta
-	if clock > 52.0:
+	field_clock += delta
+	if field_clock > 52.0:
 		fail(game,"Regional work route timed out: %d, leg=%d at %s" % [region,leg,game.player.position])
 		return Vector3.ZERO
 	if game.boarding():
