@@ -55,12 +55,21 @@ func _init(host: Node3D) -> void:
 	world.add_child(brain)
 
 func blockers(at: Vector3, omit: Node3D, include_player := true) -> Array[Vector3]:
+	var result := scenery(at)
+	result.append_array(bodies(at,omit,include_player))
+	return result
+
+func scenery(at: Vector3) -> Array[Vector3]:
 	var result: Array[Vector3] = []
 	for obstacle in world.spatial_obstacles:
 		if Space.flat(at-obstacle).length_squared() < 49.0:
 			result.append(obstacle)
 	if world.habitat != null:
 		result.append_array(world.habitat.station_obstacles(at))
+	return result
+
+func bodies(at: Vector3, omit: Node3D, include_player := true) -> Array[Vector3]:
+	var result: Array[Vector3] = []
 	for beast in world.beasts:
 		if beast != omit and absf(beast.position.y-at.y) < 2.4 and Space.flat(at-beast.position).length_squared() < 49.0:
 			result.append_array(Space.body(beast.position,beast.rotation.y,beast.kind))
@@ -107,6 +116,16 @@ func move_beast(beast: Beast, goal: Vector3, delta: float) -> void:
 	var moved := body_move(before,goal,beast.rotation.y,beast.kind,blockers(before,beast))
 	beast.position = Land.grounded(moved)
 	beast.moving = Space.flat(moved-before).length()/maxf(delta,0.001)
+
+func body_release(at: Vector3, yaw: float, kind: int, stone: Array[Vector3]) -> Vector2:
+	var apart := Vector2.ZERO
+	for sample in Space.body(at,yaw,kind):
+		for obstacle in stone:
+			var reach := float(sample.y)+float(obstacle.y)
+			var from := Space.flat(sample-obstacle)
+			if from.length_squared() < reach*reach and from.length_squared() > 0.000001:
+				apart += from.normalized()*(reach-from.length())
+	return apart
 
 func turn(beast: Beast, angle: float, delta: float, limit := 0.0) -> void:
 	var yaw := rotate_toward(beast.rotation.y,angle,limit*delta) if limit > 0.0 else lerp_angle(beast.rotation.y,angle,1.0-exp(-delta*11.0))

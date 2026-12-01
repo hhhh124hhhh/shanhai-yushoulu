@@ -26,6 +26,7 @@ const Combat = preload("res://combat.gd")
 const Space = preload("res://combat_space.gd")
 const PartnerBrain = preload("res://partner_brain.gd")
 const PlaytestLog = preload("res://playtest_log.gd")
+const BondMoment = preload("res://bond_moment.gd")
 
 @onready var playtest: PlaytestLog = get_node("/root/Playtest")
 const SPAWNS = [
@@ -121,6 +122,7 @@ var camera_shoulder := 0.0
 var combat_view := false
 var camera_contact := 0.0
 var camera_contact_style := 0
+var bond_moment: BondMoment
 var hide_combat_hud := false
 var companion_clear_time := 0.0
 var companion_clear_lane := Vector3.ZERO
@@ -331,10 +333,56 @@ func spawn_wild(id: int, species: int, at: Vector3) -> Beast:
 	beast.id = id
 	beast.seen = seen.has(beast.kind)
 	beast.home = L.grounded(at)
-	beast.position = beast.home
 	beast.rotation.y = 2.15 if id == 0 else id*1.7
+	seat_beast(beast)
 	beasts.append(beast)
 	return beast
+
+# An animal set down with its silhouette through a trunk or a shrine stone is lost: the same gate that
+# keeps bodies out of stone has no step and no turn that frees a body already inside it, so the beast
+# stands as a statue for the rest of the run, never roams, and never starts the attack the encounter
+# was built for. Set it down facing a way that fits, and where the ground itself has no room, carry the
+# body clear of what holds it and let that be its territory instead of the monument.
+func seat_beast(beast: Beast) -> void:
+	var obstacles := combat.scenery(beast.home)
+	for heading in range(8):
+		var yaw: float = beast.rotation.y+TAU*float(heading)/8.0
+		if body_fits(beast.home,yaw,beast.kind,obstacles):
+			fit_beast(beast,beast.home,yaw)
+			return
+	var away := combat.body_release(beast.home,beast.rotation.y,beast.kind,obstacles)
+	var drift := Vector3(away.x,0.0,away.y)
+	if drift.length_squared() < 0.000001:
+		fit_beast(beast,beast.home,beast.rotation.y)
+		return
+	drift = drift.normalized()
+	for ring in range(1,5):
+		var seat := L.grounded(beast.home+drift*float(ring)*1.1)
+		for heading in range(8):
+			var yaw: float = beast.rotation.y+TAU*float(heading)/8.0
+			if body_fits(seat,yaw,beast.kind,combat.scenery(seat)):
+				beast.home = seat
+				fit_beast(beast,seat,yaw)
+				return
+	var outer := L.grounded(beast.home+drift*5.5)
+	beast.home = outer
+	fit_beast(beast,outer,beast.rotation.y)
+
+func fit_beast(beast: Beast, at: Vector3, yaw: float) -> void:
+	beast.position = at
+	beast.rotation.y = yaw
+
+# The post calls every beast a step off its den so the traveler never wakes beneath one. Take the step
+# only where the silhouette clears what stands there and otherwise leave the animal on the seat it was
+# given: terrain keeps its veto over a pose for the rest of the run, so a body set down inside a rock
+# is a statue that never roams and never attacks.
+func rest_beast(beast: Beast, at: Vector3) -> void:
+	for heading in range(8):
+		var yaw: float = beast.rotation.y+TAU*float(heading)/8.0
+		if body_fits(at,yaw,beast.kind,combat.scenery(at)):
+			fit_beast(beast,at,yaw)
+			return
+	fit_beast(beast,beast.home,beast.rotation.y)
 
 func _input(event: InputEvent) -> void:
 	if demo_mode or preparing_camera:
@@ -592,6 +640,8 @@ func _physics_process(delta: float) -> void:
 	update_camera(delta)
 	update_effects(delta)
 	update_falls(delta)
+	if bond_moment != null:
+		bond_moment.tick(delta)
 	combat.vfx.advance(delta)
 	if life != null and not cinematic:
 		life.tick(self,delta,direction.length_squared() > 0.01,sprint and not mounted)
@@ -774,6 +824,8 @@ func update_journey_camera(delta: float, instant: bool, pulse: float) -> void:
 	var ride := smoothstep(0.0,1.0,rider_blend)
 	var pace := smoothstep(5.8,14.6,velocity.slide(Vector3.UP).length())*ride
 	var distance := camera_distance+0.85*ride+0.30*framing.encounter_mix+0.5*pace+0.10*pulse
+	if bond_moment != null:
+		distance -= bond_moment.push()
 	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
 	camera.position = framing.compose(self,orbit,delta,instant)
 	if camera.position.distance_squared_to(framing.aim) > 0.01:
@@ -1137,6 +1189,9 @@ func attempt_bond() -> void:
 	else:
 		remove_beast(bonded)
 	notify("结契成功 · "+Beast.NAMES[species],3.6)
+	if bond_moment == null:
+		bond_moment = BondMoment.new(self)
+	bond_moment.start(species,L.grounded(point))
 	if journey != null and species == 2:
 		journey.show("裂碑狰擅破山石。赤叶坡西侧有一处封铃石隙。",5.2)
 	if journey != null and species == 0 and not had_fox:
@@ -1193,7 +1248,7 @@ func attune(index: int) -> void:
 	playtest.emit("shrine",{"checkpoint":index,"first_light":first_visit,"saved":saved,
 		"hp":hp,"tokens":tokens,"fruit":fruit})
 	var result := "体力和契印已恢复 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
-	var state := "驿火已点亮 · 灵果 +3" if first_visit else "驿火补给"
+	var state := "驿火已点亮 · 灵果 +3 · 力竭后会回到这里" if first_visit else "驿火补给"
 	notify("%s · %s\n%s" % [L.REGIONS[index],state,result],4.2)
 	if index == 6 and saved and gate_finish_pending:
 		gate_finish_pending = false
@@ -1234,7 +1289,7 @@ func retreat() -> void:
 		if beast.owned or beast.id == 8:
 			continue
 		if Space.flat(beast.position-player.position).length() < 14.0:
-			beast.position = L.grounded(beast.home+Vector3(0.9,0,0.7))
+			rest_beast(beast,L.grounded(beast.home+Vector3(0.9,0,0.7)))
 			beast.move_age = -1.0
 			beast.windup = 0.0
 			beast.recovery = 0.0
@@ -1709,6 +1764,7 @@ func open_page(name: StringName) -> void:
 	pages.display(name,{
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
+		"revisit":revisit_lines(),
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes, "finale":seals.has(6),
 		"roster":roster_data() if name == &"roster" else {},
 		"life":life if name in [&"life",&"trail",&"equipment",&"construction",&"craft",&"site_bench",&"site_fire",&"site_bed",&"site_kiln",&"site_box"] else null, "world_life":life != null,
@@ -1722,6 +1778,23 @@ func open_page(name: StringName) -> void:
 		camera.look_at(focus)
 	if menu_capture:
 		print("MENU CAPTURE: page ",name)
+
+func revisit_lines() -> Array[String]:
+	var lines: Array[String] = []
+	var unbonded: Array[String] = []
+	for species in range(6):
+		if not party.has(species):
+			unbonded.append(Beast.NAMES[species])
+	if unbonded.is_empty():
+		lines.append("六种异兽都已结契")
+	else:
+		lines.append("尚未结契 · "+"、".join(unbonded))
+	if journey != null:
+		var open := Journey.TRACE_NAMES.size()-journey.trail_notes.size()
+		lines.append("兽迹 %d / %d" % [journey.trail_notes.size(),Journey.TRACE_NAMES.size()])
+		if open > 0:
+			lines.append("还有 %d 处兽迹未调查，可返回各处驿火附近寻找" % open)
+	return lines
 
 func page_action(action: StringName) -> void:
 	if preparing_camera:
@@ -2259,6 +2332,7 @@ func prepare_audio() -> void:
 		"wind_contact":[407.0,0.43,0.12,0.82], "bedrock_contact":[48.0,0.49,0.78,1.0],
 		"armor_contact":[410.0,0.14,0.44,0.63], "fox_contact":[306.0,0.20,0.83,0.70],
 		"vault_land":[77.0,0.17,0.67,0.49], "hurt_light":[127.0,0.16,0.38,0.52], "hurt_stone":[56.0,0.37,0.46,0.75],
+		"hit_stone":[236.0,0.21,0.70,0.84],
 	}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7303
@@ -2285,7 +2359,7 @@ func prepare_audio() -> void:
 			elif key == "staff_air" or key == "fox_slice" or key == "fox_draw":
 				wave = wave*0.19+(raw-memory)*float(specs[key][2])*0.61
 				noise *= 0.58
-			if key == "staff_rock" or key == "staff_hit":
+			if key == "staff_rock" or key == "staff_hit" or key == "hit_stone":
 				wave += 0.29*sin(TAU*x*freq*3.96)*exp(-x*38.0)
 			match key:
 				"wood_contact", "armor_contact":

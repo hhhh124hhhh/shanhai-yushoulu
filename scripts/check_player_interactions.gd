@@ -104,6 +104,8 @@ func test_stone_and_riding() -> void:
 	if not check(game.active == 0 and game.hud.toast.text.contains("出战"),"Q swaps the active partner"):
 		return
 	await key(KEY_Q)
+	# The V0.7 context HUD folds the ride hint into "F1 状态" until revealed.
+	await key(KEY_F1)
 	if not game.hud.status.text.contains("R  上鞍"):
 		await key(KEY_R)
 		if not check(not game.boarding() and game.hud.toast.text.length() > 0,"R explains why the initial landing spot is unavailable"):

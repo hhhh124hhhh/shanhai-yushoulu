@@ -99,7 +99,7 @@ func step(beast: Beast, at: Vector3, delta: float) -> void:
 			shift(beast,"return")
 			stride(beast,home.normalized(),1.9,delta)
 		else:
-			roam(beast,gap,delta)
+			roam(beast,at,gap,delta)
 		return
 	beast.wild_engaged = beast.wild_engaged or beast.wild_notice >= 0.99
 	if not beast.wild_engaged:
@@ -155,12 +155,19 @@ func step(beast: Beast, at: Vector3, delta: float) -> void:
 	shift(beast,"pursue" if contact_gap > attack_range else "flank")
 	stride(beast,desired,speed,delta,false)
 
-func roam(beast: Beast, player_gap: float, delta: float) -> void:
+func roam(beast: Beast, at: Vector3, player_gap: float, delta: float) -> void:
 	shift(beast,"roam")
+	if player_gap < 2.35:
+		# Parking beside the traveler cannot mean going blind: a beast that stops facing away never
+		# gets them back into its cone, so it turns to watch and gives ground out of its own shoulders.
+		var away := (beast.position-at).slide(Vector3.UP).normalized()
+		face(beast,-away,delta*0.62)
+		stride(beast,away,float(WALK[beast.kind])*0.34,delta,false)
+		return
 	var angle: float = host.t*0.33+beast.id
 	var center := beast.home+Vector3(cos(angle),0,sin(angle))*1.8
 	var path := (center-beast.position).slide(Vector3.UP)
-	if player_gap < 2.35 or path.length_squared() < 0.05:
+	if path.length_squared() < 0.05:
 		beast.moving = 0.0
 		return
 	stride(beast,path.normalized(),minf(path.length()*1.2,1.2),delta,player_gap > 5.4)
@@ -173,6 +180,12 @@ func face(beast: Beast, direction: Vector3, delta: float) -> void:
 	beast.wild_turn = clampf(angle_difference(before,beast.rotation.y)/maxf(0.001,delta*float(TURN[beast.kind])),-1.0,1.0)
 
 func stride(beast: Beast, direction: Vector3, speed: float, delta: float, align := true) -> void:
+	if beast.wild_escape > 0.0:
+		# Grinding on the spot never opens a way out. A beast that has pushed at the same shoulder for
+		# a second takes its body back along its own axis, which parts the rock without a turn.
+		beast.wild_escape = maxf(0.0,beast.wild_escape-delta)
+		direction = -direction
+		align = false
 	if align:
 		face(beast,direction,delta)
 	var forward := -beast.global_basis.z.slide(Vector3.UP).normalized()
@@ -186,5 +199,6 @@ func stride(beast: Beast, direction: Vector3, speed: float, delta: float, align 
 		if beast.wild_blocked > 1.1:
 			beast.wild_side = -beast.wild_side
 			beast.wild_blocked = 0.15
+			beast.wild_escape = 0.8
 	else:
 		beast.wild_blocked = maxf(0.0,beast.wild_blocked-delta*1.4)

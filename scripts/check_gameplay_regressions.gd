@@ -86,6 +86,9 @@ func revive() -> void:
 		check(range_to(respawn) > 0.4,"player can step out of the respawn spot")
 
 func board() -> bool:
+	# V0.7 folds the ride hint into "F1 状态" until F1 reveals the HUD.
+	if not game.hud.status.text.contains("R  上鞍"):
+		await key(KEY_F1)
 	for i in range(36):
 		if game.hud.status.text.contains("R  上鞍"):
 			await key(KEY_R)

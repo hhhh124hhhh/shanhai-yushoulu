@@ -38,7 +38,10 @@ func style(color: Color, border: Color, radius: int) -> StyleBoxFlat:
 
 func label(parent: Control, size: int, color := CREAM) -> Label:
 	var node := Label.new()
-	node.add_theme_font_size_override("font_size",size)
+	# Portrait output is shown on phones at about a third of the desktop scale,
+	# so every HUD line gets 20% more size there.
+	var scaled := int(round(size*(1.2 if portrait else 1.0)))
+	node.add_theme_font_size_override("font_size",scaled)
 	node.add_theme_color_override("font_color",color)
 	node.add_theme_color_override("font_outline_color",Color("#102d3d"))
 	node.add_theme_constant_override("outline_size",4)

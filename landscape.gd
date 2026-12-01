@@ -293,11 +293,14 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	orb.add_child(light)
 	var label := Label3D.new()
 	label.text = REGIONS[i]
-	label.font_size = 45
-	label.pixel_size = 0.014
+	label.font_size = 96
+	label.pixel_size = 0.0066
 	label.modulate = Color("#fff0c7")
-	label.outline_size = 10
+	label.outline_size = 20
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.visibility_range_begin = 4.2
+	label.visibility_range_begin_margin = 1.6
+	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	p.add_child(label)
 	label.position.y = top+1.1
 	for side in [-1.0,1.0]:

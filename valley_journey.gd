@@ -213,12 +213,15 @@ func lamp(parent: Node3D, at: Vector3, color: Color) -> void:
 func add_sign(at: Vector3, name: String, tint: Color) -> void:
 	var label := Label3D.new()
 	label.text = name
-	label.font_size = 46
-	label.pixel_size = 0.009
+	label.font_size = 92
+	label.pixel_size = 0.0045
 	label.modulate = tint
 	label.outline_modulate = Color("#252a29")
-	label.outline_size = 11
+	label.outline_size = 22
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.visibility_range_begin = 3.6
+	label.visibility_range_begin_margin = 1.4
+	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	label.position = Land.grounded(at)+Vector3.UP*2.4
 	label.visible = false
 	deck_root.add_child(label)

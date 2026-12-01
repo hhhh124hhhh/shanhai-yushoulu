@@ -53,7 +53,9 @@ func run() -> void:
 	for n in range(420):
 		await physics_frame
 	await key(KEY_F5)
-	var save: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	# The fixture is staged in the legacy file so Continue exercises the migration fallback,
+	# but V0.7 writes its own file, so the receipt has to be read from the path the game chose.
+	var save: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(game.save_path()))
 	if save.hp != 100.0 or int(save.active) != 0 or int(save.party["0"].level) != 2:
 		fail("Player-input retry, fox selection, growth and saving did not persist")
 		return

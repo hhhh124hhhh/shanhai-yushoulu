@@ -134,8 +134,8 @@ func build() -> void:
 	make_station("fire",Vector3(0,0,1.54),-1,mobile)
 	marker = Label3D.new()
 	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	marker.font_size = 32
-	marker.outline_size = 10
+	marker.font_size = 48
+	marker.outline_size = 14
 	marker.pixel_size = 0.0047
 	marker.modulate = Color("#f7e1b8")
 	marker.visibility_range_end = 8.0
@@ -295,7 +295,9 @@ func station_obstacles(at: Vector3) -> Array[Vector3]:
 
 func allows_station(focus: Dictionary) -> bool:
 	if focus.get("verb") == &"shrine":
-		return host.seals.has(int(focus.get("index",-1)))
+		# The HUD names the shrine as the target, so E must act on it. Without
+		# this, standing between the first torch and its bed opens the bed page.
+		return not focus.get("problem","").is_empty() and host.seals.has(int(focus.get("index",-1)))
 	return focus.get("verb") not in [&"bond",&"trace"] or not focus.get("problem","").is_empty()
 
 func update_focus() -> void:

@@ -76,6 +76,7 @@ var wild_last_hp := INF
 var wild_turn := 0.0
 var wild_side := 1.0
 var wild_blocked := 0.0
+var wild_escape := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species

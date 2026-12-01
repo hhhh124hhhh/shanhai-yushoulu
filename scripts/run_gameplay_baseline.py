@@ -28,6 +28,7 @@ TESTS = {
     "solo": ("check_combat_baseline", ("--duel-showcase",), "AUDIT frames=", "internal_probe"),
     "fox": ("check_combat_baseline", ("--fox-duel-showcase",), "AUDIT frames=", "internal_probe"),
     "pages": ("check_pages", (), "PAGES PASS:", "internal_probe"),
+    "polish": ("check_release_polish", (), "RELEASE POLISH", "internal_probe"),
     "render": ("check_gameplay_regressions", ("--baseline-render",), "BASELINE INPUT CHECKS", "graphics_probe"),
 }
 

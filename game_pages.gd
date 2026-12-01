@@ -152,6 +152,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 				button(body,"重试守兽战",&"practice",true)
 			else:
 				text(body,String(data.get("progress","")),17,SUBTLE)
+				for line in data.get("revisit",[]):
+					text(body,String(line),15,BRASS)
 				button(body,"继续探索",&"resume",true)
 				button(body,"重开游戏",&"new")
 			button(body,"返回标题",&"title")
