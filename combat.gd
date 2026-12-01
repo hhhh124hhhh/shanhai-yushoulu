@@ -20,6 +20,14 @@ const START_RANGE := [3.03,5.3,3.45,3.7,3.3,4.9]
 # A fox is kept HEAD_REACH+HEAD_RADIUS off the quarry by its own snout proxy, so the bite lane must reach the snout, not the torso.
 const FOX_BITE: float = Space.HEAD_REACH[0]+Space.HEAD_RADIUS[0]+WIDTH[0]
 const ALLY_START_RANGE := [3.75,5.3,4.65,4.4,4.3,5.0]
+# The blade is culled at 18 m^2 in staff_collision, so a swing really does sweep
+# 4.24 m. The aim assist has to cover that same ground. It used to stop at 3.55 m
+# inside a 66 deg cone, which left exactly two holes a traveler walks into: a
+# beast at four paces, and standing still while only the camera turns - the body
+# yaw never follows the camera, so the swing sailed past a target the player was
+# looking straight at. Now the assist opens at whatever the strike can touch.
+const AIM_REACH := 4.2
+const AIM_BIAS := 0.25
 
 var world: Node3D
 var playtest: PlaytestLog
@@ -37,6 +45,7 @@ var ally_target: Beast
 var ally_wait := 0.0
 var staff_contacts := 0
 var staff_whiffs := 0
+var whiff_notice := 0.0
 var arts_cast := [0,0,0,0,0,0]
 var arts_hit := [0,0,0,0,0,0]
 var interrupts := 0
@@ -145,6 +154,27 @@ func cancel_staff() -> void:
 	staff_buffer = 0.0
 	recovery_hold = 0.0
 
+# Aiming is a promise made at the moment of commitment: take the beast the blade
+# can actually reach and turn the swing onto it. Turning the body is cheap because
+# world.gd eases player.rotation.y toward staff_yaw at 23/s while the swing runs.
+func aim_yaw() -> float:
+	var pick: Beast = null
+	var best := INF
+	for enemy in world.beasts:
+		if enemy == null:
+			continue
+		var offset: Vector3 = (enemy.position-world.player.position).slide(Vector3.UP)
+		var gap := offset.length()
+		if gap < 0.01 or gap > AIM_REACH:
+			continue
+		var weight := gap+(AIM_BIAS if enemy != world.target else 0.0)
+		if weight < best:
+			best = weight
+			pick = enemy
+	if pick == null:
+		return world.player.rotation.y
+	return world.heading((pick.position-world.player.position).slide(Vector3.UP))
+
 func start_staff(allow_buffer := false) -> void:
 	if guardian.hero_stun > 0.0:
 		playtest.emit("staff_result",{"status":"blocked","reason":"stunned"})
@@ -168,12 +198,7 @@ func start_staff(allow_buffer := false) -> void:
 		world.player.staff_style = Traveler.StaffStyle.VAULT
 	elif guardian.riposte > 0.0 and world.active == 1:
 		world.player.staff_style = Traveler.StaffStyle.RIPOSTE
-	staff_yaw = world.player.rotation.y
-	if is_instance_valid(world.target):
-		var toward: Vector3 = (world.target.position-world.player.position).slide(Vector3.UP)
-		var facing := Vector3.FORWARD.rotated(Vector3.UP,staff_yaw)
-		if toward.length() < 3.55 and facing.dot(toward.normalized()) > 0.40:
-			staff_yaw = world.heading(toward)
+	staff_yaw = aim_yaw()
 	staff_hit = false
 	staff_whoosh = false
 	blade = world.player.weapon_segment()
@@ -182,6 +207,7 @@ func start_staff(allow_buffer := false) -> void:
 	world.play_sound("grip")
 
 func staff_pose(delta: float) -> float:
+	whiff_notice = maxf(0.0,whiff_notice-delta)
 	if staff_buffer > 0.0:
 		staff_buffer = maxf(0.0,staff_buffer-delta)
 		if staff_buffer > 0.0 and staff_age < 0.0:
@@ -196,8 +222,32 @@ func staff_pose(delta: float) -> float:
 		if not staff_hit:
 			staff_whiffs += 1
 			playtest.emit("staff_result",{"status":"whiff"})
+			report_whiff()
 		staff_age = -1.0
 	return staff_age
+
+# A miss used to be completely silent, which reads as a broken button rather than
+# a swing that went past. The ladder writes its own line and its own toasts, so
+# this stays quiet while the teaching is running.
+func report_whiff() -> void:
+	if whiff_notice > 0.0:
+		return
+	whiff_notice = 2.4
+	var ladder = world.get("tutorial")
+	if ladder != null and not ladder.done:
+		return
+	var nearest := INF
+	for enemy in world.beasts:
+		if enemy == null:
+			continue
+		var gap: float = (enemy.position-world.player.position).slide(Vector3.UP).length()
+		nearest = minf(nearest,gap)
+	if nearest == INF:
+		world.notify("挥空了 · 附近没有目标",1.6)
+	elif nearest > AIM_REACH:
+		world.notify("没打到 · 走近两步再出手",1.6)
+	else:
+		world.notify("被它让开了 · 等它落地再打",1.6)
 
 func trace_staff() -> void:
 	if staff_age < 0.0 or staff_age <= blade_age:

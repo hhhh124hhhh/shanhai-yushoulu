@@ -98,7 +98,13 @@ func enter_ladder() -> void:
 	var button: Button = game.pages.actions.get(&"tutorial")
 	button.grab_focus()
 	await key(KEY_ENTER)
-	await scene_changed
+	# reload_current_scene fires scene_changed inside key()'s own tick window, so
+	# waiting on that signal afterwards deadlocks the harness on a signal that has
+	# already been emitted. Poll for the reloaded world instead.
+	for i in range(180):
+		await process_frame
+		if is_instance_valid(current_scene) and current_scene.get("tutorial") != null:
+			break
 	await ticks(8)
 	game = current_scene
 
