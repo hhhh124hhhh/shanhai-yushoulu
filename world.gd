@@ -115,6 +115,12 @@ var focus_time := 0.0
 var yaw := 0.0
 var pitch := 0.29
 var camera_distance := 7.5
+# Fixed low-angle hero framing for cover/key-art capture. Bypasses Framing.compose().
+var hero_shot := false
+var hero_pitch := 0.06
+var hero_distance := 6.2
+var hero_yaw := 0.0
+var hero_fov := 46.0
 var velocity := Vector3.ZERO
 var capture_on := false
 var voices: Array[AudioStreamPlayer3D] = []
@@ -198,6 +204,17 @@ func _ready() -> void:
 	var slice_demo := "--slice-showcase" in args or "--expansion-showcase" in args
 	study_showcase = "--study-showcase" in args and "--expansion-showcase" in args
 	reference_view = "--camera-reference" in args
+	hero_shot = "--hero-shot" in args
+	if hero_shot:
+		for arg in args:
+			if arg.begins_with("--hero-pitch="):
+				hero_pitch = arg.get_slice("=",1).to_float()
+			elif arg.begins_with("--hero-distance="):
+				hero_distance = arg.get_slice("=",1).to_float()
+			elif arg.begins_with("--hero-yaw="):
+				hero_yaw = arg.get_slice("=",1).to_float()
+			elif arg.begins_with("--hero-fov="):
+				hero_fov = arg.get_slice("=",1).to_float()
 	if slice_demo:
 		var variant := "fox"
 		if "--slice-foot" in args:
@@ -761,6 +778,9 @@ func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
 func update_camera(delta: float, instant := false) -> void:
+	if hero_shot and is_instance_valid(player):
+		update_hero_shot_camera(delta,instant)
+		return
 	combat_view = practice or showcase is GuardianDemo or showcase is PartnerDemo or showcase is DuelDemo or (is_instance_valid(target) and target.id == 8)
 	camera_contact = move_toward(camera_contact,0.0,delta*4.6)
 	var pulse := sin(PI*camera_contact)*camera_contact
@@ -833,6 +853,27 @@ func update_camera(delta: float, instant := false) -> void:
 	if camera.position.distance_squared_to(look) > 0.01:
 		camera.look_at(look)
 	camera.fov = lerpf(camera.fov,(51.0 if portrait else 56.0)+(6.0 if mounted else 0.0)+2.4*gait_lens,blend)
+
+func update_hero_shot_camera(delta: float, instant: bool) -> void:
+	# Fixed ground-level framing for cover art. No compose(), no clearance
+	# lifting, no shoulder search -> the silhouette and face stay large.
+	var look := player.position+Vector3(0,1.15 if mounted else 1.25,0)
+	var ally: Node3D = companion
+	if mounted and is_instance_valid(ally):
+		look = ally.position+Vector3(0,1.05,0)
+	elif is_instance_valid(ally) and ally.position.distance_squared_to(player.position) < 64.0:
+		look = look.lerp(ally.position+Vector3(0,1.0,0),0.32)
+	if is_instance_valid(target) and demo_mode:
+		look = look.lerp(target.position+Vector3(0,1.35,0),0.28)
+	var dist := hero_distance
+	var orbit := Vector3(0,sin(hero_pitch)*dist+0.55,cos(hero_pitch)*dist)
+	var desired := look+orbit.rotated(Vector3.UP,hero_yaw)
+	desired.y = maxf(desired.y,L.elevation(desired.x,desired.z)+0.6)
+	var blend := 1.0 if instant else 1.0-exp(-delta*9.0)
+	camera.position = camera.position.lerp(desired,blend)
+	if camera.position.distance_squared_to(look) > 0.01:
+		camera.look_at(look)
+	camera.fov = lerpf(camera.fov,hero_fov,blend)
 
 func update_journey_camera(delta: float, instant: bool, pulse: float) -> void:
 	var ride := smoothstep(0.0,1.0,rider_blend)
