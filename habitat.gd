@@ -338,7 +338,8 @@ func update_focus() -> void:
 				gap = distance
 				hearth_light.position = station.node.global_position+Vector3.UP*0.48
 				hearth_light.show()
-	marker.visible = not host.mounted and not host.cinematic and (not station_focus.is_empty() or not site_focus.is_empty())
+	marker.visible = not host.mounted and not host.cinematic and not host.hud.promo \
+		and (not station_focus.is_empty() or not site_focus.is_empty())
 	if not marker.visible:
 		return
 	if not station_focus.is_empty():

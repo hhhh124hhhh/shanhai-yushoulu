@@ -22,6 +22,8 @@ var camera_help: Label
 var health: ProgressBar
 var target_hp: ProgressBar
 var portrait := false
+var state := &"travel"
+var promo := false
 var reveal_time := 0.0
 var danger_time := 0.0
 var location_time := 0.0
@@ -155,6 +157,21 @@ func show_target(title: String, help: String, ratio: float) -> void:
 func reveal() -> void:
 	reveal_time = 8.0
 
+func set_state(next: StringName) -> void:
+	state = next
+
+func panel_of(node: Control) -> PanelContainer:
+	var column: Control = node.get_parent()
+	if column == null:
+		return null
+	var margin: Control = column.get_parent()
+	if margin == null:
+		return null
+	return margin.get_parent() as PanelContainer
+
+func carries_prompt() -> bool:
+	return status.text.contains("R  ") or status.text.contains("鞍中")
+
 func update_context(delta: float, danger: bool, strained: bool, riding: bool, tracking: bool) -> void:
 	reveal_time = maxf(0.0,reveal_time-delta)
 	danger_time = 4.5 if danger else maxf(0.0,danger_time-delta)
@@ -166,16 +183,32 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 		location_time = maxf(0.0,location_time-delta)
 	var revealed := reveal_time > 0.0
 	var fighting := danger_time > 0.0
-	var show_route := revealed or tracking or (location_time > 0.0 and not fighting)
-	area.get_parent().get_parent().get_parent().visible = show_route
+	# Running toward the next wayfire is the answer to most bad fights, so the bearing
+	# stays on screen while a guardian hunts instead of being the first thing taken away.
+	var show_route := revealed or tracking or location_time > 0.0
 	objective.visible = not objective.text.is_empty()
 	waypoint.visible = not waypoint.text.is_empty()
-	resources.get_parent().get_parent().get_parent().visible = revealed
-	health.visible = revealed or fighting or health.value < health.max_value*0.7
-	party.visible = revealed or fighting or riding
+	health.visible = revealed or fighting or riding or health.value < health.max_value*0.7
+	party.visible = revealed or fighting or riding or state == &"camp"
 	camera_help.visible = revealed
-	party.get_parent().get_parent().get_parent().visible = health.visible or party.visible or camera_help.visible
-	if not revealed and not fighting and not riding:
+	panel_of(party).visible = health.visible or party.visible or camera_help.visible
+	panel_of(resources).visible = revealed or state == &"camp"
+	panel_of(area).visible = show_route and state != &"bond"
+	# Only the passive readout folds away; a line offering a press always stays.
+	if not revealed and not fighting and not riding and not carries_prompt():
 		status.text = "F1 状态"
 	if survival != null:
-		survival.get_parent().get_parent().get_parent().visible = revealed or fighting or strained
+		# Numbers about food, wound and weather are background, not a fighting interface,
+		# and the bond beat already puts a name card on the same screen.
+		panel_of(survival).visible = (revealed or fighting or strained or state == &"camp") \
+			and state != &"combat" and state != &"bond"
+	if promo:
+		panel_of(area).hide()
+		panel_of(resources).hide()
+		panel_of(party).hide()
+		panel_of(toast).hide()
+		status.hide()
+		if field_reticle != null:
+			field_reticle.hide()
+		if survival != null:
+			panel_of(survival).hide()

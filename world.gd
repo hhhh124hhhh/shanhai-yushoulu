@@ -239,6 +239,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.build(portrait)
+	hud.promo = "--promo-hud" in args
 	pages = Pages.new()
 	add_child(pages)
 	pages.build(portrait)
@@ -1676,7 +1677,24 @@ func update_hud(delta := 0.0) -> void:
 	if habitat != null:
 		var strained := life.energy < 42.0 or life.satiety < 38.0 or life.wound >= 16.0 or life.night() > 0.72
 		var danger := tactical_camera() or life.threatened(self) or is_instance_valid(imminent_threat)
+		hud.set_state(hud_state(verb,danger))
 		hud.update_context(delta,danger,strained,mounted,studies.tracked >= 0)
+
+# Which moment the traveler is in, so the panels can answer that instead of only
+# "a fight is happening". Order matters: the bond beat and a live threat outrank
+# everything else, a workbench outrides the mount it stands next to.
+func hud_state(verb: StringName, danger: bool) -> StringName:
+	if bond_moment != null and bond_moment.active():
+		return &"bond"
+	if danger:
+		return &"combat"
+	if verb == &"shrine" or not habitat.station_focus.is_empty() or not habitat.site_focus.is_empty():
+		return &"camp"
+	if mounted:
+		return &"ride"
+	if verb == &"trace" or studies.tracked >= 0:
+		return &"observe"
+	return &"travel"
 
 func toggle_pause() -> void:
 	match pages.current:
