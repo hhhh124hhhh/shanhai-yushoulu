@@ -658,7 +658,10 @@ func _physics_process(delta: float) -> void:
 	footstep_time -= delta
 	var planted_step := player.footfalls > 0 if not mounted else companion.stepper.contacts > 0
 	if planted_step and traveled > 0.75 and footstep_time <= 0.0:
-		footstep_time = 0.105 if mounted else 0.135
+		# Cadence tops out at 4.10 Hz and both feet land, so a sprint fires eight
+		# footfalls a second. The old 0.135 s gate was shorter than one stride and
+		# let every one of them through.
+		footstep_time = 0.15 if mounted else 0.19
 		play_sound("hoof" if mounted else "foot",floor_pos)
 	update_wild(delta,floor_pos)
 	if journey != null:
@@ -2405,8 +2408,8 @@ func contact_feedback(style: int, at: Vector3, direction: Vector3) -> void:
 
 func prepare_audio() -> void:
 	var specs := {
-		"bond":[392.0,0.79,0.04,0.40], "step":[158.0,0.24,0.27,0.50],
-		"hoof":[102.0,0.15,0.48,0.35], "foot":[122.0,0.093,0.81,0.27],
+		"bond":[392.0,0.79,0.04,0.40], "step":[158.0,0.24,0.27,0.42],
+		"hoof":[102.0,0.15,0.42,0.26], "foot":[122.0,0.093,0.52,0.20],
 		"grip":[152.0,0.13,0.79,0.27], "saddle":[123.0,0.24,0.68,0.39],
 		"staff_air":[192.0,0.19,0.88,0.50], "staff_hit":[217.0,0.17,0.63,0.87],
 		"staff_rock":[315.0,0.23,0.76,0.82], "ember_break":[481.0,0.31,0.59,0.89],
@@ -2475,6 +2478,9 @@ func play_sound(key: String, at := Vector3.INF) -> void:
 	var voice := voices[voice_index]
 	voice_index = (voice_index+1)%voices.size()
 	voice.global_position = player.position if at == Vector3.INF else at
-	voice.pitch_scale = 0.98+float(voice_index%5)*0.016
+	# A five-value rotation is a pattern the ear locks onto within two seconds;
+	# a wider random spread is what keeps repeated footfalls from turning into a
+	# machine gun.
+	voice.pitch_scale = randf_range(0.93,1.07)
 	voice.stream = tones[key]
 	voice.play()
