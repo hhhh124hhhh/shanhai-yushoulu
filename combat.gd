@@ -17,6 +17,8 @@ const FINISH := [0.90,1.15,1.46,1.08,1.55,1.30]
 const WIDTH := [0.68,0.76,2.25,0.92,1.85,1.35]
 const REACH := [2.85,7.25,1.37,4.35,1.1,5.8]
 const START_RANGE := [3.03,5.3,3.45,3.7,3.3,4.9]
+# A fox is kept HEAD_REACH+HEAD_RADIUS off the quarry by its own snout proxy, so the bite lane must reach the snout, not the torso.
+const FOX_BITE: float = Space.HEAD_REACH[0]+Space.HEAD_RADIUS[0]+WIDTH[0]
 const ALLY_START_RANGE := [3.75,5.3,4.65,4.4,4.3,5.0]
 
 var world: Node3D
@@ -479,7 +481,7 @@ func motion_contact(beast: Beast, at: Vector3, radius: float) -> bool:
 				return Space.lane_contact(at,beast.move_from+facing*0.92,beast.move_end,WIDTH[5],radius)
 	match beast.kind:
 		0:
-			var muzzle := beast.position+facing*0.98
+			var muzzle := beast.position+facing*FOX_BITE
 			return Space.lane_contact(at,beast.move_from+facing*0.34,muzzle,WIDTH[0],radius)
 		1:
 			return Space.lane_contact(at,beast.move_from+facing*0.92,beast.move_end,WIDTH[1],radius)
@@ -490,7 +492,7 @@ func contact(beast: Beast, floor_pos: Vector3) -> void:
 	var sound_at := beast.position
 	match beast.kind:
 		0:
-			vfx.fox_rush(beast.move_from,beast.position+direction*1.03)
+			vfx.fox_rush(beast.move_from,beast.position+direction*FOX_BITE)
 		1:
 			vfx.deer_wave(beast.move_from,beast.move_end,world.player.position if beast.owned else Vector3.INF)
 		2:
