@@ -27,6 +27,7 @@ const Space = preload("res://combat_space.gd")
 const PartnerBrain = preload("res://partner_brain.gd")
 const PlaytestLog = preload("res://playtest_log.gd")
 const BondMoment = preload("res://bond_moment.gd")
+const Tutorial = preload("res://tutorial.gd")
 
 @onready var playtest: PlaytestLog = get_node("/root/Playtest")
 const SPAWNS = [
@@ -65,6 +66,7 @@ const SETTINGS = "user://settings.cfg"
 const TEST_SETTINGS = "user://page-check-settings.cfg"
 const ENTER_PRACTICE = &"enter_guardian_practice"
 const ENTER_FRESH = &"enter_fresh"
+const ENTER_TUTORIAL = &"enter_tutorial"
 const CAPTURE_ROUND = &"capture_round"
 
 var player: Traveler
@@ -150,6 +152,7 @@ var knock := Vector3.ZERO
 var board_vault := false
 var practice := false
 var practice_finish := 0.0
+var tutorial: Tutorial
 var finale_time := 0.0
 var journey: Journey
 var life: Life
@@ -209,6 +212,10 @@ func _ready() -> void:
 	var fresh := get_tree().has_meta(ENTER_FRESH)
 	if fresh:
 		get_tree().remove_meta(ENTER_FRESH)
+	var ladder := get_tree().has_meta(ENTER_TUTORIAL) and not practice and not demo_mode
+	if ladder:
+		get_tree().remove_meta(ENTER_TUTORIAL)
+		fresh = true
 	capture_round = int(get_tree().get_meta(CAPTURE_ROUND,0))
 	portrait = "--portrait" in args
 	if portrait:
@@ -311,6 +318,9 @@ func _ready() -> void:
 	elif fresh:
 		playtest_resume_pending = true
 		resume_play()
+		if ladder:
+			tutorial = Tutorial.new()
+			tutorial.start(self)
 		if menu_capture:
 			print("MENU CAPTURE: new journey %d" % capture_round)
 			if capture_round == 1:
@@ -651,6 +661,8 @@ func _physics_process(delta: float) -> void:
 			frontier.tick(delta)
 		if habitat != null:
 			habitat.tick(delta)
+	if tutorial != null:
+		tutorial.tick(delta)
 	update_hud(delta)
 	if playtest.enabled:
 		playtest.observe_resources(hp,fruit,tokens)
@@ -1039,6 +1051,8 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float, sourc
 		amount = tactics.followup(enemy,amount,source)
 	var before := enemy.hp
 	enemy.hp = maxf(0,enemy.hp-amount)
+	if tutorial != null:
+		enemy.hp = maxf(tutorial.lesson_floor(enemy),enemy.hp)
 	if playtest.enabled:
 		playtest.emit("damage",{"source":source,"target":enemy.id,"species":enemy.kind,"before":before,
 			"after":enemy.hp,"amount":before-enemy.hp,"force":force,"position":PlaytestLog.point(enemy.position)})
@@ -1617,6 +1631,12 @@ func update_hud(delta := 0.0) -> void:
 		elif not life.gear.has("staff") and not life.gear.has("sling") and party.is_empty():
 			hud.objective.text = "采集材料，制作行杖或藤索" if tactics != null else "采集枝木与砾石，制作第一把行木杖"
 			hud.waypoint.text = direction_to(L.START)
+	# Last writer on purpose: the ladder replaces the chapter goal and the
+	# first-staff hint, and its own bearing beats the journey waypoint.
+	if tutorial != null:
+		hud.objective.text = tutorial.line()
+		if not tutorial.done:
+			hud.waypoint.text = direction_to(tutorial.bearing())
 	hud.health.value = hp
 	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
 	hud.status.text = "驿火 %d / 7" % seals.size()
@@ -1837,6 +1857,10 @@ func page_action(action: StringName) -> void:
 		&"practice":
 			playtest.end_play("enter_practice")
 			get_tree().set_meta(ENTER_PRACTICE,true)
+			get_tree().reload_current_scene()
+		&"tutorial":
+			playtest.end_play("enter_tutorial")
+			get_tree().set_meta(ENTER_TUTORIAL,true)
 			get_tree().reload_current_scene()
 		&"new":
 			if pages.current == &"title" and not has_saved:

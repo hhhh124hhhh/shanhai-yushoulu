@@ -95,6 +95,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			if saved:
 				button(body,"继续旅程", &"continue",true)
 			button(body,"开始新旅程",&"new",not saved)
+			button(body,"教学关 · 2 分钟",&"tutorial")
 			button(body,"试战裂碑狰",&"practice")
 			button(body,"操作指南",&"guide")
 			button(body,"设置",&"settings")
