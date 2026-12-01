@@ -3,7 +3,7 @@ extends SceneTree
 const Land = preload("res://landscape.gd")
 const Field = preload("res://habitat.gd")
 const BEFORE := "user://journey-world-v06.json"
-const CURRENT := "user://journey-world-v07.json"
+const CURRENT := "user://journey-world-v08.json"
 var failures := 0
 var checks := 0
 

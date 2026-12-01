@@ -48,7 +48,8 @@ const FrontierShowcase = preload("res://frontier_showcase.gd")
 const Habitat = preload("res://habitat.gd")
 const ValleyShowcase = preload("res://valley_showcase.gd")
 const WildShowcase = preload("res://wild_showcase.gd")
-const WORLD_SAVE = "user://journey-world-v07.json"
+const WORLD_SAVE = "user://journey-world-v08.json"
+const WORLD_V07_SAVE = "user://journey-world-v07.json"
 const WORLD_V06_SAVE = "user://journey-world-v06.json"
 const WORLD_V05_SAVE = "user://journey-world-v05.json"
 const WORLD_V04_SAVE = "user://journey-world-v04.json"
@@ -2055,9 +2056,9 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 
 func save_path() -> String:
 	if life_showcase is WildShowcase:
-		return "user://wild-v07-capture.json"
+		return "user://wild-v08-capture.json"
 	if life_showcase is ValleyShowcase:
-		return "user://valley-v07-capture.json"
+		return "user://valley-v08-capture.json"
 	if life_showcase is FrontierShowcase:
 		return "user://world-frontier-capture.json"
 	if life_showcase != null:
@@ -2101,7 +2102,7 @@ func pack_keys(source: Dictionary) -> Dictionary:
 func load_game() -> bool:
 	var path := save_path()
 	if path == WORLD_SAVE and not FileAccess.file_exists(path):
-		for previous in [WORLD_V06_SAVE,WORLD_V05_SAVE,WORLD_V04_SAVE,WORLD_V03_SAVE,WORLD_PREVIOUS_SAVE,SAVE]:
+		for previous in [WORLD_V07_SAVE,WORLD_V06_SAVE,WORLD_V05_SAVE,WORLD_V04_SAVE,WORLD_V03_SAVE,WORLD_PREVIOUS_SAVE,SAVE]:
 			path = previous
 			if FileAccess.file_exists(previous):
 				break

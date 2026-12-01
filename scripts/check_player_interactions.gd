@@ -2,7 +2,7 @@ extends SceneTree
 
 const L = preload("res://landscape.gd")
 const Journey = preload("res://valley_journey.gd")
-const SAVE := "user://journey-world-v07.json"
+const SAVE := "user://journey-world-v08.json"
 
 var game: Node
 var checks := 0

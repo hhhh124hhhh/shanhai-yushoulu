@@ -2,7 +2,7 @@ extends SceneTree
 
 const Land = preload("res://landscape.gd")
 const LEGACY := "user://journey-valley-slice.json"
-const CURRENT := "user://journey-world-v07.json"
+const CURRENT := "user://journey-world-v08.json"
 var failures: Array[String] = []
 var checks := 0
 

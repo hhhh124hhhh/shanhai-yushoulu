@@ -4,7 +4,7 @@ const Land = preload("res://landscape.gd")
 const Field = preload("res://field_tactics.gd")
 const Beast = preload("res://beast.gd")
 const OLD := "user://journey-world-v03.json"
-const NEW := "user://journey-world-v07.json"
+const NEW := "user://journey-world-v08.json"
 var checks := 0
 var failures := 0
 
