@@ -269,6 +269,7 @@ static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 	var mi := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -293,7 +294,7 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator) -> void:
 	pebble_mesh.rings = 4
 	pebble_mesh.radius = 1.0
 	pebble_mesh.height = 2.0
-	pebbles(root,rng,pebble_mesh,520,open)
+	pebbles(root,rng,pebble_mesh,220,open)
 	var branch_mesh := CylinderMesh.new()
 	branch_mesh.bottom_radius = 0.055
 	branch_mesh.top_radius = 0.018
@@ -313,6 +314,10 @@ static func batch(root: Node3D, mesh: Mesh, count: int, color: Color, place: Cal
 	mm.instance_count = count
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
+	# Instance colours are authored in sRGB like every other colour here. Without
+	# this flag they are read as linear and every batch washes out to white, which
+	# is exactly how the first clutter pass rendered: pale eggs and white sticks.
+	material.vertex_color_is_srgb = true
 	material.roughness = 0.93
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = mm
@@ -332,7 +337,7 @@ static func pebbles(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count:
 			var at: Vector3 = open.call()
 			if at == Vector3.ZERO:
 				continue
-			var s := rng.randf_range(0.07,0.26)
+			var s := rng.randf_range(0.05,0.17)
 			var basis := Basis.from_scale(Vector3(s,s*0.58,s*0.84)).rotated(Vector3.UP,rng.randf()*TAU)
 			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*s*0.16))
 			mm.set_instance_color(placed,tint.lerp(Color("#8f9189"),rng.randf()*0.5))
@@ -348,7 +353,7 @@ static func branches(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count
 			var at: Vector3 = open.call()
 			if at == Vector3.ZERO:
 				continue
-			var length := rng.randf_range(0.55,1.5)
+			var length := rng.randf_range(0.45,1.15)
 			var tilt := rng.randf_range(-0.12,0.12)
 			var basis := Basis.from_scale(Vector3(0.85,length,0.85)).rotated(Vector3.RIGHT,PI*0.5+tilt).rotated(Vector3.UP,rng.randf()*TAU)
 			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*0.07))

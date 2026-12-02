@@ -112,9 +112,12 @@ func build(is_portrait: bool) -> void:
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var notice := block(Vector4(0.5,0,0.5,0),Vector4(-214,151,214,151))
 	toast_panel = notice.get_parent().get_parent() as PanelContainer
-	toast = label(notice,20)
+	toast = label(notice,18)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Long notices used to wrap past the panel and print over the target card.
+	toast.max_lines_visible = 2
+	toast.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	toast_panel.hide()
 	status = label(view,13,MINT)
 	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)

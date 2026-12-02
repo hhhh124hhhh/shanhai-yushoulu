@@ -228,13 +228,14 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		upper.rotation.x += 0.28 if labor_pose != "bed" else 0.52
 	scarf.rotation.x = sin(gait*0.6)*0.25-stride*0.37
 	scarf.rotation.y = sin(gait*0.4)*0.18-roll*2.1
-	# Mounted, the strip used to stick straight out at shoulder height and read as
-	# a stretched arm in every riding close-up. Drop it behind the back and
-	# shorten it instead, so it reads as cloth that is being left behind.
-	scarf.rotation.x += mount_weight*0.58+dodge_weight*0.42
-	scarf.rotation.y += mount_weight*0.30*sin(gait*1.15)
-	scarf.rotation.z = mount_weight*0.22*sin(gait*0.9+1.2)
-	scarf.scale = Vector3.ONE*(1.0-0.28*mount_weight)
+	# The strip used to stick straight out at shoulder height and read as a
+	# stretched arm in every riding close-up. Seated is the riding state;
+	# mount_weight only tracks the gallop lean, so keying the droop to it left the
+	# scarf horizontal whenever the beast was not rushing.
+	scarf.rotation.x += seated*0.92+mount_weight*0.10+dodge_weight*0.42
+	scarf.rotation.y += seated*0.26*sin(gait*1.15)
+	scarf.rotation.z = seated*0.20*sin(gait*0.9+1.2)
+	scarf.scale = Vector3.ONE*(1.0-0.30*seated)
 	var swing_angle := lerpf(-1.34,1.30,sweep)
 	var stick_direction := Vector3(sin(-swing_angle),lerpf(0.31,-0.15,sweep),-cos(swing_angle)).normalized()
 	var grip := Vector3(0.51,1.27,0.10).lerp(Vector3(0.31,1.25,-0.36),sweep)
