@@ -8,11 +8,13 @@ const Life = preload("res://world_life.gd")
 const Field = preload("res://field_tactics.gd")
 const Traveler = preload("res://traveler.gd")
 const TrailMap = preload("res://world_trail.gd")
-const PAPER := Color("#f4e9d1")
-const BRASS := Color("#ebba76")
-const SUBTLE := Color("#b8c9c2")
-const INK := Color("#142527")
-const MINT := Color("#bfe6cb")
+const Palette = preload("res://ui/shanhai_skin.gd")
+const Ornament = preload("res://ui/shanhai_ornament.gd")
+const PAPER := Palette.PAPER
+const BRASS := Palette.GOLD
+const SUBTLE := Palette.MUTED
+const INK := Palette.INK
+const MINT := Palette.JADE
 const GUIDE := [
 	["行走与环视","WASD 移动，Shift 疾行。方向键或右键转镜头。"],
 	["杖击与闪避","J 或左键杖击，Space 闪避。看清起手与落点。"],
@@ -26,6 +28,8 @@ var anchor: MarginContainer
 var sound_font: SystemFont
 var title_font: SystemFont
 var panel: PanelContainer
+var scroll: ScrollContainer
+var menu_body: VBoxContainer
 var feedback_label: Label
 var buttons: Array[Button] = []
 var actions: Dictionary = {}
@@ -41,12 +45,10 @@ var preview: Node3D
 func build(is_portrait: bool) -> void:
 	layer = 10
 	portrait = is_portrait
-	sound_font = SystemFont.new()
-	sound_font.font_names = PackedStringArray(["Microsoft YaHei UI","Noto Sans CJK SC","Microsoft YaHei"])
-	title_font = SystemFont.new()
-	title_font.font_names = PackedStringArray(["KaiTi","STKaiti","Microsoft YaHei UI"])
-	title_font.font_weight = 700
+	sound_font = Palette.font()
+	title_font = Palette.font(true)
 	view = Control.new()
+	view.theme = Palette.theme()
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade = TextureRect.new()
@@ -68,28 +70,38 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	anchor = MarginContainer.new()
 	view.add_child(anchor)
 	anchor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var inset := 30 if portrait else 66
+	var inset := 23 if portrait else 45
 	for side in ["left","right"]:
 		anchor.add_theme_constant_override("margin_"+side,inset)
 	for side in ["top","bottom"]:
-		anchor.add_theme_constant_override("margin_"+side,30 if portrait else 36)
+		anchor.add_theme_constant_override("margin_"+side,24 if portrait else 31)
 	var placement := HBoxContainer.new()
 	placement.alignment = BoxContainer.ALIGNMENT_BEGIN if cover and not portrait else BoxContainer.ALIGNMENT_CENTER
 	anchor.add_child(placement)
 	panel = PanelContainer.new()
-	panel.custom_minimum_size.x = 416 if portrait else 460
 	panel.size_flags_vertical = Control.SIZE_SHRINK_END if cover and portrait else Control.SIZE_SHRINK_CENTER
-	panel.add_theme_stylebox_override("panel",card(Color(INK,0.0) if cover else Color(INK,0.97),Color(BRASS,0) if cover else Color(BRASS,0.40),0 if cover else 22))
+	panel.add_theme_stylebox_override("panel",Palette.plate(Color(INK,0.0) if cover else Color(INK,0.92),Color(BRASS,0) if cover else Color(BRASS,0.64),16,10 if cover else 19,7 if cover else 14))
 	placement.add_child(panel)
+	scroll = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
+	panel.add_child(scroll)
 	var body := VBoxContainer.new()
+	menu_body = body
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var practice := bool(data.get("practice",false))
-	body.add_theme_constant_override("separation",12 if cover else 9)
-	panel.add_child(body)
+	body.add_theme_constant_override("separation",9 if cover else 7)
+	scroll.add_child(body)
+	anchor.resized.connect(fit_page)
 	match page:
 		&"title":
-			text(body,"青丘雾谷",18,BRASS)
-			text(body,"山海驭兽录",61 if portrait else 78,PAPER,true)
-			text(body,"与异兽结契，走进雾谷。",19,SUBTLE)
+			var brand := HBoxContainer.new()
+			brand.add_theme_constant_override("separation",9)
+			body.add_child(brand)
+			brand.add_child(Palette.emblem(&"seal",24))
+			text(brand,"青丘雾谷",18,BRASS)
+			text(body,"山海驭兽录",58 if portrait else 72,PAPER,true)
 			divider(body)
 			var saved := bool(data.get("saved",false))
 			if saved:
@@ -209,7 +221,10 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			body.add_child(fullscreen)
 			button(body,"返回",&"back",true)
 	feedback_label = text(body,"",14,BRASS)
+	feedback_label.hide()
 	view.show()
+	fit_page()
+	call_deferred("fit_page")
 	if anim != null and anim.is_running():
 		anim.kill()
 	panel.modulate.a = 0.0
@@ -218,6 +233,17 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	if not buttons.is_empty():
 		var first := int(data.roster.selected) if page == &"roster" else 0
 		buttons[first].grab_focus()
+
+func fit_page() -> void:
+	if not is_instance_valid(scroll) or not is_instance_valid(anchor) or not is_instance_valid(menu_body):
+		return
+	var available := view.size
+	if available.x <= 0.0 or available.y <= 0.0:
+		available = get_viewport().get_visible_rect().size
+	var narrow := portrait or available.x < 740.0
+	var desired := 450.0 if current == &"title" else (468.0 if narrow else 634.0)
+	scroll.custom_minimum_size.x = maxf(240.0,minf(desired,available.x-(70.0 if narrow else 132.0)))
+	scroll.custom_minimum_size.y = minf(menu_body.get_combined_minimum_size().y,maxf(160.0,available.y-108.0))
 
 func show_creator(body: VBoxContainer, profile: Dictionary) -> void:
 	profile_values = profile.duplicate()
@@ -299,6 +325,14 @@ func valley_nav(body: VBoxContainer) -> void:
 	for item in [["行囊","life"],["装备","equipment"],["野外手作","craft"],["建设","construction"],["异兽","roster"],["手记","trail"]]:
 		if current != StringName(item[1]):
 			button(tabs,item[0],StringName(item[1]))
+		else:
+			var selected := Label.new()
+			selected.text = item[0]
+			selected.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			selected.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			selected.add_theme_color_override("font_color",BRASS)
+			tabs.add_child(selected)
+	body.move_child(tabs,mini(3,body.get_child_count()-1))
 	button(body,"返回世界",&"resume",true)
 
 func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -> void:
@@ -310,8 +344,11 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 		&"life":
 			header(body,life.profile.name+"的行囊",life.stamp())
 			text(body,life.condition(),17,MINT)
+			var stocks := GridContainer.new()
+			stocks.columns = 2
+			body.add_child(stocks)
 			for i in range(Life.MATERIALS.size()):
-				text(body,"%s  %d" % [Life.MATERIALS[i],life.inventory[i]],17,PAPER)
+				stat_tile(stocks,Life.MATERIALS[i],str(life.inventory[i]),[&"tool",&"seal",&"food",&"fruit"][i])
 			text(body,"芦纤 %d　松脂 %d　烤莓团 %d" % [habitat.reeds,habitat.resin,life.meals],16,SUBTLE)
 			text(body,"铁矿 %d　木炭 %d　熟铁 %d　铁弹 %d" % [work.ores,work.charcoal,work.iron,work.sharp],16,SUBTLE)
 			if habitat.shale > 0 or habitat.quartz > 0:
@@ -340,7 +377,7 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 			var table := page == &"site_bench"
 			header(body,"手作台" if table else "野外手作",life.stamp())
 			var grid := GridContainer.new()
-			grid.columns = 2
+			grid.columns = 1 if portrait else 2
 			body.add_child(grid)
 			var recipes := Life.RECIPES.duplicate()
 			recipes.merge(Life.FIELD_RECIPES)
@@ -382,7 +419,7 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 		&"site_box":
 			header(body,"储箱","每次存取至多 4 份")
 			var slots := GridContainer.new()
-			slots.columns = 2
+			slots.columns = 1 if portrait else 2
 			body.add_child(slots)
 			for i in range(Life.MATERIALS.size()):
 				button(slots,"存入 "+Life.MATERIALS[i],StringName("station_put_"+str(i)))
@@ -562,12 +599,14 @@ func show_roster(body: VBoxContainer, data: Dictionary) -> void:
 func feedback(message: String) -> void:
 	if is_instance_valid(feedback_label):
 		feedback_label.text = message
+		feedback_label.visible = not message.is_empty()
+		call_deferred("fit_page")
 
 func set_shade(cover: bool) -> void:
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0.0,0.57,1.0])
 	if not cover:
-		gradient.colors = PackedColorArray([Color(INK,0.66),Color(INK,0.55),Color(INK,0.66)])
+		gradient.colors = PackedColorArray([Color(INK,0.44),Color(INK,0.31),Color(INK,0.56)])
 	elif portrait:
 		gradient.colors = PackedColorArray([Color(INK,0.07),Color(INK,0.30),Color(INK,0.99)])
 	else:
@@ -579,16 +618,42 @@ func set_shade(cover: bool) -> void:
 	shade.texture = texture
 
 func header(body: VBoxContainer, title: String, subtitle: String) -> void:
-	text(body,title,46,PAPER,true)
-	text(body,subtitle,18,SUBTLE)
+	text(body,title,36,PAPER,true)
+	if not subtitle.is_empty():
+		text(body,subtitle,15,SUBTLE)
 	divider(body)
 
 func divider(body: VBoxContainer) -> void:
-	var line := ColorRect.new()
-	line.color = Color(BRASS,0.66)
-	line.custom_minimum_size = Vector2(54,2)
-	line.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation",8)
 	body.add_child(line)
+	line.add_child(Palette.emblem(&"mark",15))
+	var rule := ColorRect.new()
+	rule.color = Color(BRASS,0.49)
+	rule.custom_minimum_size = Vector2(0,1)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(rule)
+	var motif := Ornament.new()
+	motif.custom_minimum_size = Vector2(88,20)
+	line.add_child(motif)
+
+func stat_tile(parent: Container, caption: String, amount: String, glyph: StringName) -> void:
+	var tile := PanelContainer.new()
+	tile.add_theme_stylebox_override("panel",Palette.plate(Color("#203b38"),Color(BRASS,0.23),8,9,5))
+	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(tile)
+	var line := HBoxContainer.new()
+	tile.add_child(line)
+	line.add_child(Palette.emblem(glyph,20))
+	var title := text(line,caption,15,SUBTLE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var value := text(line,amount,19,PAPER)
+	value.autowrap_mode = TextServer.AUTOWRAP_OFF
+	value.custom_minimum_size.x = 38
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func text(body: Container, value: String, font_size: int, color: Color, heading := false) -> Label:
 	var label := Label.new()
@@ -604,30 +669,26 @@ func button(body: Container, value: String, key: StringName, primary := false) -
 	var control := Button.new()
 	control.text = value
 	control.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	control.custom_minimum_size.y = 48 if portrait else 42
-	control.add_theme_font_override("font",sound_font)
-	control.add_theme_font_size_override("font_size",19)
-	control.add_theme_color_override("font_color",INK if primary else PAPER)
-	control.add_theme_color_override("font_hover_color",INK if primary else BRASS)
-	control.add_theme_color_override("font_focus_color",INK if primary else PAPER)
-	control.add_theme_color_override("font_pressed_color",INK if primary else PAPER)
-	control.add_theme_stylebox_override("normal",card(BRASS if primary else Color("#243936"),Color(BRASS,0.40),13))
-	control.add_theme_stylebox_override("hover",card(Color("#f5cd94") if primary else Color("#314d46"),BRASS,13))
-	control.add_theme_stylebox_override("pressed",card(Color("#cf9b63") if primary else Color("#172c29"),BRASS,13))
-	control.add_theme_stylebox_override("focus",card(Color.TRANSPARENT,MINT,13))
+	control.custom_minimum_size.y = 39 if portrait else 36
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.add_theme_font_size_override("font_size",16 if portrait else 17)
+	control.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	control.tooltip_text = value
+	var glyph: StringName = {
+		&"continue":&"pin",&"new":&"traveler",&"tutorial":&"book",&"practice":&"sword",&"guide":&"book",
+		&"settings":&"gear",&"life":&"bag",&"equipment":&"sword",&"craft":&"tool",&"construction":&"camp",
+		&"workshop":&"tool",&"roster":&"beast",&"journal":&"book",&"trail":&"pin",&"resume":&"back",&"back":&"back"
+	}.get(key,&"")
+	if glyph != &"":
+		control.icon = Palette.icon(glyph)
+		control.expand_icon = true
+		control.add_theme_constant_override("icon_max_width",18)
+	if primary:
+		Palette.primary(control)
 	control.pressed.connect(func() -> void: action_requested.emit(key))
 	body.add_child(control)
 	buttons.append(control)
 	actions[key] = control
 
 func card(fill: Color, edge: Color, padding: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(5)
-	box.content_margin_left = padding+3
-	box.content_margin_right = padding+3
-	box.content_margin_top = padding*0.73
-	box.content_margin_bottom = padding*0.73
-	return box
+	return Palette.plate(fill,edge,7,padding+3,roundi(padding*0.73))

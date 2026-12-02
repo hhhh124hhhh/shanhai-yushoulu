@@ -179,34 +179,67 @@ func pick(key: StringName) -> bool:
 	return check(false,"the craft panel offers "+String(key))
 
 func brawl() -> void:
-	for i in range(600):
+	var fox := lesson_fox()
+	if not is_instance_valid(fox):
+		return
+	await glide(Vector3(-3.05,0,9.85),0.8,20)
+	var stalled := 0
+	var flank := 1.0
+	for i in range(95):
 		if game.tutorial.weak() or game.hp <= 0.0:
 			return
-		var fox: Vector3 = game.tutorial.lesson_spot()
-		if range_to(fox) > 3.1:
-			await steer(fox-game.player.position,12)
-		else:
+		var gap := range_to(fox.position)
+		var offset: Vector3 = fox.position-game.player.position
+		if gap > 2.75:
+			var before: Vector3 = game.player.position
+			await steer(offset.rotated(Vector3.UP,flank*1.16) if stalled > 1 else offset,10)
+			stalled = 0 if game.player.position.distance_squared_to(before) > 0.025 else stalled+1
+		elif fox.windup > 0.05 and fox.windup < 0.24 and game.dodge_cd <= 0.0:
+			await key(KEY_SPACE)
+		elif game.attack_cd <= 0.0:
+			var hits: int = game.combat.staff_contacts
 			await key(KEY_J)
-		await ticks(3)
+			await ticks(24)
+			if game.combat.staff_contacts == hits:
+				await steer(offset.rotated(Vector3.UP,flank*0.88),8)
+				flank = -flank
+		else:
+			await ticks(5)
+	print("LESSON COMBAT contacts=",game.combat.staff_contacts," whiffs=",game.combat.staff_whiffs," fox_hp=",fox.hp," intent=",fox.wild_intent)
 
 func await_bond() -> bool:
-	for i in range(40):
+	var fox := lesson_fox()
+	for i in range(240):
 		if game.party.has(0):
 			return true
-		var fox: Vector3 = game.tutorial.lesson_spot()
-		if range_to(fox) > 4.0:
-			await steer(fox-game.player.position,10)
-		else:
+		if not is_instance_valid(fox):
+			break
+		var gap := range_to(fox.position)
+		if game.hud.tip.text.begins_with("E") and game.hud.tip.text.contains("结契"):
 			await key(KEY_E)
-			await ticks(20)
+		elif gap > 3.2:
+			await steer(fox.position-game.player.position,6)
+		elif fox.windup > 0.10 and game.dodge_cd <= 0.0:
+			await key(KEY_SPACE)
+		else:
+			await ticks(3)
 	return check(false,"E sets the seal on the lesson fox")
 
+func lesson_fox() -> Node3D:
+	for actor in game.beasts:
+		if actor.id == 0:
+			return actor
+	return null
+
 func ride_out() -> void:
-	var away := Vector3(0,0,-1)
-	for i in range(140):
+	var start: Vector3 = game.player.position
+	var road := Vector3(-3.5,0.0,start.z+0.7)
+	var exit := Vector3(-4.5,0.0,start.z-12.0)
+	for i in range(100):
 		if game.tutorial.done:
 			return
-		await steer(away*9.0-game.player.position,7)
+		var next := road if i < 13 and range_to(road) > 0.9 else exit
+		await steer(next-game.player.position,7)
 
 func report() -> void:
 	print("TUTORIAL CHECKS count=",checks," passed=",not failed)

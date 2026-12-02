@@ -1,13 +1,16 @@
 extends RefCounted
 
+const Art = preload("res://assets/v09/stylized_meshes.gd")
 const F = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
 
 static var sculpted := false
+static var practice_art := false
 # Capture-only sunset set. Gameplay keeps its daylight; the cover needs warm
 # light and long shadows that the flat noon never produces.
 static var golden_hour := false
 static var layered_crown: ArrayMesh
+static var cut_stone: ArrayMesh
 const START = Vector3(0,0,18)
 const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96),Vector3(24,0,-139),Vector3(-24,0,-178),Vector3(0,0,-226)]
 const SHRINE_RADIUS := 3.30
@@ -23,8 +26,11 @@ static func ground(x: float, z: float) -> Vector3:
 static func grounded(p: Vector3) -> Vector3:
 	return ground(p.x,p.z)
 
-static func make(root: Node3D, journey := false) -> Array[Node3D]:
+static var terrain_meshes: Dictionary[bool, ArrayMesh] = {}
+
+static func make(root: Node3D, journey := false, practice := false) -> Array[Node3D]:
 	sculpted = journey
+	practice_art = practice
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7726
 	var env := Environment.new()
@@ -47,13 +53,13 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var brushed_sky := ShaderMaterial.new()
 		brushed_sky.shader = preload("res://valley_sky.gdshader")
 		env.sky.sky_material = brushed_sky
-		env.fog_light_color = Color("#8ea6b4")
+		env.fog_light_color = Color("#8dabb8")
 		# Was 0.0115. That density swallowed anything past 120 m, which is why
 		# every distant mass read as a flat pale slab: the ridges were there and
 		# invisible. Air still has to bite, just not all the way to the horizon.
-		env.fog_density = 0.0072
-		env.ambient_light_color = Color("#a6bcc9")
-		env.ambient_light_energy = 0.36
+		env.fog_density = 0.0059
+		env.ambient_light_color = Color("#bed2df")
+		env.ambient_light_energy = 0.63
 	if golden_hour:
 		# Warm key, cool fill. Fog tinted warm is what turned the first attempt
 		# into a sepia wash; distance has to go cool or nothing separates.
@@ -68,34 +74,19 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	world_env.environment = env
 	root.add_child(world_env)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("#ffcd99") if journey else Color("#ffdab0")
-	sun.light_energy = 1.22 if journey else 1.45
-	sun.rotation_degrees = Vector3(-22,-127,0) if journey else Vector3(-30,-57,0)
+	sun.light_color = Color("#ffe1ba") if journey else Color("#ffdab0")
+	sun.light_energy = 1.02 if journey else 1.45
+	sun.rotation_degrees = Vector3(-42,-101,0) if journey else Vector3(-30,-57,0)
 	if golden_hour:
 		sun.light_color = Color("#ff9c55")
 		sun.light_energy = 1.58
 		sun.rotation_degrees = Vector3(-9,-104,0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 74
+	sun.directional_shadow_max_distance = 58 if journey else 74
+	if journey:
+		sun.shadow_opacity = 0.64
 	root.add_child(sun)
-	var terrain := SurfaceTool.new()
-	terrain.begin(Mesh.PRIMITIVE_TRIANGLES)
-	terrain.set_smooth_group(0)
-	var cell := 1 if journey else 2
-	for x in range(-58,58,cell):
-		for z in range(-244,43,cell):
-			for p in [Vector2(x,z),Vector2(x+cell,z),Vector2(x,z+cell),Vector2(x+cell,z),Vector2(x+cell,z+cell),Vector2(x,z+cell)]:
-				var path_center := 9.0*sin((p.y-13)*0.07)
-				var path := smoothstep(5.5,0.7,absf(p.x-path_center))
-				var noise := 0.5+0.34*sin(p.x*0.19+p.y*0.16)+0.15*cos(p.x*0.53-p.y*0.21)
-				var grass := Color("#20403e").lerp(Color("#5f7350"),noise)
-				var moss := 0.5+0.5*sin(p.x*0.41-z*0.37)
-				grass = grass.lerp(Color("#4c6b52"),moss*0.32)
-				terrain.set_color(grass.lerp(Color("#8e7c62"),path*0.72))
-				terrain.add_vertex(ground(p.x,p.y))
-	terrain.index()
-	terrain.generate_normals()
-	var land := F.shape(root,terrain.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+	var land := F.shape(root,terrain_mesh(journey),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var land_mat := ShaderMaterial.new()
 	land_mat.shader = preload("res://valley_ground.gdshader")
 	land_mat.set_shader_parameter("journey",journey)
@@ -132,7 +123,12 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		if journey:
 			rock_color = Color("#263e46").lerp(Color("#627675"),0.18+0.65*tint)
 			rock_color = rock_color.lerp(Color("#73848a"),smoothstep(90.0,213.0,Vector2(x,z).length())*0.39)
-		pillar(root,rng,Vector3(x,-3,z),width,height,rock_color)
+		var rebuilt := (journey or practice) and i in [0,4,7,11]
+		pillar(root,rng,Vector3(x,-3,z),width,height,rock_color,not rebuilt)
+		if rebuilt:
+			var ridge := Art.place(root,"valley_ridge",Vector3(x,-3,z),Vector3(width*2.7,height*0.88,width*1.42))
+			ridge.rotation.y = 0.23*sin(i*1.71)+0.36
+			ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Every dressing pass draws from its own stream. Sharing one made the whole
 	# valley reshuffle whenever an unrelated count changed, which is why the
 	# layout could never be iterated on: fixing the spires replanted the forest.
@@ -144,13 +140,18 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var z := rng.randf_range(-119,38)
 		if absf(x-path_x(z))>5.5:
 			var s := rng.randf_range(0.35,1.4)
-			var boulder := F.oval(root,ground(x,z),Vector3(s,s*0.52,s*0.85),Color("#415d64"))
+			var boulder := F.shape(root,cut_stone_mesh(),ground(x,z),Vector3(s,s*0.58,s*0.87),Color("#4a625f"))
+			if in_art_sample(ground(x,z)):
+				boulder.mesh = Art.mesh("slate" if s > 0.7 else "scree")
+				boulder.material_override = Art.material()
 			boulder.rotation.y = rng.randf()*TAU
 			if s >= 0.75:
 				boulder.set_meta(&"field_source","rock")
 			if s >= 0.62:
 				root.register_obstacle(ground(x,z),s*0.76)
 	wayside(root,seeded(2207))
+	if journey:
+		station_verge(root)
 	ridge_lines(root,seeded(5510))
 	meadow(root,seeded(3319))
 	scatter(root,seeded(6613))
@@ -161,6 +162,43 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		if journey:
 			root.register_obstacle(site,SHRINE_RADIUS)
 	return markers
+
+# Landscape height and vertex colors are deterministic and shared by title and journey.
+static func terrain_mesh(journey: bool) -> ArrayMesh:
+	if terrain_meshes.has(journey):
+		return terrain_meshes[journey]
+	var terrain := SurfaceTool.new()
+	terrain.begin(Mesh.PRIMITIVE_TRIANGLES)
+	terrain.set_smooth_group(0)
+	var cell := 1 if journey else 2
+	var width := 116 if journey else 58
+	var depth := 287 if journey else 144
+	var stride := depth+1
+	for column in range(width+1):
+		var x := -58+column*cell
+		for row in range(stride):
+			var z := -244+row*cell
+			var path_center := 9.0*sin((z-13)*0.07)
+			var path := smoothstep(5.5,0.7,absf(x-path_center))
+			var noise := 0.5+0.34*sin(x*0.19+z*0.16)+0.15*cos(x*0.53-z*0.21)
+			var grass := Color("#20403e").lerp(Color("#5f7350"),noise)
+			var moss := 0.5+0.5*sin(x*0.41-z*0.37)
+			grass = grass.lerp(Color("#4c6b52"),moss*0.32)
+			terrain.set_color(grass.lerp(Color("#8e7c62"),path*0.72))
+			terrain.add_vertex(ground(x,z))
+	for column in range(width):
+		for row in range(depth):
+			var i := column*stride+row
+			terrain.add_index(i)
+			terrain.add_index(i+stride)
+			terrain.add_index(i+1)
+			terrain.add_index(i+stride)
+			terrain.add_index(i+stride+1)
+			terrain.add_index(i+1)
+	terrain.generate_normals()
+	var mesh := terrain.commit()
+	terrain_meshes[journey] = mesh
+	return mesh
 
 static var dusk_baseline := {}
 
@@ -190,15 +228,15 @@ static func set_dusk(root: Node3D, amount: float) -> void:
 			dusk_baseline["night"] = sky_material.get_shader_parameter("night_amount")
 	var weight := clampf(amount,0.0,1.0)
 	env.fog_light_color = (dusk_baseline["fog"] as Color).lerp(Color("#a4b2be"),weight)
-	env.fog_density = lerpf(dusk_baseline["density"],0.0088,weight)
-	env.ambient_light_color = (dusk_baseline["ambient"] as Color).lerp(Color("#8ea6bf"),weight)
-	env.ambient_light_energy = lerpf(dusk_baseline["ambient_energy"],0.25,weight)
-	sun.light_color = (dusk_baseline["sun"] as Color).lerp(Color("#ff9d59"),weight)
-	sun.light_energy = lerpf(dusk_baseline["sun_energy"],1.46,weight)
-	sun.rotation_degrees = (dusk_baseline["sun_rotation"] as Vector3).lerp(Vector3(-10.0,-106.0,0.0),weight)
+	env.fog_density = lerpf(dusk_baseline["density"],0.0078,weight)
+	env.ambient_light_color = (dusk_baseline["ambient"] as Color).lerp(Color("#a7bcd4"),weight)
+	env.ambient_light_energy = lerpf(dusk_baseline["ambient_energy"],0.44,weight)
+	sun.light_color = (dusk_baseline["sun"] as Color).lerp(Color("#ffc08f"),weight)
+	sun.light_energy = lerpf(dusk_baseline["sun_energy"],1.06,weight)
+	sun.rotation_degrees = (dusk_baseline["sun_rotation"] as Vector3).lerp(Vector3(-19.0,-106.0,0.0),weight)
 	if dusk_baseline.has("night"):
 		var sky_material: ShaderMaterial = env.sky.sky_material
-		sky_material.set_shader_parameter("night_amount",lerpf(dusk_baseline["night"],0.24,weight))
+		sky_material.set_shader_parameter("dusk_amount",weight)
 
 static func seeded(value: int) -> RandomNumberGenerator:
 	var local := RandomNumberGenerator.new()
@@ -219,15 +257,57 @@ static func clear_of_shrines(x: float, z: float, margin: float) -> bool:
 
 static var tree_sites: Array[Vector2] = []
 
+static func in_art_sample(at: Vector3) -> bool:
+	if practice_art:
+		return at.z > -114.0 and at.z < -62.0
+	return sculpted and at.z > -27.0 and at.z < 37.0
+
+static func tree_asset(at: Vector3) -> String:
+	if at.x < -5.0 and at.z > 0.0:
+		return "copper_maple"
+	if at.x > 5.0 and at.z > -6.0:
+		return "wind_pine"
+	return ["wind_pine","copper_maple","ravine_cedar"][posmod(roundi(at.x*1.77+at.z*0.73),3)]
+
+static func new_tree_canopy(root: Node3D, id: String, at: Vector3, basis: Basis) -> void:
+	var centers: Array[Array] = [
+		[Vector3(-1.86,2.78,-0.33),Vector3(0.70,3.30,1.23),Vector3(1.83,3.9,0.38),Vector3(0.58,4.54,-0.39)],
+		[Vector3(-1.65,3.10,0.84),Vector3(1.66,3.62,0.36),Vector3(-1.12,4.00,-0.85),Vector3(0.28,4.51,0.09)],
+		[Vector3(-0.98,2.82,0.35),Vector3(0.93,3.32,-0.39),Vector3(-0.73,4.10,-0.44),Vector3(0.73,4.71,0.37),Vector3(0.13,5.63,-0.05)]
+	]
+	var variant := ["wind_pine","copper_maple","ravine_cedar"].find(id)
+	var extents: Vector3 = [Vector3(1.48,0.56,1.19),Vector3(1.48,0.78,1.23),Vector3(1.04,0.55,0.85)][variant]
+	for center: Vector3 in centers[variant]:
+		root.register_camera_volume(Transform3D(basis.scaled_local(extents),at+basis*center),true)
+
+static func append_mesh(tool: SurfaceTool, mesh: ArrayMesh, at: Vector3, basis: Basis) -> void:
+	var data := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = data[Mesh.ARRAY_COLOR]
+	for index: int in data[Mesh.ARRAY_INDEX]:
+		tool.set_color(colors[index])
+		tool.add_vertex(at+basis*points[index])
+
+static func station_verge(root: Node3D) -> void:
+	# Three grounded slabs lead the eye from the open road to the maple and shrine.
+	for i in 3:
+		var foot := ground(-10.15+i*0.77,13.1-i*0.77)
+		var slab := Art.place(root,"escarpment" if i == 0 else "slate",foot-Vector3.UP*0.13,Vector3(1.12,0.64,0.83)*(1.40-i*0.27))
+		slab.rotation.y = -0.47+i*0.78
+		root.register_obstacle(foot,0.91-i*0.18)
+	for i in 12:
+		var foot := ground(-5.2+sin(i*2.37)*1.28,19.5+cos(i*2.37)*2.3)
+		var plant := Art.place(root,"wildflowers" if i%3 == 0 else "tussock",foot,Vector3.ONE*(0.67+0.24*sin(i*1.47)))
+		plant.rotation.y = i*2.37
+		plant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 static func stands(root: Node3D, rng: RandomNumberGenerator) -> void:
 	# Woodland in stands rather than single trees sprinkled on a grid. An evenly
 	# scattered field of lone trees reads as garden ornaments and leaves the
 	# middle distance empty; a stand with a shared edge gives the eye one mass to
 	# measure the ridge behind it against.
 	#
-	# Positions are collected first and every tree is merged into one surface. As
-	# individual nodes each tree cost 22 draw calls, so the density this scene
-	# needs was never affordable.
+	# Merge each stand by spatial cell so offscreen trees can be culled together.
 	tree_sites.clear()
 	var spots: Array[Vector3] = []
 	var z := 31.0
@@ -252,25 +332,36 @@ static func stands(root: Node3D, rng: RandomNumberGenerator) -> void:
 				if absf(x) > 54.0 or not clear_of_path(x,zz,7.4) or not clear_of_shrines(x,zz,7.2) or not clear_of_clearings(x,zz,2.0):
 					continue
 				spots.append(Vector3(x,zz,rng.randf_range(0.58,1.38)))
-	if spots.is_empty():
-		return
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
+	var chunks: Dictionary[Vector2i, SurfaceTool] = {}
 	for spot in spots:
 		var at := ground(spot.x,spot.y)
 		var tree_scale := spot.z
-		tree_into(st,seeded(int(spot.x*37.0+spot.y*91.0+7127.0)),at,tree_scale)
+		var key := Vector2i(floori(at.x/34.0),floori(at.z/34.0))
+		if not chunks.has(key):
+			var surface := SurfaceTool.new()
+			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+			surface.set_smooth_group(-1)
+			chunks[key] = surface
+		var variation := seeded(int(spot.x*37.0+spot.y*91.0+7127.0))
+		if in_art_sample(at):
+			var id := tree_asset(at)
+			var basis := Basis(Vector3.UP,variation.randf()*TAU).scaled_local(Vector3(variation.randf_range(0.83,1.10),variation.randf_range(0.83,1.12),variation.randf_range(0.86,1.12))*tree_scale)
+			append_mesh(chunks[key],Art.mesh(id),at,basis)
+			new_tree_canopy(root,id,at,basis)
+		else:
+			tree_into(chunks[key],variation,at,tree_scale)
+			root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.48,1.72,3.48)*tree_scale),at+Vector3(0,4.38*tree_scale,0)),true)
 		root.register_obstacle(at,0.26*tree_scale)
-		root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(2.05,1.55,2.05)*tree_scale),at+Vector3(0,4.15*tree_scale,0)),true)
-	st.generate_normals()
-	var node := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.88
-	node.material_override = mat
-	print("LANDSCAPE stands trees=%d meshes=1" % spots.size())
+	for surface in chunks.values():
+		surface.generate_normals()
+		var node := F.shape(root,surface.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+		node.material_override = mat
+		node.set_meta(&"landscape_batch",true)
+	print("LANDSCAPE stands trees=%d meshes=%d" % [spots.size(),chunks.size()])
 
 # Ground the design keeps bare on purpose: the crosswind slope the deer rides
 # across and the ember-gap crossing. Both are checked by the route fixtures, and
@@ -433,13 +524,29 @@ static func shelter(root: Node3D, rng: RandomNumberGenerator, at: Vector3, post:
 			var top := Vector3(sx*w*0.44,h*0.72,sz*d*0.42)
 			F.beam(node,base,top,0.085,0.065,post,4)
 			root.register_obstacle(at+node.basis*base,0.28)
-	# Sloped thatch: two oblongs meeting at a ridge, drooping past the posts.
+	# Carry the rafters on a continuous beam above each pair of posts.
+	var roof := SurfaceTool.new()
+	roof.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ridge_height := h*0.98
+	var edge_height := h*0.72
+	var extent := w*0.59
 	for side in [-1.0,1.0]:
-		var roof := F.oval(node,Vector3(0,h*0.80,side*d*0.26),Vector3(w*0.62,0.16,d*0.42),thatch)
-		roof.rotation.x = side*0.30
-		roof.rotation.y = rng.randf_range(-0.05,0.05)
-	var ridge := F.beam(node,Vector3(0,h*0.86,-d*0.36),Vector3(0,h*0.86,d*0.36),0.10,0.10,post,4)
-	ridge.rotation.z = 0.0
+		var sway := rng.randf_range(-0.05,0.05)
+		var eave: float = side*d*0.62
+		var a := Vector3(-extent,ridge_height,sway)
+		var b := Vector3(extent,ridge_height,sway)
+		var c := Vector3(extent*1.10,edge_height,eave)
+		var e := Vector3(-extent*1.10,edge_height,eave)
+		for point in ([a,b,c,a,c,e] if side > 0 else [a,c,b,a,e,c]):
+			roof.add_vertex(point)
+		F.beam(node,Vector3(-extent,edge_height,side*d*0.42),Vector3(extent,edge_height,side*d*0.42),0.071,0.063,post,4)
+		F.beam(node,e,c,0.048,0.048,thatch.darkened(0.23),4)
+	roof.generate_normals()
+	var canopy := F.shape(node,roof.commit(),Vector3.ZERO,Vector3.ONE,thatch)
+	var surface := F.material(thatch).duplicate() as StandardMaterial3D
+	surface.cull_mode = BaseMaterial3D.CULL_DISABLED
+	canopy.material_override = surface
+	F.beam(node,Vector3(-extent,ridge_height,0),Vector3(extent,ridge_height,0),0.078,0.078,post,5)
 	# One crate and a bundle of cut reeds under the eave: someone shelters here.
 	F.oval(node,Vector3(w*0.22,0.20,d*0.10),Vector3(0.34,0.22,0.30),Color("#6d5a44"))
 	F.beam(node,Vector3(-w*0.26,0.0,-d*0.08),Vector3(-w*0.24,0.62,-d*0.10),0.16,0.09,thatch.darkened(0.2),5)
@@ -524,7 +631,7 @@ static func ridge_line(root: Node3D, rng: RandomNumberGenerator, from: Vector2, 
 	mesh.material_override = mat
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius: float, height: float, color: Color) -> void:
+static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius: float, height: float, color: Color, render := true) -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rings: Array[PackedVector3Array] = []
@@ -543,6 +650,8 @@ static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius
 			var lift := rng.randf_range(-0.62,0.62)*height*(0.02 if layer < 3 else 0.13)
 			ring.append(Vector3(cos(a)*r+layer*radius*0.12,height*(layer*0.25)+lift,sin(a)*r))
 		rings.append(ring)
+	if not render:
+		return
 	for k in range(4):
 		for j in range(sides):
 			var n := (j+1)%sides
@@ -577,9 +686,15 @@ static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float
 	t.set_meta(&"field_source","tree")
 	t.scale = Vector3.ONE*s
 	t.rotation.y = rng.randf()*TAU
+	if in_art_sample(at):
+		var id := tree_asset(at)
+		Art.place(t,id).set_meta(&"landscape_batch",true)
+		new_tree_canopy(root,id,at,t.basis)
+		root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(0.56,1.54,0.48)*s),t.to_global(Vector3(-0.22,1.35,0))))
+		return
 	var trunk := Transform3D(Basis.from_scale(Vector3(0.34,2.35,0.34)*s),t.to_global(Vector3(-0.18,2.12,0.04)))
 	root.register_camera_volume(trunk)
-	var bark := Color("#51363e")
+	var bark := Color("#53443e")
 	var end := Vector3(0.36,4.45,0)
 	F.beam(t,Vector3.ZERO,Vector3(-0.44,2.25,0.12),0.34,0.22,bark)
 	F.beam(t,Vector3(-0.44,2.25,0.12),end,0.24,0.11,bark)
@@ -666,8 +781,8 @@ static func crown_mesh() -> ArrayMesh:
 		var height: float = [-0.65,-0.24,0.25,0.76][level]
 		for i in range(16):
 			var a := TAU*i/16.0
-			var margin := width*(1.0+0.14*sin(a*5.0)+0.10*cos(a*3.0+level*0.4))
-			ring.append(Vector3(cos(a)*margin,height+0.18*sin(a*4.0),sin(a)*margin))
+			var margin := width*(1.0+0.18*sin(a*5.0+level*0.45)+0.13*cos(a*3.0+level*0.9))
+			ring.append(Vector3(cos(a)*margin+height*0.15,height+0.13*sin(a*4.0+level),sin(a)*margin))
 		rings.append(ring)
 	for level in range(3):
 		for i in range(16):
@@ -687,60 +802,68 @@ static func crown_mesh() -> ArrayMesh:
 	layered_crown = st.commit()
 	return layered_crown
 
-static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
-	# Tufts, not a needle carpet. A uniform field of single spikes reads as
-	# debris on the ground; two to four blades sharing one root read as grass.
-	# Fewer triangles than before, and no red dry tones that look like litter.
+static func cut_stone_mesh() -> ArrayMesh:
+	if cut_stone != null:
+		return cut_stone
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for cluster in range(2300):
-		var x := rng.randf_range(-55,55)
+	var rings: Array[PackedVector3Array] = []
+	for ledge in range(3):
+		var ring := PackedVector3Array()
+		for side in range(8):
+			var a := TAU*side/8.0
+			var width: float = [0.72,1.0,0.61][ledge]*(1.0+0.13*sin(a*3.0))
+			var height: float = [-0.32,0.31,0.81][ledge]+sin(a*2.0+ledge*0.66)*0.14
+			ring.append(Vector3(cos(a)*width-height*0.15,height,sin(a)*width+height*0.14))
+		rings.append(ring)
+	for side in range(8):
+		var next := (side+1)%8
+		for ledge in range(2):
+			var lower := rings[ledge]
+			var upper := rings[ledge+1]
+			for vertex in [lower[side],lower[next],upper[next],lower[side],upper[next],upper[side]]:
+				st.add_vertex(vertex)
+		for vertex in [rings[2][side],rings[2][next],Vector3(-0.13,0.84,0.10)]:
+			st.add_vertex(vertex)
+	st.generate_normals()
+	cut_stone = st.commit()
+	return cut_stone
+
+static func grass_blade(st: SurfaceTool, at: Vector3, turn: float, height: float, width: float, tip: Color) -> void:
+	var side := Vector3(cos(turn),0,sin(turn))*width
+	var bend := Vector3(-side.z,0,side.x)*1.85
+	var middle := at+Vector3.UP*height*0.57+bend*0.43
+	var points := [at-side*0.42,at+side*0.42,middle-side,middle+side,at+Vector3.UP*height+bend]
+	var heights := [0.0,0.0,0.57,0.57,1.0]
+	for i in [0,1,2,1,3,2,2,3,4]:
+		var part: float = heights[i]
+		st.set_uv(Vector2(0,part))
+		st.set_color(Color("#34544b").lerp(tip,part))
+		st.add_vertex(points[i])
+
+static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var colors := [Color("#496b5c"),Color("#748564"),Color("#8d906e")]
+	for group in range(1440):
 		var z := rng.randf_range(-190,37)
-		if absf(x-path_x(z)) < rng.randf_range(2.6,5.7):
+		var x := rng.randf_range(-55,55)
+		var beside_path := group >= 970
+		if beside_path:
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			x = path_x(z)+side*rng.randf_range(5.4,11.0)
+		var meadow_edge := sin(x*0.18+z*0.19)*cos(z*0.16-x*0.08)
+		if meadow_edge < -0.34 or not clear_of_path(x,z,4.0) or not clear_of_shrines(x,z,4.0):
 			continue
-		var colors := [Color("#3e6c56"),Color("#87a678"),Color("#6d8f66")]
-		if sculpted:
-			colors = [Color("#375a53"),Color("#5e7563"),Color("#8a8a5e")]
-		var color: Color = colors[rng.randi_range(0,colors.size()-1)]
-		var blades := rng.randi_range(2,4)
-		for b in range(blades):
-			var rise := rng.randf_range(0.2,0.62)
-			var turn := rng.randf()*TAU
-			var h := rng.randf_range(0.15,0.5)
-			var w := rng.randf_range(0.030,0.062)
-			var p := ground(x+cos(rise*9.1)*0.28,z+sin(rise*7.3)*0.28)
-			var lean := Vector3(cos(turn),0,sin(turn))*w*1.5
-			st.set_color(Color("#2d5449"))
-			st.add_vertex(p-lean)
-			st.add_vertex(p+lean)
-			st.set_color(color)
-			st.add_vertex(p+lean*1.7+Vector3(0,h,0))
-	# Thicker verges. The trail edge is where the player actually looks down, and
-	# a sparse strip there reads as a mown lawn next to the path.
-	for cluster in range(1100):
-		var z := rng.randf_range(-190,36)
-		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var x := path_x(z)+side*rng.randf_range(5.0,9.6)
-		var verge := [Color("#4c7a58"),Color("#7d9a6c"),Color("#8f9660")]
-		var color: Color = verge[rng.randi_range(0,verge.size()-1)]
-		for b in range(rng.randi_range(3,5)):
-			var rise := rng.randf_range(0.2,0.62)
-			var turn := rng.randf()*TAU
-			var h := rng.randf_range(0.18,0.58)
-			var w := rng.randf_range(0.032,0.066)
-			var p := ground(x+cos(rise*9.1)*0.30,z+sin(rise*7.3)*0.30)
-			var lean := Vector3(cos(turn),0,sin(turn))*w*1.5
-			st.set_color(Color("#2d5449"))
-			st.add_vertex(p-lean)
-			st.add_vertex(p+lean)
-			st.set_color(color)
-			st.add_vertex(p+lean*1.7+Vector3(0,h,0))
+		var tint: Color = colors[rng.randi_range(0,colors.size()-1)]
+		var size := rng.randf_range(0.62,1.18)
+		for blade in range(rng.randi_range(3,6)):
+			var point := ground(x+rng.randf_range(-0.38,0.38),z+rng.randf_range(-0.38,0.38))
+			grass_blade(st,point,rng.randf()*TAU,rng.randf_range(0.17,0.43)*size,rng.randf_range(0.029,0.058)*size,tint)
 	st.generate_normals()
 	var mi := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://valley_grass.gdshader")
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -798,9 +921,8 @@ static func batch(root: Node3D, mesh: Mesh, count: int, color: Color, place: Cal
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = mm
 	node.material_override = material
-	# Pebbles get contact shadows; thin branches and grass blades do not,
-	# their shadow pass costs more than it adds.
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mesh is SphereMesh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Ground scatter is small enough to read from its shading without a shadow pass.
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(node)
 	place.call(mm, count, color)
 
@@ -901,7 +1023,15 @@ static func clumps(root: Node3D, rng: RandomNumberGenerator) -> void:
 		node.rotation.y = rng.randf()*TAU
 		for r in range(rng.randi_range(2,4)):
 			var s := rng.randf_range(0.22,0.58)
-			var stone := F.oval(node,Vector3(rng.randf_range(-0.7,0.7),s*0.28,rng.randf_range(-0.7,0.7)),Vector3(s,s*0.58,s*0.82),Color("#5d6a70").lerp(Color("#8d8e82"),rng.randf()*0.5))
+			var position := Vector3(rng.randf_range(-0.7,0.7),s*0.28,rng.randf_range(-0.7,0.7))
+			var tint := Color("#5d6a70").lerp(Color("#8d8e82"),rng.randf()*0.5)
+			var stone: MeshInstance3D
+			if in_art_sample(at):
+				var point := node.to_global(position)
+				position.y = elevation(point.x,point.z)-at.y-0.025
+				stone = Art.place(node,"scree",position,Vector3(s,s*0.66,s*0.82))
+			else:
+				stone = F.oval(node,position,Vector3(s,s*0.58,s*0.82),tint)
 			stone.rotation.y = rng.randf()*TAU
 		for b in range(rng.randi_range(1,2)):
 			var length := rng.randf_range(0.8,1.8)
@@ -915,23 +1045,33 @@ static func clumps(root: Node3D, rng: RandomNumberGenerator) -> void:
 
 static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	var p := F.pivot(root,at)
-	var stone := Color("#405965")
+	var stone := Color("#475c5e")
 	var trim := Color("#bb9467")
-	F.beam(p,Vector3(0,-0.24,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
+	F.beam(p,Vector3(0,-0.82 if sculpted else -0.24,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
 	F.beam(p,Vector3(0,0.12,0),Vector3(0,0.28,0),2.75,2.63,trim,12)
 	for s in [-1.0,1.0]:
 		var a := Vector3(s*2.05,0.21,0)
 		var b := Vector3(s*1.72,4.2+(1 if i==3 else 0),0)
-		F.beam(p,a,b,0.42,0.34,stone,5)
+		F.beam(p,a,b,0.37,0.30,stone,6)
+		if sculpted:
+			F.beam(p,a-Vector3.UP*0.02,a.lerp(b,0.14),0.51,0.41,stone.darkened(0.22),6)
+			F.beam(p,a.lerp(b,0.79),a.lerp(b,0.94),0.34,0.42,Color("#735940"),6)
 		var up := (b-a).normalized()
 		var right := up.cross(Vector3.BACK)
 		var camera_shape := Basis(right*0.63,up*(a.distance_to(b)*0.65),Vector3.BACK*0.63)
 		root.register_camera_volume(Transform3D(camera_shape,at+(a+b)*0.5))
 		F.beam(p,b,b+Vector3(s*0.1,0.67,0),0.38,0.10,trim,5)
 	var top := 3.75+(1 if i==3 else 0)
+	var battle_roof := practice_art and i == 3
 	F.beam(p,Vector3(-2.56,top,0),Vector3(2.56,top,0),0.20,0.20,stone,6)
 	root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(2.62,0.37,0.32)),at+Vector3.UP*top))
 	F.beam(p,Vector3(-2.86,top+0.44,0),Vector3(2.86,top+0.44,0),0.12,0.12,trim,6)
+	if sculpted:
+		var eave := BoxMesh.new()
+		for s in [-1.0,1.0]:
+			var ledge := F.shape(p,eave,Vector3(0,top+0.37,s*0.26),Vector3(5.7,0.13,0.21),Color("#6f4c43"))
+			ledge.rotation.x = s*0.14
+			F.beam(p,Vector3(s*1.51,top-0.57,0),Vector3(s*2.17,top-0.05,0),0.10,0.13,Color("#88684d"),4)
 	var orb := F.pivot(p,Vector3(0,1.83,0))
 	F.oval(orb,Vector3.ZERO,Vector3(0.31,0.53,0.31),Color("#8dffe0"))
 	var light := OmniLight3D.new()
@@ -946,13 +1086,19 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	label.modulate = Color("#fff0c7")
 	label.outline_size = 20
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_begin = 11.0
+	label.visibility_range_begin = 16.0
 	label.visibility_range_begin_margin = 1.6
 	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	p.add_child(label)
 	label.position.y = top+1.1
+	if battle_roof:
+		Art.place(p,"post_roof",Vector3.UP*(top-1.08),Vector3(1.34,0.52,0.62))
+		root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.17,0.50,1.08)),at+Vector3.UP*(top+0.85)),false,true)
 	for side in [-1.0,1.0]:
-		F.arc(p,[Vector3(0,top+0.65,0),Vector3(side*1.25,top+0.56,0),Vector3(side*2.48,top+0.61,0),Vector3(side*3.14,top+0.96,0)],0.21,Color("#823d45"))
-		F.beam(p,Vector3(side*2.36,top+0.40,0),Vector3(side*2.36,top-0.01,0),0.033,0.033,trim)
-		F.oval(p,Vector3(side*2.36,top-0.19,0),Vector3(0.16,0.22,0.16),Color("#ff9d69"))
+		if battle_roof:
+			Art.place(p,"lantern",Vector3(side*2.36,top-0.07,0.39))
+		else:
+			F.arc(p,[Vector3(0,top+0.65,0),Vector3(side*1.25,top+0.56,0),Vector3(side*2.48,top+0.61,0),Vector3(side*3.14,top+0.96,0)],0.21,Color("#823d45"))
+			F.beam(p,Vector3(side*2.36,top+0.40,0),Vector3(side*2.36,top-0.01,0),0.033,0.033,trim)
+			F.oval(p,Vector3(side*2.36,top-0.19,0),Vector3(0.16,0.22,0.16),Color("#ff9d69"))
 	return orb

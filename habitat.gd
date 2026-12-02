@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Art = preload("res://assets/v09/stylized_meshes.gd")
+const Life = preload("res://world_life.gd")
 const Land = preload("res://landscape.gd")
 const Form = preload("res://forms.gd")
 const Frontier = preload("res://frontier.gd")
@@ -35,7 +37,6 @@ var host: Node3D
 var sites: Array[Dictionary] = []
 var stations: Array[Dictionary] = []
 var mobile: Node3D
-var marker: Label3D
 var depleted: Dictionary = {}
 var wildlife_rest: Dictionary = {}
 var known: Dictionary = {}
@@ -99,7 +100,9 @@ func build() -> void:
 			var prop := Node3D.new()
 			host.add_child(prop)
 			prop.position = Land.grounded(point)
-			if kind == "rock":
+			if region == 0:
+				Art.place(prop,"scree" if kind == "rock" else kind,Vector3.ZERO,Vector3.ONE*0.78)
+			elif kind == "rock":
 				Form.oval(prop,Vector3.UP*0.15,Vector3(0.47,0.25,0.40),Color("#61727a"))
 				Form.oval(prop,Vector3(0.16,0.24,0.04),Vector3(0.22,0.13,0.19),Color("#ae866a"))
 			else:
@@ -133,15 +136,6 @@ func build() -> void:
 	make_station("bench",Vector3(1.65,0,-0.1),-1,mobile)
 	make_station("bed",Vector3(-1.45,0,-0.6),-1,mobile)
 	make_station("fire",Vector3(0,0,1.54),-1,mobile)
-	marker = Label3D.new()
-	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	marker.font_size = 48
-	marker.outline_size = 14
-	marker.pixel_size = 0.0047
-	marker.modulate = Color("#f7e1b8")
-	marker.visibility_range_end = 8.0
-	host.add_child(marker)
-	marker.hide()
 	hearth_light = OmniLight3D.new()
 	hearth_light.light_color = Color("#ffb478")
 	hearth_light.omni_range = 7.5
@@ -168,22 +162,37 @@ func make_station(kind: String, position: Vector3, region: int, parent: Node3D =
 	var prop := Node3D.new()
 	(host if parent == null else parent).add_child(prop)
 	prop.position = Land.grounded(position) if parent == null else position
+	if region == 0:
+		Art.place(prop,kind)
+		limit_draw_range(prop,54.0)
+		stations.append({"kind":kind,"node":prop,"region":region})
+		return
 	var wood := Color("#705343")
+	var plank := BoxMesh.new()
 	match kind:
 		"bed":
-			Form.oval(prop,Vector3.UP*0.12,Vector3(0.52,0.15,0.87),Color("#9d8056"))
-			Form.oval(prop,Vector3(0,0.23,-0.34),Vector3(0.37,0.14,0.24),Color("#c4ae7c"))
-			Form.oval(prop,Vector3(0,0.20,0.32),Vector3(0.48,0.14,0.52),Color("#75817b"))
+			Form.shape(prop,plank,Vector3.UP*0.085,Vector3(0.96,0.11,1.58),Color("#88744d"))
+			Form.oval(prop,Vector3(0,0.20,-0.45),Vector3(0.36,0.11,0.19),Color("#bbab86"))
+			Form.shape(prop,plank,Vector3(0,0.16,0.18),Vector3(0.89,0.06,1.06),Color("#6b827f"))
+			for end in [-0.29,0.64]:
+				Form.shape(prop,plank,Vector3(0,0.196,end),Vector3(0.90,0.013,0.065),Color("#b79d73"))
 		"bench":
-			for side in [-0.36,0.36]:
-				Form.beam(prop,Vector3(side,0,0),Vector3(side,0.72,0),0.084,0.073,wood)
-			Form.beam(prop,Vector3(-0.63,0.7,0),Vector3(0.63,0.7,0),0.26,0.26,wood.lightened(0.2))
-			Form.oval(prop,Vector3(-0.24,0.91,-0.04),Vector3(0.16,0.065,0.14),Color("#94a2a1"))
+			for side in [-1.0,1.0]:
+				for depth in [-1.0,1.0]:
+					Form.beam(prop,Vector3(side*0.47,0,depth*0.22),Vector3(side*0.42,0.70,depth*0.17),0.068,0.058,wood,4)
+			Form.shape(prop,plank,Vector3(0,0.53,0),Vector3(0.96,0.09,0.13),wood.darkened(0.13))
+			for depth in [-0.16,0.0,0.16]:
+				Form.shape(prop,plank,Vector3(0,0.72,depth),Vector3(1.27,0.11,0.15),wood.lightened(0.14+depth*0.2))
+			Form.oval(prop,Vector3(-0.24,0.81,-0.04),Vector3(0.16,0.042,0.12),Color("#899a94"))
 		"fire":
 			for index in range(6):
 				var angle := index*TAU/6.0
-				Form.oval(prop,Vector3(cos(angle)*0.38,0.09,sin(angle)*0.36),Vector3(0.15,0.11,0.12),Color("#7c7770"))
-			Form.oval(prop,Vector3.UP*0.11,Vector3(0.22,0.1,0.23),Color("#be683c"))
+				var rock := Form.shape(prop,Land.cut_stone_mesh(),Vector3(cos(angle)*0.38,0.025,sin(angle)*0.36),Vector3(0.18,0.18,0.16),Color("#7a7670"))
+				rock.rotation.y = angle*1.4
+			for dir in [Vector3(0.25,0.06,0.12),Vector3(-0.11,0.055,0.25)]:
+				var a := Vector3(-dir.x,0.065,-dir.z)
+				Form.beam(prop,a,dir+Vector3.UP*0.12,0.063,0.052,Color("#4c3b33"),5)
+			Form.oval(prop,Vector3.UP*0.13,Vector3(0.15,0.049,0.16),Color("#c56e3d"))
 	limit_draw_range(prop,54.0)
 	stations.append({"kind":kind,"node":prop,"region":region})
 
@@ -338,19 +347,30 @@ func update_focus() -> void:
 				gap = distance
 				hearth_light.position = station.node.global_position+Vector3.UP*0.48
 				hearth_light.show()
-	marker.visible = not host.mounted and not host.cinematic and not host.hud.promo \
-		and (not station_focus.is_empty() or not site_focus.is_empty())
-	if not marker.visible:
-		return
-	if not station_focus.is_empty():
+
+func update_prompt(focus: Dictionary) -> void:
+	var can_show: bool = not host.mounted and not host.cinematic and not host.paused and not host.hud.promo
+	if not can_show:
+		host.hud.world_prompt.hide()
+	elif not station_focus.is_empty():
 		var position: Vector3 = station_focus.node.global_position if station_focus.has("node") else station_focus.at
-		marker.position = position+Vector3.UP*1.14
-		marker.text = "E · "+LABELS[station_focus.kind]
-	else:
-		marker.position = site_focus.at+Vector3.UP*(1.16 if site_focus.kind == "tree" else 0.77)
-		marker.text = "C · "+LABELS[site_focus.kind]
+		host.hud.position_prompt(host.camera,position+Vector3.UP*0.90,"E",LABELS[station_focus.kind])
+	elif focus.get("verb",&"") == &"trace":
+		var trace: Vector3 = host.Journey.TRACES[focus.index]
+		host.hud.position_prompt(host.camera,Land.grounded(trace)+Vector3.UP*1.0,"E","察看兽迹")
+	elif focus.get("verb",&"") == &"shrine" and focus.problem.is_empty():
+		var wayfire: Vector3 = Land.SHRINES[focus.index]
+		host.hud.position_prompt(host.camera,Land.grounded(wayfire)+Vector3.UP*1.1,"E","驿火")
+	elif not host.life.nearby_resource(host.player.position).is_empty():
+		var stock: Dictionary = host.life.nearby_resource(host.player.position)
+		host.hud.position_prompt(host.camera,stock.at+Vector3.UP*0.55,"C",Life.MATERIALS[stock.kind])
+	elif not site_focus.is_empty():
+		var title: String = LABELS[site_focus.kind]
 		if site_focus.kind == "rock" and site_focus.at.z <= -115.0:
-			marker.text += " · "+("含石英" if site_focus.at.z <= -162.0 else "含风页岩")
+			title += " · "+("含石英" if site_focus.at.z <= -162.0 else "含风页岩")
+		host.hud.position_prompt(host.camera,site_focus.at+Vector3.UP*(1.12 if site_focus.kind == "tree" else 0.71),"C",title)
+	else:
+		host.hud.world_prompt.hide()
 
 func tick(delta: float) -> void:
 	work_departure = maxf(0.0,work_departure-delta)

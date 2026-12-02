@@ -138,7 +138,7 @@ var companion_clear_lane := Vector3.ZERO
 var footstep_time := 0.0
 var bond_settle := 0.0
 var spatial_obstacles: Array[Vector3] = []
-var camera_volumes: Array[Dictionary] = []
+var camera_volumes_by_lane: Dictionary[int, Array] = {}
 var board_t := -1.0
 var board_up := true
 var board_origin := Vector3.ZERO
@@ -236,14 +236,14 @@ func _ready() -> void:
 		get_tree().remove_meta(ENTER_TUTORIAL)
 		fresh = true
 	capture_round = int(get_tree().get_meta(CAPTURE_ROUND,0))
-	portrait = "--portrait" in args
+	portrait = "--portrait" in args or "--portrait" in OS.get_cmdline_user_args()
 	if portrait:
 		get_tree().root.content_scale_size = Vector2i(540,960)
 	if not practice and (not demo_mode or slice_demo):
 		journey = Journey.new()
 	playtest.enter_scene("practice" if practice else ("showcase" if demo_mode else "journey"))
 	L.golden_hour = "--goldenhour" in args
-	orbs = L.make(self,journey != null)
+	orbs = L.make(self,journey != null,practice)
 	Routes.build(self)
 	if journey != null:
 		journey.build(self)
@@ -542,7 +542,8 @@ func _physics_process(delta: float) -> void:
 		var want_dusk := 1.0 if player.position.z < -88.0 else 0.0
 		if absf(dusk-want_dusk) > 0.001:
 			dusk = move_toward(dusk,want_dusk,delta*0.5)
-			L.set_dusk(self,dusk)
+			if life == null:
+				L.set_dusk(self,dusk)
 	playtest.advance(delta)
 	if practice_finish > 0.0:
 		practice_finish -= delta
@@ -692,7 +693,7 @@ func _physics_process(delta: float) -> void:
 		if habitat != null:
 			habitat.tick(delta)
 	if tutorial != null:
-		tutorial.tick(delta)
+		tutorial.tick(delta,traveled*delta if mounted else 0.0)
 	update_hud(delta)
 	if playtest.enabled:
 		playtest.observe_resources(hp,fruit,tokens)
@@ -891,14 +892,25 @@ func update_hero_shot_camera(delta: float, instant: bool) -> void:
 func update_journey_camera(delta: float, instant: bool, pulse: float) -> void:
 	var ride := smoothstep(0.0,1.0,rider_blend)
 	var pace := smoothstep(5.8,14.6,velocity.slide(Vector3.UP).length())*ride
-	var distance := camera_distance+0.85*ride+0.30*framing.encounter_mix+0.5*pace+0.10*pulse
+	var distance := camera_distance+0.64+0.55*ride+0.15*framing.encounter_mix+0.5*pace+0.10*pulse
 	if bond_moment != null:
 		distance -= bond_moment.push()
-	var orbit := Vector3(0,sin(pitch)*distance+1.1,cos(pitch)*distance)
+	var orbit := Vector3(0,sin(pitch-0.055)*distance+0.44,cos(pitch-0.055)*distance)
 	camera.position = framing.compose(self,orbit,delta,instant)
+	if life != null and life.ground_material != null:
+		var ground_mat: ShaderMaterial = life.ground_material
+		var at := player.position
+		var clearance := maxf(0.0,at.y-L.elevation(at.x,at.z))
+		ground_mat.set_shader_parameter("traveler_contact",Vector4(at.x,at.z,0.86,(1.0-smoothstep(0.10,0.65,clearance))*0.48))
+		var contact := Vector4.ZERO
+		if is_instance_valid(companion):
+			var ally_at := companion.position
+			var width: float = Space.BODY_RADIUS[companion.kind]*1.3
+			contact = Vector4(ally_at.x,ally_at.z,maxf(width,0.75),0.42)
+		ground_mat.set_shader_parameter("companion_contact",contact)
 	if camera.position.distance_squared_to(framing.aim) > 0.01:
 		camera.look_at(framing.aim)
-	var lens := (51.0 if portrait else 56.0)+5.5*ride+1.6*pace+3.5*framing.encounter_mix
+	var lens := (51.0 if portrait else 58.0)+4.5*ride+1.6*pace+2.5*framing.encounter_mix
 	camera.fov = lerpf(camera.fov,lens,framing.weight(delta,6.5,instant))
 
 func exploration_clearance(look: Vector3, destination: Vector3) -> float:
@@ -1013,30 +1025,67 @@ func rider_root(seat: Vector3) -> Vector3:
 func register_obstacle(at: Vector3, radius: float) -> void:
 	spatial_obstacles.append(Space.disc(at,radius))
 
-func register_camera_volume(shape: Transform3D, canopy := false) -> void:
-	camera_volumes.append({"center":shape.origin,"inverse":shape.affine_inverse(),"canopy":canopy})
+const CAMERA_BOX := AABB(Vector3(-1,-1,-1),Vector3(2,2,2))
+const CAMERA_LANE_LENGTH := 12.0
+
+func register_camera_volume(shape: Transform3D, canopy := false, box := false) -> void:
+	var bounds_radius := maxf(shape.basis.x.length(),maxf(shape.basis.y.length(),shape.basis.z.length()))
+	if box:
+		bounds_radius = (shape.basis.x+shape.basis.y+shape.basis.z).length()
+	var volume := {"center":shape.origin,"inverse":shape.affine_inverse(),"canopy":canopy,"box":box,"radius":bounds_radius}
+	var first := floori((shape.origin.z-bounds_radius)/CAMERA_LANE_LENGTH)
+	var last := floori((shape.origin.z+bounds_radius)/CAMERA_LANE_LENGTH)
+	for lane in range(first,last+1):
+		if not camera_volumes_by_lane.has(lane):
+			camera_volumes_by_lane[lane] = []
+		camera_volumes_by_lane[lane].append(volume)
 
 func camera_clearance(from: Vector3, to: Vector3, include_canopy := true) -> float:
 	var ray := to-from
 	var middle := from+ray*0.5
-	var search_radius := pow(ray.length()*0.50+3.1,2)
+	var half_length := ray.length()*0.50
+	if half_length < 0.001:
+		return 1.0
 	var best := 1.0
-	for volume in camera_volumes:
-		if (not include_canopy and volume.canopy) or middle.distance_squared_to(volume.center) > search_radius:
-			continue
-		var inverse: Transform3D = volume.inverse
-		var start: Vector3 = inverse*from
-		var vector: Vector3 = inverse*to-start
-		var c := start.length_squared()-1.0
-		var a := vector.length_squared()
-		var b := start.dot(vector)
-		var discriminant := b*b-a*c
-		if c <= 0.0 or a < 0.001 or b >= 0.0 or discriminant < 0.0:
-			continue
-		var fraction := (-b-sqrt(discriminant))/a
-		if fraction > 0.0 and fraction < best:
-			best = maxf(0.29,fraction-0.06)
+	var first := floori(minf(from.z,to.z)/CAMERA_LANE_LENGTH)
+	var last := floori(maxf(from.z,to.z)/CAMERA_LANE_LENGTH)
+	for lane in range(first,last+1):
+		for volume in camera_volumes_by_lane.get(lane,[]):
+			var reach := half_length+float(volume.radius)
+			if (not include_canopy and volume.canopy) or middle.distance_squared_to(volume.center) > reach*reach:
+				continue
+			var fraction := camera_volume_fraction(volume,from,to)
+			if fraction > 0.0 and fraction < best:
+				best = maxf(0.04,fraction-0.036)
 	return best
+
+func camera_volume_fraction(volume: Dictionary, from: Vector3, to: Vector3) -> float:
+	var inverse: Transform3D = volume.inverse
+	var start := inverse*from
+	var vector := inverse*to-start
+	if volume.box:
+		if CAMERA_BOX.has_point(start):
+			return 1.0
+		var intersection: Variant = CAMERA_BOX.intersects_segment(start,start+vector)
+		return 1.0 if intersection == null else start.distance_to(intersection)/vector.length()
+	var c := start.length_squared()-1.0
+	var a := vector.length_squared()
+	var b := start.dot(vector)
+	var discriminant := b*b-a*c
+	if c <= 0.0 or a < 0.001 or b >= 0.0 or discriminant < 0.0:
+		return 1.0
+	return (-b-sqrt(discriminant))/a
+
+func camera_eye_inside(eye: Vector3) -> bool:
+	var lane := floori(eye.z/CAMERA_LANE_LENGTH)
+	for volume in camera_volumes_by_lane.get(lane,[]):
+		var radius: float = volume.radius
+		if eye.distance_squared_to(volume.center) > radius*radius:
+			continue
+		var local: Vector3 = volume.inverse*eye
+		if (CAMERA_BOX.has_point(local) if volume.box else local.length_squared() < 1.0):
+			return true
+	return false
 
 func update_wild(delta: float, floor_pos: Vector3) -> void:
 	target = null
@@ -1480,22 +1529,29 @@ func boarding_plan(up: bool) -> Dictionary:
 	if vaulting and is_instance_valid(target) and target.id == 8:
 		preferred = -1.0 if right.dot(target.position-companion.position) < 0.0 else 1.0
 	var obstacles := combat.blockers(companion.position,companion,false)
-	for side in [preferred,-preferred]:
-		var reach := float(Space.BODY_RADIUS[active])+(1.28 if vaulting else 0.70)
-		var point := L.grounded(companion.position+right*side*reach)
-		if vaulting and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
-			point = L.grounded(companion.position+right*side*(float(Space.BODY_RADIUS[active])+0.70))
-			if not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+	# Standard side landings stay first. A long mount in a narrow avenue can
+	# also step diagonally, provided the entire approach is walkable.
+	var sweeps := [0.0] if up or vaulting else [0.0,-0.48,0.48,-0.88,0.88]
+	for angle: float in sweeps:
+		for side: float in [preferred,-preferred]:
+			var reach := float(Space.BODY_RADIUS[active])+(1.28 if vaulting else 0.70)
+			var direction := (right*side).rotated(Vector3.UP,angle)
+			var point := L.grounded(companion.position+direction*reach)
+			if absf(angle) > 0.01 and (absf(point.y-from.y) > 0.78 or (journey != null and Topography.depth(point,L) > 0.42) or not Space.clear(point,Space.WALK_RADIUS,Space.body(companion.position,companion.rotation.y,active))):
 				continue
-		if not Space.clear(point,Space.WALK_RADIUS+0.06,obstacles):
-			continue
-		if up and Space.flat(Space.move(from,point,Space.WALK_RADIUS,combat.blockers(from,null,false))-point).length() > 0.18:
-			continue
-		if not up and journey != null and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
-			continue
-		if journey != null and not journey.boarding_lane_clear(from,point):
-			continue
-		return {"from":from,"point":point,"side":side,"vault":vaulting}
+			if vaulting and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+				point = L.grounded(companion.position+right*side*(float(Space.BODY_RADIUS[active])+0.70))
+				if not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+					continue
+			if not Space.clear(point,Space.WALK_RADIUS+0.06,obstacles):
+				continue
+			if up and Space.flat(Space.move(from,point,Space.WALK_RADIUS,combat.blockers(from,null,false))-point).length() > 0.18:
+				continue
+			if not up and journey != null and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
+				continue
+			if journey != null and not journey.boarding_lane_clear(from,point):
+				continue
+			return {"from":from,"point":point,"side":side,"vault":vaulting}
 	return {"problem":"这里没有安全站位，移到伙伴外侧再试。"}
 
 func begin_boarding(up: bool) -> bool:
@@ -1667,31 +1723,36 @@ func update_hud(delta := 0.0) -> void:
 		hud.waypoint.text = direction_to(destination)
 	else:
 		hud.waypoint.text = "终章已完成" if seals.has(6) else direction_to(route_target[1]) if not route_target.is_empty() else ""
-	hud.resources.text = "契印 %d   灵果 %d" % [tokens,fruit]
+	hud.set_resources(tokens,fruit)
 	if life != null:
-		hud.survival.text = life.condition()+"\n"+life.stamp()+"  ·  I 行囊"
+		var gear_detail := ""
 		if tactics != null:
 			hud.field_reticle.visible = tactics.weapon == "sling" and not mounted
-			hud.survival.text += "\n"+tactics.weapon_name()+"  ·  B 换武  Z 观察"
+			gear_detail = tactics.weapon_name()+" · B 换武  Z 观察"
 			if frontier != null and frontier.ore_site() >= 0:
-				hud.survival.text += "\nC 开采铁脉"
+				gear_detail += " · C 开采"
 			if tactics.guard_holding:
-				hud.survival.text += "\n护臂格挡中"
+				gear_detail += " · 格挡"
 			elif tactics.opening > 0.0:
-				hud.survival.text += "\n空当 · J 追击 / F 协同"
+				gear_detail += " · J 追击"
+		hud.set_condition([roundi(life.satiety),roundi(life.energy),roundi(life.wound)],life.stamp(),life.weather(),life.night() > 0.3,gear_detail)
 		if not journey_goal_visible:
 			hud.objective.text = ""
 			hud.waypoint.text = ""
 		elif not life.gear.has("staff") and not life.gear.has("sling") and party.is_empty():
 			hud.objective.text = "采集材料，制作行杖或藤索" if tactics != null else "采集枝木与砾石，制作第一把行木杖"
 			hud.waypoint.text = direction_to(L.START)
-	# Last writer on purpose: the ladder replaces the chapter goal and the
-	# first-staff hint, and its own bearing beats the journey waypoint.
-	if tutorial != null:
+	if tutorial != null and (not tutorial.done or tutorial.completion_time > 0.0):
 		hud.objective.text = tutorial.line()
-		if not tutorial.done:
-			hud.waypoint.text = direction_to(tutorial.bearing())
+		var bearing := tutorial.bearing()
+		hud.waypoint.text = direction_to(bearing) if bearing.is_finite() else ""
+		hud.show_lesson(tutorial.controls(),tutorial.index,Tutorial.STEPS.size())
+	else:
+		hud.show_lesson("",0,0)
 	hud.health.value = hp
+	hud.set_partner(active)
+	if portrait and active < 0 and not practice:
+		hud.party.text = "旅人 · 无伙伴"
 	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
 	hud.status.text = "驿火 %d / 7" % seals.size()
 	if active >= 0:
@@ -1745,7 +1806,7 @@ func update_hud(delta := 0.0) -> void:
 				hint = "E 趁落地结契" if focus_beast.kind == 0 else "E 结契"
 			elif ratio <= 0.43 and focus_beast.windup <= 0.0 and focus_beast.id != 8:
 				hint = focus.problem
-		hud.show_target(title,hint,ratio)
+		hud.show_target(title,hint,ratio,focus_beast.windup > 0.0 and verb != &"bond")
 	else:
 		hud.show_target("","",-1)
 	if habitat != null:
@@ -1753,6 +1814,11 @@ func update_hud(delta := 0.0) -> void:
 		var danger := tactical_camera() or life.threatened(self) or is_instance_valid(imminent_threat)
 		hud.set_state(hud_state(verb,danger))
 		hud.update_context(delta,danger,strained,mounted,studies.tracked >= 0)
+		habitat.update_prompt(focus)
+	else:
+		var fighting := tactical_camera()
+		hud.set_state(&"combat" if fighting else &"travel")
+		hud.update_context(delta,fighting,false,mounted,false)
 
 # Which moment the traveler is in, so the panels can answer that instead of only
 # "a fight is happening". Order matters: the bond beat and a live threat outrank

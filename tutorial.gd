@@ -12,13 +12,14 @@ const BONDABLE := 0.43
 const WALK := 12.0
 const SADDLE := 8.0
 
-const STEPS := [
-	"W A S D 走开出生点，右键或方向键转镜头",
-	"拾起地上的枝木与砾石按 C，凑够枝木 2 砾石 1",
-	"按 I 打开行囊，切到「野外手作」做出第一把行木杖",
-	"按 J 追打烛尾狐，它起手就 Space 闪避，打到力竭",
-	"贴近力竭的狐，按 E 落下契印",
-	"绕到狐侧面按 R 上鞍，骑出八米",
+const STEPS := ["走出驿火渡","拾取枝木与砾石","制作行木杖","与烛尾狐交手","与烛尾狐结契","上鞍出发"]
+const CONTROLS := [
+	"WASD 移动  ·  右键或方向键转镜头",
+	"C 拾取",
+	"I 行囊 → 野外手作",
+	"J 杖击  ·  空格闪避",
+	"E 结契  ·  等力竭的狐落地",
+	"R 上鞍  ·  从狐侧面靠近",
 ]
 
 var host: Node3D
@@ -27,38 +28,37 @@ var index := 0
 var done := false
 var origin := Vector3.ZERO
 var ridden := 0.0
-var last := Vector3.ZERO
+var completion_time := 0.0
 
 func start(world: Node3D) -> void:
 	host = world
 	origin = world.player.position
-	last = origin
-	announce()
 
-func announce() -> void:
-	if index >= STEPS.size():
-		finish()
-		return
-	host.notify("教学 %d/%d · %s" % [index+1,STEPS.size(),STEPS[index]],3.4)
-
-func tick(delta: float) -> void:
+func tick(delta: float, riding_distance: float) -> void:
 	if done:
+		completion_time = maxf(0.0,completion_time-delta)
 		return
 	clock += delta
-	if host.mounted:
-		ridden += (host.player.position-last).length()
-	last = host.player.position
-	if not reached():
-		return
-	index += 1
-	announce()
+	ridden += riding_distance
+	if reached():
+		index += 1
+		if index == STEPS.size():
+			done = true
+			completion_time = 5.0
 
-# The objective line doubles as the stopwatch, so a judge sees the same clock the
-# presenter is watching.
 func line() -> String:
 	if done:
-		return "教学关毕业 · %.0f 秒走完六步" % clock
-	return "教学 %d/%d · %s · 已用 %.0f 秒" % [index+1,STEPS.size(),STEPS[index],clock]
+		return "教学关毕业 · %d 秒走完六步" % roundi(clock)
+	return "教学 %d/%d · %s" % [index+1,STEPS.size(),STEPS[index]]
+
+func controls() -> String:
+	if done:
+		return ""
+	if index == 1:
+		return "%s  ·  枝木 %d/2  ·  砾石 %d/1" % [CONTROLS[index],mini(2,int(host.life.inventory[0])),mini(1,int(host.life.inventory[1]))]
+	if index == 5 and host.mounted:
+		return "WASD 骑行  ·  %d / %d 米" % [floori(ridden),int(SADDLE)]
+	return CONTROLS[index]
 
 func reached() -> bool:
 	match index:
@@ -87,6 +87,10 @@ func weak() -> bool:
 func bearing() -> Vector3:
 	if index <= 1:
 		return stock_spot()
+	if index == 2 or done:
+		return Vector3.INF
+	if index == 5:
+		return host.companion.position if not host.mounted and is_instance_valid(host.companion) else Vector3.INF
 	return lesson_spot()
 
 # Bare hands only lift what already lies on the ground. The red-leaf tree and the
@@ -98,7 +102,8 @@ func stock_spot() -> Vector3:
 	if host.life == null:
 		return result
 	for spot in host.life.nodes:
-		if int(spot.kind) > 1 or not host.life.available(spot):
+		var kind := int(spot.kind)
+		if kind > 1 or int(host.life.inventory[kind]) >= (2 if kind == 0 else 1) or not host.life.available(spot):
 			continue
 		var gap: float = host.player.position.distance_to(spot.at)
 		if gap < best:
@@ -116,10 +121,6 @@ func lesson_spot() -> Vector3:
 # left no matter how many swings land. This is the single rule the ladder bends.
 func lesson_floor(beast: Node) -> float:
 	return 1.0 if not done and beast.kind == LESSON else 0.0
-
-func finish() -> void:
-	done = true
-	host.notify("教学关毕业 · %.0f 秒走完六步，接下来没有提示了" % clock,5.0)
 
 func flat(a: Vector3, b: Vector3) -> float:
 	return sqrt(pow(a.x-b.x,2.0)+pow(a.z-b.z,2.0))

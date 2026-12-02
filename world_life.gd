@@ -49,6 +49,7 @@ var sun_color: Color
 var ambient_color: Color
 var fog_color: Color
 var sun_energy: float
+var sun_rotation: Vector3
 var ambient_energy: float
 var fog_density: float
 var lamp: OmniLight3D
@@ -152,6 +153,7 @@ func build(world: Node3D) -> void:
 	if sun != null:
 		sun_color = sun.light_color
 		sun_energy = sun.light_energy
+		sun_rotation = sun.rotation_degrees
 	var sites: Array[Vector3] = [Land.START]
 	for at in Land.SHRINES:
 		sites.append(at)
@@ -236,23 +238,33 @@ func sync(world: Node3D) -> void:
 func update_world(world: Node3D) -> void:
 	var dark := night()
 	var wet := weather()
+	var hour := fposmod(minute,1440.0)/60.0
+	var sunset: float = [19.0,20.0,18.0,17.0][season()]
+	var twilight := smoothstep(sunset-2.0,sunset-0.35,hour)*(1.0-smoothstep(sunset,sunset+0.7,hour))
+	var dusk: float = 0.0 if Land.golden_hour else maxf(world.dusk,twilight)
 	if ground_material != null and rendered_season != season():
 		rendered_season = season()
 		ground_material.set_shader_parameter("season_index",rendered_season)
 	if sky != null:
 		sky.set_shader_parameter("night_amount",dark)
+		sky.set_shader_parameter("dusk_amount",dusk)
 		sky.set_shader_parameter("cloud_cover",0.0 if wet == 0 else (0.4 if wet == 1 else 0.75))
 	if sun != null:
-		sun.light_energy = sun_energy*lerpf(1.0 if wet == 0 else 0.64,0.13,dark)
+		sun.rotation_degrees = sun_rotation.lerp(Vector3(-19.0,-106.0,0.0),dusk)
+		sun.light_energy = lerpf(sun_energy,1.06,dusk)*lerpf(1.0 if wet == 0 else 0.64,0.19,dark)
 		var seasonal_tint: Color = [sun_color,Color("#ffe2ab"),Color("#efc29c"),Color("#cddef8")][season()]
-		sun.light_color = seasonal_tint.lerp(Color("#819fdf"),dark)
+		sun.light_color = seasonal_tint.lerp(Color("#ffc08f"),dusk).lerp(Color("#819fdf"),dark)
 	if environment != null:
-		environment.ambient_light_color = ambient_color.lerp(Color("#8fa8df"),dark*0.8)
-		environment.ambient_light_energy = ambient_energy*lerpf(1.0,0.39,dark)
-		environment.fog_light_color = fog_color.lerp(Color("#344a70"),dark*0.84)
-		environment.fog_density = fog_density*(1.0 if wet == 0 else (1.95 if wet == 1 else 1.56))
+		environment.ambient_light_color = ambient_color.lerp(Color("#a7bcd4"),dusk).lerp(Color("#8fa8df"),dark*0.8)
+		environment.ambient_light_energy = lerpf(ambient_energy,0.44,dusk)*lerpf(1.0,0.48,dark)
+		environment.fog_light_color = fog_color.lerp(Color("#a4b2be"),dusk).lerp(Color("#344a70"),dark*0.84)
+		environment.fog_density = lerpf(fog_density,0.0078,dusk)*(1.0 if wet == 0 else (1.69 if wet == 1 else 1.40))
 	if show_weather != wet:
 		show_weather = wet
+		if ground_material != null:
+			ground_material.set_shader_parameter("rain",wet == 2)
+		if world.environment_art != null:
+			world.environment_art.set_rain(wet == 2)
 		precipitation.emitting = wet >= 2
 		precipitation.initial_velocity_min = 2.6 if wet == 3 else 8.0
 		precipitation.initial_velocity_max = 4.0 if wet == 3 else 11.0
@@ -261,7 +273,7 @@ func update_world(world: Node3D) -> void:
 	var near := nearby_resource(world.player.position)
 	for spot in nodes:
 		spot.marker.visible = available(spot)
-		spot.label.visible = not near.is_empty() and spot.id == near.id and not world.cinematic
+		spot.label.visible = world.habitat == null and not near.is_empty() and spot.id == near.id and not world.cinematic
 	lamp.visible = daylight_lamp
 	lamp.position = world.player.position+Vector3(0,1.55,0)
 	fire.visible = camp.size() == 2

@@ -2,6 +2,7 @@ extends RefCounted
 
 const PlaytestLog = preload("res://playtest_log.gd")
 
+const Art = preload("res://assets/v09/stylized_meshes.gd")
 const Land = preload("res://landscape.gd")
 const Routes = preload("res://valley_routes.gd")
 const Space = preload("res://combat_space.gd")
@@ -44,7 +45,7 @@ func build(world: Node3D) -> void:
 	playtest = world.playtest
 	deck_root = F.pivot(world,Vector3.ZERO)
 	deck_root.name = "ValleyLandmarks"
-	arch(Vector3(0,0,12),4.5,4.4,Color("#945554"),AMBER)
+	station_gate()
 	arch(FORK,3.2,3.65,Color("#814860"),AMBER)
 	arch(Vector3(-2,0,-32),3.05,3.5,STONE,JADE)
 	arch(Vector3(15,0,-51.5),3.1,4.1,STONE,JADE)
@@ -169,6 +170,22 @@ func glow(parent: Node3D, at: Vector3, size: Vector3, color: Color, energy: floa
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mesh
+
+func station_gate() -> void:
+	var host := deck_root.get_parent()
+	var at := Land.ground(0,12)
+	var gate := F.pivot(deck_root,at)
+	Art.place(gate,"gate_span")
+	Art.place(gate,"post_roof",Vector3.UP*2.47,Vector3(1.30,0.63,0.61))
+	for side in [-1.0,1.0]:
+		var pier := Land.ground(side*2.25,12)-at
+		var height := (4.18-pier.y)/4.18
+		Art.place(gate,"gate_pier",pier,Vector3(1,height,1))
+		Art.place(gate,"lantern",Vector3(side*1.87,3.49,0))
+		host.register_obstacle(at+pier,0.36)
+		host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(0.25,2.17*height,0.26)),at+pier+Vector3.UP*2.09*height),false,true)
+	host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(2.90,0.39,0.34)),at+Vector3.UP*4.13),false,true)
+	host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.10,0.55,1.05)),at+Vector3.UP*4.96),false,true)
 
 func arch(raw: Vector3, width: float, height: float, wood: Color, light: Color) -> void:
 	var arch_root := F.pivot(deck_root,Land.grounded(raw))

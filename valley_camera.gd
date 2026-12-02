@@ -40,6 +40,8 @@ var last_hero := Vector3.ZERO
 var encounter_mix := 0.0
 var camera_frames := 0
 var compressed_frames := 0
+var solid_eye_frames := 0
+var below_ground_frames := 0
 var min_distance := INF
 var prop_frames := 0
 var terrain_frames := 0
@@ -52,7 +54,7 @@ var tight_ride_frames := 0
 func register_scene(node: Node) -> void:
 	if node.has_meta(&"moving_field_props"):
 		return
-	if node is MeshInstance3D:
+	if node is MeshInstance3D and not node.has_meta(&"landscape_batch"):
 		var mesh := node as MeshInstance3D
 		var box := mesh.get_aabb()
 		var transformed := mesh.global_transform*box
@@ -205,7 +207,7 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var attention := smoothstep(-0.02,0.65,heading.dot(separation.normalized()))
 	var anticipating := (lookout != null or fight and is_instance_valid(world.target)) and attention > 0.12
 	var lead: Vector3 = world.player.steps.velocity.limit_length(5.0)*lerpf(0.07,0.105,ride)
-	var desired_aim := chest+Vector3.UP*0.14+lead*(1.0-encounter_mix*0.55)
+	var desired_aim := chest+Vector3.UP*lerpf(0.38,0.17,encounter_mix)+lead*(1.0-encounter_mix*0.55)
 	desired_aim += separation.limit_length(7.3)*((0.29 if lookout != null else 0.10)*encounter_mix*attention)
 	aim = aim.lerp(desired_aim,weight(delta,14.0,instant))
 	var region_lift := 0.0
@@ -220,7 +222,7 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var desired := aim
 	var best := INF
 	var best_angle := 0.0
-	var lift_amount := 0.92*ride+0.42*encounter_mix+zone_lift
+	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift
 	var camera_orbit := orbit*lerpf(1.0,1.27,ride)
 	for angle: float in ANGLES:
 		if best < 0.18:
@@ -233,8 +235,10 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			var terrain := minf(terrain_clearance(chest,eye),terrain_clearance(aim,eye))
 			eye = chest.lerp(eye,terrain)
 			var cost := (1.0-terrain)*6.0+absf(angle)*0.62+absf(angle-shoulder)*0.60+lift*0.35
-			var visible: float = world.camera_clearance(chest,eye,false)
-			cost += (1.0-visible)*1.6
+			var visible: float = world.camera_clearance(chest,eye)
+			cost += (1.0-visible)*3.4
+			if visible == 1.0 and world.camera_eye_inside(eye):
+				cost += 4.0
 			if anticipating:
 				var guard_weight := 1.45 if fight else 2.15
 				cost += (1.0-world.camera_clearance(boss,eye,false))*guard_weight*attention
@@ -255,14 +259,39 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 				desired = eye
 	shoulder = lerpf(shoulder,best_angle,weight(delta,7.0,instant))
 	var settled: Vector3 = world.camera.position.lerp(desired,weight(delta,12.5 if best > 1.2 else 8.0,instant))
-	var clear := terrain_clearance(chest,settled)
+	var clear := minf(terrain_clearance(chest,settled),world.camera_clearance(chest,settled))
 	if clear < 0.82:
 		var bridge := settled.lerp(desired,0.66)
-		if terrain_clearance(chest,bridge) > 0.96:
+		if minf(terrain_clearance(chest,bridge),world.camera_clearance(chest,bridge)) > 0.96:
 			settled = bridge
 			clear = 1.0
 	settled = chest.lerp(settled,clear)
 	settled.y = maxf(settled.y,Land.elevation(settled.x,settled.z)+0.42)
+	var occupied: bool = world.camera_eye_inside(settled)
+	if occupied or settled.distance_squared_to(chest) < 6.25:
+		# A compressed shoulder may end in the trim or inside the mount. Search
+		# the open orbit before accepting a close camera, with a wider arc here
+		# than in the normal composition pass.
+		var orbit_xz := (desired-chest).slide(Vector3.UP).normalized()
+		var candidates: Array[Vector3] = [desired]
+		for angle in [0.0,-0.61,0.61,-1.22,1.22,-1.94,1.94,PI]:
+			var around := orbit_xz.rotated(Vector3.UP,angle)*4.75
+			candidates.append(chest+around+Vector3.UP*2.10)
+			candidates.append(chest+around*0.81+Vector3.UP*3.28)
+		var safest := settled
+		var longest := -1.0 if occupied else settled.distance_squared_to(chest)
+		for endpoint in candidates:
+			var limit := minf(terrain_clearance(chest,endpoint),world.camera_clearance(chest,endpoint))
+			endpoint = chest.lerp(endpoint,limit)
+			if endpoint.y <= Land.elevation(endpoint.x,endpoint.z)+0.39 or world.camera_eye_inside(endpoint):
+				continue
+			var length := endpoint.distance_squared_to(chest)
+			if length > longest:
+				safest = endpoint
+				longest = length
+			if longest >= 8.41:
+				break
+		settled = safest
 	var hits := {}
 	select_props(chest,settled,hits)
 	select_props(face,settled,hits)
@@ -283,6 +312,8 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 		selected_obstruction = maxf(selected_obstruction,best)
 		tight_ride_frames += int(riding_large and distance < 3.9)
 		compressed_frames += int(distance < 2.8)
+		solid_eye_frames += int(world.camera_eye_inside(settled))
+		below_ground_frames += int(settled.y <= Land.elevation(settled.x,settled.z)+0.15)
 		prop_frames += int(prop_hit)
 		terrain_frames += int(terrain_clearance(chest,settled) < 0.99)
 		ally_frames += int(ally_hit)
@@ -444,6 +475,7 @@ func apply_visibility(hits: Dictionary, delta: float, instant: bool) -> void:
 			state.alpha = alpha
 
 func report() -> void:
+	print("CAMERA OCCUPANCY eye_inside_proxy=%d near_ground=%d tight_large_mount=%d" % [solid_eye_frames,below_ground_frames,tight_ride_frames])
 	print("JOURNEY CAMERA frames=%d compressed=%d terrain=%d props=%d ally=%d fades=%d encounter=%d min=%.3fm" % [
 		camera_frames,compressed_frames,terrain_frames,prop_frames,ally_frames,cut_frames,encounter_frames,min_distance])
 	print("V06 CAMERA tight_ride_frames=%d peak_candidate_cost=%.3f" % [tight_ride_frames,selected_obstruction])

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Art = preload("res://assets/v09/stylized_meshes.gd")
 const Land = preload("res://landscape.gd")
 const Form = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
@@ -10,6 +11,7 @@ static var stone_grain: ImageTexture
 
 var cloth: Array[Node3D] = []
 var pollen: MultiMeshInstance3D
+var tarn_material: ShaderMaterial
 
 func build(world: Node3D) -> void:
 	var scene := Form.pivot(world,Vector3.ZERO)
@@ -34,9 +36,19 @@ func build(world: Node3D) -> void:
 		var raw: Vector2 = site[0]
 		var size: Vector3 = site[1]
 		var at := Land.ground(raw.x,raw.y)
-		rock(scene,rng,at,size,site[2])
+		# Consume the same random stream for downstream scenery and keep each obstacle center.
+		var rebuilt := Land.in_art_sample(at)
+		rock(scene,rng,at,size,site[2],not rebuilt)
+		if rebuilt:
+			var cliff := Art.place(scene,"escarpment",at-Vector3.UP*0.50,size*Vector3(1.08,0.79,0.98))
+			cliff.rotation.y = 0.51 if at.x > 0.0 else -0.66
+			var shoulder_at := Land.ground(at.x+signf(at.x)*size.x*0.37,at.z+size.z*0.29)
+			var shoulder := Art.place(scene,"slate",shoulder_at-Vector3.UP*0.42,size*Vector3(0.56,0.46,0.50))
+			shoulder.rotation.y = cliff.rotation.y+0.71
+			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(0.93,0.59,0.87)),at+Vector3.UP*size.y*0.25))
+		else:
+			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(1.03,0.88,1.04)),at+Vector3.UP*size.y*0.41))
 		world.register_obstacle(at,minf(size.x,size.z)*0.60)
-		world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(1.03,0.88,1.04)),at+Vector3.UP*size.y*0.41))
 	sacred_tree(scene,Land.ground(13.8,-40.8),rng)
 	sacred_tree(scene,Land.ground(-31.3,-48.3),rng)
 	waystones(scene,rng)
@@ -51,7 +63,7 @@ func build(world: Node3D) -> void:
 		cloth.append(flag)
 	float_lights(scene)
 
-func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3, tint: Color) -> void:
+func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3, tint: Color, render := true) -> void:
 	var shell := SurfaceTool.new()
 	shell.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 8
@@ -71,6 +83,8 @@ func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3
 			var point := Vector3(cos(angles[j])*f,height+sin(angles[j]-a)*0.10,sin(angles[j])*f)
 			ring.append((point+Vector3(i*0.038,0,i*-0.021))*size)
 		rings.append(ring)
+	if not render:
+		return
 	for row in range(rings.size()-1):
 		for i in range(count):
 			var j := (i+1)%count
@@ -115,10 +129,13 @@ func tarn(scene: Node3D) -> void:
 	var water := PlaneMesh.new()
 	water.size = Vector2(22,17)
 	var tile := Form.shape(scene,water,Vector3(Topography.TARN.x,Topography.WATERLINE,Topography.TARN.y),Vector3.ONE,Color.WHITE)
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://valley_tarn.gdshader")
-	tile.material_override = material
+	tarn_material = ShaderMaterial.new()
+	tarn_material.shader = preload("res://valley_tarn.gdshader")
+	tile.material_override = tarn_material
 	tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func set_rain(raining: bool) -> void:
+	tarn_material.set_shader_parameter("rain",raining)
 
 func sacred_tree(parent: Node3D, at: Vector3, rng: RandomNumberGenerator) -> void:
 	var root := Form.pivot(parent,at)
@@ -195,7 +212,7 @@ func lichen(scene: Node3D, rng: RandomNumberGenerator) -> void:
 func wind_grass(scene: Node3D, rng: RandomNumberGenerator) -> void:
 	var blades := SurfaceTool.new()
 	blades.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(460):
+	for i in range(285):
 		var side := -1.0 if i%2 == 0 else 1.0
 		var at := Land.ground(27.8+side*rng.randf_range(2.1,5.4),rng.randf_range(-75.8,-60.4))
 		var height := rng.randf_range(0.22,0.83)
@@ -203,17 +220,11 @@ func wind_grass(scene: Node3D, rng: RandomNumberGenerator) -> void:
 		for leaf in range(3):
 			var origin := at+Vector3(rng.randf_range(-0.18,0.18),0,rng.randf_range(-0.18,0.18))
 			var turn := rng.randf()*TAU
-			var lateral := Vector3(cos(turn),0,sin(turn))*width
-			blades.set_color(Color("#476759"))
-			blades.add_vertex(origin-lateral)
-			blades.add_vertex(origin+lateral)
-			blades.set_color(JADE if leaf == 2 else Color("#b7b685"))
-			blades.add_vertex(origin+Vector3(-height*0.58,height,0.04))
+			Land.grass_blade(blades,origin,turn,height,width,Color("#799d7d") if leaf == 2 else Color("#a6a67c"))
 	blades.generate_normals()
 	var strip := Form.shape(scene,blades.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://valley_grass.gdshader")
 	strip.material_override = mat
 	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

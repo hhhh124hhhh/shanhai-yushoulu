@@ -2,7 +2,10 @@ shader_type spatial;
 
 varying vec2 ground_point;
 uniform bool journey = false;
+uniform bool rain = false;
 uniform int season_index = 0;
+uniform vec4 traveler_contact;
+uniform vec4 companion_contact;
 
 float trail_segment(vec2 p, vec2 a, vec2 b, float width) {
 	vec2 segment = b - a;
@@ -27,11 +30,18 @@ void vertex() {
 	ground_point = VERTEX.xz;
 }
 
+float contact_at(vec2 point, vec4 anchor) {
+	float distance_to_anchor = length(point - anchor.xy);
+	return (1.0 - smoothstep(0.0, max(anchor.z,0.01), distance_to_anchor)) * anchor.w;
+}
+
 void fragment() {
-	float dust = texture_noise(ground_point * 5.0);
+	float dust = texture_noise(ground_point * 3.0);
 	float grain = texture_noise(ground_point * 32.0);
 	float mottling = texture_noise(ground_point * 0.68);
 	float detail_weight = 1.0 - smoothstep(0.25, 0.90, length(fwidth(ground_point * 32.0)));
+	ROUGHNESS = 0.98;
+	SPECULAR = 0.25;
 	ALBEDO = COLOR.rgb * (0.80 + 0.23 * mottling + 0.14 * dust + 0.11 * grain * detail_weight);
 	if (journey && ground_point.y > -82.0) {
 		vec2 p = ground_point;
@@ -55,10 +65,11 @@ void fragment() {
 		colors = mix(colors, vec3(0.335, 0.323, 0.279) * flecks, old_path * boundary * 0.85);
 		float path_coverage = max(max(red_path, old_path), wind);
 		float bank = 1.0 - smoothstep(0.60, 1.28, length((p - vec2(10.0, -33.0)) / vec2(12.0, 9.0)));
-		float drift = smoothstep(0.24, 0.80, texture_noise(p * 0.14));
-		vec3 loam = mix(vec3(0.19, 0.28, 0.23), vec3(0.275, 0.325, 0.237), drift) * flecks;
+		float drift = smoothstep(0.24, 0.80, texture_noise(p * 0.19) * 0.8 + 0.2 * mottling);
+		vec3 loam = mix(vec3(0.17, 0.265, 0.228), vec3(0.30, 0.345, 0.241), drift) * flecks;
 		loam = mix(loam, vec3(0.24, 0.40, 0.34) * (0.7 + dust * 0.35), bank * 0.65);
 		float exposure = smoothstep(0.12, 0.54, 1.0 - abs(dot(normalize(NORMAL), normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));
+		ROUGHNESS = mix(ROUGHNESS, 0.75, max(exposure, old_path * 0.58));
 		float grain_band = smoothstep(0.44, 0.75, sin(p.x * 0.92 + p.y * 0.32 + mottling * 2.1) * 0.5 + 0.5);
 		loam = mix(loam, mix(vec3(0.28, 0.33, 0.36), vec3(0.43, 0.41, 0.38), grain_band) * flecks, exposure * 0.78);
 		colors = mix(colors, loam, (1.0 - path_coverage) * boundary * 0.84);
@@ -73,5 +84,10 @@ void fragment() {
 		float frost = smoothstep(0.3,0.76,mottling) * smoothstep(0.45,0.96,level);
 		ALBEDO = mix(ALBEDO*vec3(0.86,0.94,1.07),vec3(0.48,0.56,0.58),frost*0.64);
 	}
-	ROUGHNESS = 0.98;
+	ALBEDO *= 1.0 - max(contact_at(ground_point, traveler_contact), contact_at(ground_point, companion_contact));
+	if (rain) {
+		float wetness = 0.25 + 0.62 * mottling;
+		ALBEDO *= 1.0 - wetness * 0.19;
+		ROUGHNESS = mix(ROUGHNESS, 0.52, wetness);
+	}
 }
