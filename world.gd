@@ -199,7 +199,8 @@ func _ready() -> void:
 	var guardian_demo := "--guardian-showcase" in args
 	var partner_demo := "--partner-showcase" in args
 	var duel_demo := "--duel-showcase" in args or "--fox-duel-showcase" in args
-	hide_combat_hud = duel_demo or ((guardian_demo or partner_demo) and "--clean-combat" in args)
+	# Capture-friendly: a real riding shot still needs a frame with no HUD on it.
+	hide_combat_hud = duel_demo or ((guardian_demo or partner_demo) and "--clean-combat" in args) or "--no-hud" in args
 	menu_capture = "--menu-showcase" in args
 	var slice_demo := "--slice-showcase" in args or "--expansion-showcase" in args
 	study_showcase = "--study-showcase" in args and "--expansion-showcase" in args
