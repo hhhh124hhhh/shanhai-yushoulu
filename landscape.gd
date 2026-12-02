@@ -47,9 +47,12 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var brushed_sky := ShaderMaterial.new()
 		brushed_sky.shader = preload("res://valley_sky.gdshader")
 		env.sky.sky_material = brushed_sky
-		env.fog_light_color = Color("#93aab6")
-		env.fog_density = 0.0115
-		env.ambient_light_color = Color("#abbcc1")
+		env.fog_light_color = Color("#8ea6b4")
+		# Was 0.0115. That density swallowed anything past 120 m, which is why
+		# every distant mass read as a flat pale slab: the ridges were there and
+		# invisible. Air still has to bite, just not all the way to the horizon.
+		env.fog_density = 0.0072
+		env.ambient_light_color = Color("#a6bcc9")
 		env.ambient_light_energy = 0.36
 	if golden_hour:
 		# Warm key, cool fill. Fog tinted warm is what turned the first attempt
@@ -108,37 +111,38 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var x := rng.randf_range(-164,164)
 		var z := rng.randf_range(-258,-114)
 		if i < 22:
-			x = rng.randf_range(55,132)*(1 if i%2==0 else -1)
-			z = rng.randf_range(-132,43)
+			# These used to start at 55 m and the corridor runs to +-58, so the
+			# near spires ended up standing on the trail with the camera inside
+			# them. Keep the wall outside the walkable box.
+			x = rng.randf_range(88,150)*(1 if i%2==0 else -1)
+			z = rng.randf_range(-150,44)
 		var width := rng.randf_range(5,18)
 		var height := rng.randf_range(11,54)
+		if journey:
+			# These stood 55 m out and up to 54 m tall, which cropped them past the
+			# top of frame: no sky, no ridge behind, everything read as one wall.
+			height = rng.randf_range(12,32) if i < 22 else rng.randf_range(16,42)
 		var tint := rng.randf()
 		# Distant scenery previously overlapped the newly playable southern stretch.
 		# Give the playable width and its orbit camera room before placing the spires.
 		if journey and i >= 22:
-			var scenery_edge := 66.0+width*1.65
+			var scenery_edge := 86.0+width*1.75
 			x = maxf(absf(x),scenery_edge)*(1.0 if x >= 0.0 else -1.0)
 		var rock_color := Color("#355267").lerp(Color("#825b67"),tint)
 		if journey:
 			rock_color = Color("#263e46").lerp(Color("#627675"),0.18+0.65*tint)
 			rock_color = rock_color.lerp(Color("#73848a"),smoothstep(90.0,213.0,Vector2(x,z).length())*0.39)
 		pillar(root,rng,Vector3(x,-3,z),width,height,rock_color)
-	for i in range(56):
-		var x := rng.randf_range(-51,51)
-		var z := rng.randf_range(-116,35)
-		if absf(x-9*sin((z-13)*0.07)) < 7.0 or absf(x)<10 and z < -80:
-			continue
-		var near_shrine := false
-		for site in SHRINES:
-			near_shrine = near_shrine or Vector2(x-site.x,z-site.z).length() < 8
-		if not near_shrine:
-			tree(root,rng,ground(x,z),rng.randf_range(0.68,1.33))
-	tree(root,rng,ground(-8,9),1.55)
-	tree(root,rng,ground(10,-2),1.72)
+	# Every dressing pass draws from its own stream. Sharing one made the whole
+	# valley reshuffle whenever an unrelated count changed, which is why the
+	# layout could never be iterated on: fixing the spires replanted the forest.
+	stands(root,seeded(9182))
+	tree(root,seeded(311),ground(-8,9),1.55)
+	tree(root,seeded(313),ground(10,-2),1.72)
 	for i in range(69):
 		var x := rng.randf_range(-54,54)
 		var z := rng.randf_range(-119,38)
-		if absf(x-9*sin((z-13)*0.07))>5.5:
+		if absf(x-path_x(z))>5.5:
 			var s := rng.randf_range(0.35,1.4)
 			var boulder := F.oval(root,ground(x,z),Vector3(s,s*0.52,s*0.85),Color("#415d64"))
 			boulder.rotation.y = rng.randf()*TAU
@@ -146,8 +150,10 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 				boulder.set_meta(&"field_source","rock")
 			if s >= 0.62:
 				root.register_obstacle(ground(x,z),s*0.76)
-	meadow(root,rng)
-	scatter(root,rng)
+	wayside(root,seeded(2207))
+	ridge_lines(root,seeded(5510))
+	meadow(root,seeded(3319))
+	scatter(root,seeded(6613))
 	var markers: Array[Node3D] = []
 	for i in range(SHRINES.size()):
 		var site := grounded(SHRINES[i])
@@ -155,6 +161,368 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		if journey:
 			root.register_obstacle(site,SHRINE_RADIUS)
 	return markers
+
+static var dusk_baseline := {}
+
+static func set_dusk(root: Node3D, amount: float) -> void:
+	# Runtime dusk, not a capture switch. Guixu Gate is the chapter's threshold,
+	# and the light going long and warm as the player crosses it is the only
+	# signal in the scene that says the valley is closing behind them.
+	if golden_hour:
+		return
+	var env: Environment = null
+	var sun: DirectionalLight3D = null
+	for child in root.get_children():
+		if child is WorldEnvironment:
+			env = child.environment
+		elif child is DirectionalLight3D:
+			sun = child
+	if env == null or sun == null:
+		return
+	if dusk_baseline.is_empty():
+		dusk_baseline = {
+			"fog": env.fog_light_color, "density": env.fog_density,
+			"ambient": env.ambient_light_color, "ambient_energy": env.ambient_light_energy,
+			"sun": sun.light_color, "sun_energy": sun.light_energy, "sun_rotation": sun.rotation_degrees,
+		}
+		if env.sky != null and env.sky.sky_material is ShaderMaterial:
+			var sky_material: ShaderMaterial = env.sky.sky_material
+			dusk_baseline["night"] = sky_material.get_shader_parameter("night_amount")
+	var weight := clampf(amount,0.0,1.0)
+	env.fog_light_color = (dusk_baseline["fog"] as Color).lerp(Color("#a4b2be"),weight)
+	env.fog_density = lerpf(dusk_baseline["density"],0.0088,weight)
+	env.ambient_light_color = (dusk_baseline["ambient"] as Color).lerp(Color("#8ea6bf"),weight)
+	env.ambient_light_energy = lerpf(dusk_baseline["ambient_energy"],0.25,weight)
+	sun.light_color = (dusk_baseline["sun"] as Color).lerp(Color("#ff9d59"),weight)
+	sun.light_energy = lerpf(dusk_baseline["sun_energy"],1.46,weight)
+	sun.rotation_degrees = (dusk_baseline["sun_rotation"] as Vector3).lerp(Vector3(-10.0,-106.0,0.0),weight)
+	if dusk_baseline.has("night"):
+		var sky_material: ShaderMaterial = env.sky.sky_material
+		sky_material.set_shader_parameter("night_amount",lerpf(dusk_baseline["night"],0.24,weight))
+
+static func seeded(value: int) -> RandomNumberGenerator:
+	var local := RandomNumberGenerator.new()
+	local.seed = value
+	return local
+
+static func path_x(z: float) -> float:
+	return 9.0*sin((z-13.0)*0.07)
+
+static func clear_of_path(x: float, z: float, margin: float) -> bool:
+	return absf(x-path_x(z)) >= margin
+
+static func clear_of_shrines(x: float, z: float, margin: float) -> bool:
+	for site in SHRINES:
+		if Vector2(x-site.x,z-site.z).length() < margin:
+			return false
+	return true
+
+static var tree_sites: Array[Vector2] = []
+
+static func stands(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# Woodland in stands rather than single trees sprinkled on a grid. An evenly
+	# scattered field of lone trees reads as garden ornaments and leaves the
+	# middle distance empty; a stand with a shared edge gives the eye one mass to
+	# measure the ridge behind it against.
+	#
+	# Positions are collected first and every tree is merged into one surface. As
+	# individual nodes each tree cost 22 draw calls, so the density this scene
+	# needs was never affordable.
+	tree_sites.clear()
+	var spots: Array[Vector3] = []
+	var z := 31.0
+	while z > -188.0:
+		z -= rng.randf_range(4.2,6.4)
+		var sides: Array[float] = [-1.0,1.0]
+		for side in sides:
+			if rng.randf() > 0.68:
+				continue
+			var cx := path_x(z)+side*rng.randf_range(10.5,26.0)
+			if absf(cx) > 53.0 or not clear_of_shrines(cx,z,9.5) or not clear_of_clearings(cx,z,2.0):
+				continue
+			if not room_for(cx,z,4.4):
+				continue
+			tree_sites.append(Vector2(cx,z))
+			var spread := rng.randf_range(2.4,4.9)
+			for n in range(rng.randi_range(2,4)):
+				var angle := rng.randf()*TAU
+				var reach := sqrt(rng.randf())*spread
+				var x := cx+cos(angle)*reach
+				var zz := z+sin(angle)*reach*0.72
+				if absf(x) > 54.0 or not clear_of_path(x,zz,7.4) or not clear_of_shrines(x,zz,7.2) or not clear_of_clearings(x,zz,2.0):
+					continue
+				spots.append(Vector3(x,zz,rng.randf_range(0.58,1.38)))
+	if spots.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for spot in spots:
+		var at := ground(spot.x,spot.y)
+		var tree_scale := spot.z
+		tree_into(st,seeded(int(spot.x*37.0+spot.y*91.0+7127.0)),at,tree_scale)
+		root.register_obstacle(at,0.26*tree_scale)
+		root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(2.05,1.55,2.05)*tree_scale),at+Vector3(0,4.15*tree_scale,0)),true)
+	st.generate_normals()
+	var node := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.88
+	node.material_override = mat
+	print("LANDSCAPE stands trees=%d meshes=1" % spots.size())
+
+# Ground the design keeps bare on purpose: the crosswind slope the deer rides
+# across and the ember-gap crossing. Both are checked by the route fixtures, and
+# dressing them with stands or walls breaks traversal outright.
+const CLEARINGS := [
+	[Vector2(19.0,-83.0),Vector2(40.0,-55.0)],
+	[Vector2(-31.0,-39.0),Vector2(-9.0,-23.0)],
+	[Vector2(-17.0,-110.0),Vector2(17.0,-74.0)],
+]
+
+static func clear_of_clearings(x: float, z: float, margin: float) -> bool:
+	for box in CLEARINGS:
+		var low: Vector2 = box[0]
+		var high: Vector2 = box[1]
+		if x > low.x-margin and x < high.x+margin and z > low.y-margin and z < high.y+margin:
+			return false
+	return true
+
+static func room_for(x: float, z: float, radius: float) -> bool:
+	# Keeps a new stand from landing on one already planted. Without this the
+	# stands merged into a hedge and the stones formed a bead chain.
+	for site in tree_sites:
+		if Vector2(x,z).distance_to(site) < radius:
+			return false
+	return true
+
+static func boulders(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# Stones break up the same way: a few chunks fallen together under a slope,
+	# with open meadow between the groups.
+	var sites: Array[Vector2] = []
+	for g in range(30):
+		var z := rng.randf_range(-186,34)
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var cx := path_x(z)+side*rng.randf_range(6.4,30.0)
+		if absf(cx) > 55.0 or not room_for(cx,z,6.5) or not clear_of_clearings(cx,z,0.5):
+			continue
+		var clash := false
+		for site in sites:
+			if Vector2(cx,z).distance_to(site) < 9.0:
+				clash = true
+		if clash:
+			continue
+		sites.append(Vector2(cx,z))
+		for n in range(rng.randi_range(2,4)):
+			var angle := rng.randf()*TAU
+			var reach := sqrt(rng.randf())*rng.randf_range(0.7,2.1)
+			var x := cx+cos(angle)*reach
+			var zz := z+sin(angle)*reach*0.8
+			if absf(x) > 56.0 or not clear_of_path(x,zz,5.2) or not clear_of_clearings(x,zz,0.5):
+				continue
+			# One shoulder-sized stone per group, the rest keep it company.
+			var s := rng.randf_range(0.62,1.08) if n == 0 else rng.randf_range(0.24,0.62)
+			var boulder := F.oval(root,ground(x,zz),Vector3(s,s*0.56,s*0.86),Color("#415d64"))
+			boulder.rotation.y = rng.randf()*TAU
+			if s >= 0.75:
+				boulder.set_meta(&"field_source","rock")
+			if s >= 0.55:
+				root.register_obstacle(ground(x,zz),s*0.72)
+
+static func wayside(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# Human-scale furniture along the trail: stacked walls, standing tablets and
+	# two lean-to shelters. At 15-40 m these are the only things that tell the eye
+	# how far the middle distance actually is.
+	var stone := Color("#4a5b60")
+	var moss := Color("#5d7563")
+	for i in range(9):
+		var z := 24.0-float(i)*17.5+rng.randf_range(-3.0,3.0)
+		var side := -1.0 if i%2 == 0 else 1.0
+		var x := path_x(z)+side*rng.randf_range(8.6,12.6)
+		if not clear_of_shrines(x,z,7.0) or not clear_of_clearings(x,z,1.0):
+			continue
+		wall(root,rng,Vector3(x,0,z),side*-1.0,rng.randf_range(3.0,6.4),stone)
+	for i in range(6):
+		var z := 16.0-float(i)*27.0+rng.randf_range(-4.0,4.0)
+		var side := -1.0 if i%2 == 1 else 1.0
+		var x := path_x(z)+side*rng.randf_range(7.6,10.4)
+		if not clear_of_shrines(x,z,6.5) or not clear_of_clearings(x,z,1.0):
+			continue
+		stele(root,rng,ground(x,z),stone,moss,rng.randf_range(0.9,1.6))
+	for i in range(3):
+		var z := 6.0-float(i)*62.0+rng.randf_range(-6.0,6.0)
+		var side := -1.0 if i%2 == 0 else 1.0
+		var x := path_x(z)+side*rng.randf_range(11.0,15.0)
+		if not clear_of_shrines(x,z,8.0) or not clear_of_clearings(x,z,1.0):
+			continue
+		shelter(root,rng,ground(x,z),Color("#4b3f38"),Color("#8a7c5c"),rng.randf()*TAU)
+
+static func wall(root: Node3D, rng: RandomNumberGenerator, at: Vector3, facing: float, length: float, color: Color) -> void:
+	# A dry-stacked run of stones, waist high, running along the trail. Broken in
+	# the middle so it reads as ruin rather than a fence.
+	var node := F.pivot(root,at)
+	node.rotation.y = facing+PI*0.5+rng.randf_range(-0.12,0.12)
+	var chunks := int(length/0.72)
+	var gap := rng.randi_range(2,chunks-2) if chunks > 4 else -1
+	for c in range(chunks):
+		if c == gap or c == gap+1:
+			continue
+		var h := rng.randf_range(0.30,0.62)
+		var w := rng.randf_range(0.34,0.52)
+		var offset := -length*0.5+0.72*float(c)+rng.randf_range(-0.06,0.06)
+		for layer in range(1 if h < 0.46 else 2):
+			var y := 0.16+h*0.5*float(layer) if layer == 0 else 0.16+h*0.86
+			var piece := F.oval(node,Vector3(offset+rng.randf_range(-0.06,0.06),y,0.0),
+				Vector3(w*0.62,h*0.62,w*0.5),color.lerp(Color("#71807f"),rng.randf()*0.6))
+			piece.rotation.y = rng.randf()*TAU
+			piece.rotation.z = rng.randf_range(-0.09,0.09)
+	if length > 4.2:
+		root.register_obstacle(at,length*0.34)
+
+static func stele(root: Node3D, rng: RandomNumberGenerator, at: Vector3, stone: Color, moss: Color, height: float) -> void:
+	var node := F.pivot(root,at)
+	node.rotation.y = rng.randf()*TAU
+	node.rotation.z = rng.randf_range(-0.10,0.10)
+	F.oval(node,Vector3(0,0.09,0),Vector3(0.72,0.15,0.52),stone.darkened(0.20))
+	# A slab, not a post: wide and thin with a tapered crown. As a four-sided
+	# cylinder it read as a tree stump standing in the grass.
+	var width := height*rng.randf_range(0.46,0.60)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(stone)
+	var foot := height*0.06
+	var shoulder := height*0.86
+	for side in [0,1]:
+		var z := -0.11 if side == 0 else 0.11
+		var quad := [Vector3(-width*0.5,foot,z),Vector3(width*0.5,foot,z),Vector3(width*0.42,shoulder,z),Vector3(-width*0.42,shoulder,z)]
+		var order := [0,1,2,0,2,3] if side == 0 else [0,2,1,0,3,2]
+		for i in order:
+			st.add_vertex(quad[i])
+	for edge in [0,1]:
+		var x0 := -width*0.5 if edge == 0 else width*0.5
+		var x1 := -width*0.42 if edge == 0 else width*0.42
+		var order := [0,1,2,0,2,3] if edge == 0 else [0,2,1,0,3,2]
+		var quad := [Vector3(x0,foot,-0.11),Vector3(x0,foot,0.11),Vector3(x1,shoulder,0.11),Vector3(x1,shoulder,-0.11)]
+		for i in order:
+			st.add_vertex(quad[i])
+	st.set_color(stone.lightened(0.06))
+	for point in [Vector3(-width*0.42,shoulder,-0.11),Vector3(width*0.42,shoulder,-0.11),Vector3(width*0.42,shoulder,0.11),
+			Vector3(-width*0.42,shoulder,-0.11),Vector3(width*0.42,shoulder,0.11),Vector3(-width*0.42,shoulder,0.11)]:
+		st.add_vertex(point)
+	st.generate_normals()
+	var slab := F.shape(node,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 0.95
+	slab.material_override = mat
+	F.oval(node,Vector3(0,shoulder+0.02,0),Vector3(width*0.34,0.07,0.16),moss.lerp(stone,0.35))
+	root.register_obstacle(at,0.55)
+
+static func shelter(root: Node3D, rng: RandomNumberGenerator, at: Vector3, post: Color, thatch: Color, yaw: float) -> void:
+	var node := F.pivot(root,at)
+	node.rotation.y = yaw
+	var w := rng.randf_range(1.9,2.7)
+	var d := rng.randf_range(1.7,2.3)
+	var h := rng.randf_range(1.9,2.5)
+	for sx in [-1.0,1.0]:
+		for sz in [-1.0,1.0]:
+			var base := Vector3(sx*w*0.5,0,sz*d*0.5)
+			var top := Vector3(sx*w*0.44,h*0.72,sz*d*0.42)
+			F.beam(node,base,top,0.085,0.065,post,4)
+			root.register_obstacle(at+node.basis*base,0.28)
+	# Sloped thatch: two oblongs meeting at a ridge, drooping past the posts.
+	for side in [-1.0,1.0]:
+		var roof := F.oval(node,Vector3(0,h*0.80,side*d*0.26),Vector3(w*0.62,0.16,d*0.42),thatch)
+		roof.rotation.x = side*0.30
+		roof.rotation.y = rng.randf_range(-0.05,0.05)
+	var ridge := F.beam(node,Vector3(0,h*0.86,-d*0.36),Vector3(0,h*0.86,d*0.36),0.10,0.10,post,4)
+	ridge.rotation.z = 0.0
+	# One crate and a bundle of cut reeds under the eave: someone shelters here.
+	F.oval(node,Vector3(w*0.22,0.20,d*0.10),Vector3(0.34,0.22,0.30),Color("#6d5a44"))
+	F.beam(node,Vector3(-w*0.26,0.0,-d*0.08),Vector3(-w*0.24,0.62,-d*0.10),0.16,0.09,thatch.darkened(0.2),5)
+	root.register_obstacle(at,w*0.5)
+
+static func ridge_lines(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# The far side of the valley. The isolated spires gave the horizon a few
+	# pale slabs but no continuous crest, so the cool colour had nothing to sit
+	# on and the eye stopped at the meadow's edge. These run beside and beyond
+	# the playable corridor, never across it.
+	var far := Color("#33454f")
+	var mid := Color("#3c525c")
+	var near := Color("#48606b")
+	# Placed outside the playable corridor (+-58 x, 18..-226 z) with real margin.
+	# The first pass sat at 96 m and cut straight through the walkable box.
+	ridge_line(root,rng,Vector2(-124,60),Vector2(-142,-268),58.0,near,0.0)
+	ridge_line(root,rng,Vector2(124,60),Vector2(142,-268),64.0,near,2.4)
+	ridge_line(root,rng,Vector2(-150,-268),Vector2(150,-268),72.0,mid,1.1)
+	ridge_line(root,rng,Vector2(-184,86),Vector2(-206,-308),92.0,far,3.6)
+	ridge_line(root,rng,Vector2(184,86),Vector2(206,-308),98.0,far,0.7)
+	ridge_line(root,rng,Vector2(-214,-318),Vector2(214,-318),116.0,far.lightened(0.10),2.0)
+
+static func ridge_line(root: Node3D, rng: RandomNumberGenerator, from: Vector2, to: Vector2, peak: float, color: Color, phase: float) -> void:
+	# One crest as a ribbon: inner foot, ridge, outer foot. Sloping inward keeps
+	# it a surface rather than a billboard, so walking along the trail changes
+	# its silhouette instead of sliding a cut-out around.
+	var dir := (to-from).normalized()
+	var inward := Vector2(-dir.y,dir.x)
+	if inward.x*from.x+inward.y*from.y < 0.0:
+		inward = -inward
+	var count := 44
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var inner_foot: Array[Vector3] = []
+	var crest: Array[Vector3] = []
+	var crest_far: Array[Vector3] = []
+	for i in range(count+1):
+		var t := float(i)/float(count)
+		var p := from.lerp(to,t)
+		var swell := 0.40+0.34*sin(t*8.6+phase)+0.20*sin(t*21.0+phase*1.9)
+		swell += 0.12*sin(t*44.0+phase*3.3)+rng.randf_range(-0.05,0.05)
+		var h := peak*clampf(0.46+0.54*swell,0.16,1.12)
+		inner_foot.append(Vector3(p.x+inward.x*30.0,-14.0,p.y+inward.y*30.0))
+		crest.append(Vector3(p.x,h,p.y))
+		crest_far.append(Vector3(p.x-inward.x*26.0,h*0.42,p.y-inward.y*26.0))
+	for i in range(count):
+		var low := color.darkened(0.22)
+		# Inner face, lit from the valley.
+		st.set_color(low)
+		st.add_vertex(inner_foot[i])
+		st.set_color(color.lightened(0.10))
+		st.add_vertex(crest[i])
+		st.add_vertex(crest[i+1])
+		st.set_color(low)
+		st.add_vertex(inner_foot[i])
+		st.add_vertex(inner_foot[i+1])
+		st.set_color(color.lightened(0.10))
+		st.add_vertex(crest[i+1])
+		# Outer face, kept for the silhouette where two ridges overlap.
+		st.set_color(color.darkened(0.34))
+		st.add_vertex(crest[i])
+		st.add_vertex(crest_far[i])
+		st.add_vertex(crest_far[i+1])
+		st.set_color(color.lightened(0.10))
+		st.add_vertex(crest[i])
+		st.add_vertex(crest_far[i+1])
+		st.add_vertex(crest[i+1])
+	st.generate_normals()
+	var mesh := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 1.0
+	# Unshaded on purpose. The warm key turns lit rock into the pale pink slabs
+	# that were already on the horizon; a ridge behind the valley has to stay
+	# cool, and its volume comes from the vertex gradient, not from the sun.
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	# The ribbon's winding points outward on the far slope and inward on the near
+	# one, so half of it was being culled and the whole crest never appeared.
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.material_override = mat
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius: float, height: float, color: Color) -> void:
 	var mesh := SurfaceTool.new()
@@ -233,6 +601,59 @@ static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float
 				crown = F.oval(t,point,span,hue)
 			root.register_camera_volume(crown.global_transform,sculpted)
 
+static var crown_vertices: PackedVector3Array
+
+static func crown_points() -> PackedVector3Array:
+	if crown_vertices.is_empty():
+		var arrays := crown_mesh().surface_get_arrays(0)
+		var raw: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		crown_vertices = raw
+	return crown_vertices
+
+static func push_cylinder(st: SurfaceTool, a: Vector3, b: Vector3, bottom: float, top: float, color: Color) -> void:
+	var axis := b-a
+	if axis.length_squared() < 0.0001:
+		return
+	axis = axis.normalized()
+	var guide := Vector3.UP if absf(axis.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var right := axis.cross(guide).normalized()
+	var forward := right.cross(axis).normalized()
+	var sides := 8
+	st.set_color(color)
+	for i in range(sides):
+		var t0 := TAU*float(i)/float(sides)
+		var t1 := TAU*float(i+1)/float(sides)
+		var d0 := right*cos(t0)+forward*sin(t0)
+		var d1 := right*cos(t1)+forward*sin(t1)
+		for point in [a+d0*bottom, a+d1*bottom, b+d1*top, a+d0*bottom, b+d1*top, b+d0*top]:
+			st.add_vertex(point)
+
+static func push_crown(st: SurfaceTool, at: Vector3, basis: Basis, color: Color) -> void:
+	st.set_color(color)
+	for point in crown_points():
+		st.add_vertex(at+basis*point)
+
+static func tree_into(st: SurfaceTool, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
+	# Same silhouette as tree(), written straight into a shared surface. The yaw
+	# is baked per tree so a merged forest does not share one facing.
+	var yaw := Basis(Vector3.UP,rng.randf()*TAU)
+	var bark := Color("#51363e")
+	var place := func(p: Vector3) -> Vector3:
+		return at+yaw*(p*s)
+	push_cylinder(st,place.call(Vector3.ZERO),place.call(Vector3(-0.44,2.25,0.12)),0.34*s,0.22*s,bark)
+	push_cylinder(st,place.call(Vector3(-0.44,2.25,0.12)),place.call(Vector3(0.36,4.45,0)),0.24*s,0.11*s,bark)
+	for i in range(5):
+		var angle := TAU*float(i)/5.0
+		var v := Vector3(cos(angle)*rng.randf_range(1.4,2.5),rng.randf_range(3.3,5.4),sin(angle)*rng.randf_range(1.4,2.5))
+		push_cylinder(st,place.call(Vector3(-0.38,2.12+float(i)*0.26,0)),place.call(v),0.105*s,0.04*s,bark)
+		for n in range(3):
+			var hue := Color("#943d42").lerp(Color("#ff8f58"),rng.randf())
+			var point := v+Vector3(rng.randf_range(-0.8,0.8),float(n)*0.24,rng.randf_range(-0.8,0.8))
+			var span := Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54))
+			var copper := Color("#7b3d35").lerp(Color("#ca824d"),hue.g)
+			var basis := yaw*Basis.from_euler(Vector3(0,angle+float(n)*0.81,0.08*sin(float(n)*1.8+float(i))))*Basis.from_scale(span*s)
+			push_crown(st,at+yaw*(point*s),basis,copper)
+
 static func crown_mesh() -> ArrayMesh:
 	if layered_crown != null:
 		return layered_crown
@@ -272,10 +693,10 @@ static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 	# Fewer triangles than before, and no red dry tones that look like litter.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for cluster in range(1450):
+	for cluster in range(2300):
 		var x := rng.randf_range(-55,55)
-		var z := rng.randf_range(-120,37)
-		if absf(x-9*sin((z-13)*0.07)) < rng.randf_range(2.6,5.7):
+		var z := rng.randf_range(-190,37)
+		if absf(x-path_x(z)) < rng.randf_range(2.6,5.7):
 			continue
 		var colors := [Color("#3e6c56"),Color("#87a678"),Color("#6d8f66")]
 		if sculpted:
@@ -288,6 +709,26 @@ static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 			var h := rng.randf_range(0.15,0.5)
 			var w := rng.randf_range(0.030,0.062)
 			var p := ground(x+cos(rise*9.1)*0.28,z+sin(rise*7.3)*0.28)
+			var lean := Vector3(cos(turn),0,sin(turn))*w*1.5
+			st.set_color(Color("#2d5449"))
+			st.add_vertex(p-lean)
+			st.add_vertex(p+lean)
+			st.set_color(color)
+			st.add_vertex(p+lean*1.7+Vector3(0,h,0))
+	# Thicker verges. The trail edge is where the player actually looks down, and
+	# a sparse strip there reads as a mown lawn next to the path.
+	for cluster in range(1100):
+		var z := rng.randf_range(-190,36)
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var x := path_x(z)+side*rng.randf_range(5.0,9.6)
+		var verge := [Color("#4c7a58"),Color("#7d9a6c"),Color("#8f9660")]
+		var color: Color = verge[rng.randi_range(0,verge.size()-1)]
+		for b in range(rng.randi_range(3,5)):
+			var rise := rng.randf_range(0.2,0.62)
+			var turn := rng.randf()*TAU
+			var h := rng.randf_range(0.18,0.58)
+			var w := rng.randf_range(0.032,0.066)
+			var p := ground(x+cos(rise*9.1)*0.30,z+sin(rise*7.3)*0.30)
 			var lean := Vector3(cos(turn),0,sin(turn))*w*1.5
 			st.set_color(Color("#2d5449"))
 			st.add_vertex(p-lean)
@@ -309,8 +750,8 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator) -> void:
 	# the cost stays flat. Decoration only, nothing here registers an obstacle.
 	var open := func() -> Vector3:
 		var x := rng.randf_range(-52,52)
-		var z := rng.randf_range(-118,34)
-		if absf(x-9*sin((z-13)*0.07)) < 5.0:
+		var z := rng.randf_range(-188,34)
+		if absf(x-path_x(z)) < 5.0:
 			return Vector3.ZERO
 		for site in SHRINES:
 			if Vector2(x-site.x,z-site.z).length() < 4.6:

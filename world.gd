@@ -177,6 +177,7 @@ var framing: Framing
 var preparing_camera := false
 var reference_view := false
 var slice_capture_slot := ""
+var dusk := 0.0
 var playtest_resume_pending := false
 var playtest_region := ""
 var playtest_partner_signature := ""
@@ -535,6 +536,13 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or paused:
 		return
 	t += delta
+	# Dusk settles in past Guixu Gate and lifts again if the player walks back:
+	# a change in the place, not a filter over the camera.
+	if journey != null and not demo_mode:
+		var want_dusk := 1.0 if player.position.z < -88.0 else 0.0
+		if absf(dusk-want_dusk) > 0.001:
+			dusk = move_toward(dusk,want_dusk,delta*0.5)
+			L.set_dusk(self,dusk)
 	playtest.advance(delta)
 	if practice_finish > 0.0:
 		practice_finish -= delta
