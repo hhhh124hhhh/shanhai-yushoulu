@@ -145,7 +145,9 @@ func add_survival_readout() -> void:
 
 func show_toast(message: String) -> void:
 	toast.text = message
-	toast_panel.visible = not message.is_empty()
+	# The bond card owns the top strip during its beat. Mount and discovery
+	# toasts land right after a bond and used to print over the card title.
+	toast_panel.visible = not message.is_empty() and state != &"bond"
 
 func show_target(title: String, help: String, ratio: float) -> void:
 	target.text = title
@@ -212,3 +214,11 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 			field_reticle.hide()
 		if survival != null:
 			panel_of(survival).hide()
+	elif state == &"bond":
+		# The bond card owns the top strip during its beat. The discovery toast,
+		# the target card and the objective banner all used to print over it.
+		for band in [toast,target,objective]:
+			var panel := panel_of(band)
+			if panel != null:
+				panel.hide()
+		panel_of(area).hide()

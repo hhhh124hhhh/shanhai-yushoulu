@@ -188,6 +188,18 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 				cost += world.framing.obstruction(spot+Vector3.UP*1.25,floor_pos+Vector3.UP*1.25,camera_eye,width+0.65)*6.0
 			cost += smoothstep(0.0,1.0,1.0-camera_eye.distance_to(spot)/4.0)*2.4
 			cost += 0.9 if lateral.dot(spot-floor_pos)*side < 0.0 else 0.0
+			# Never take the strip between the camera and the traveler. The fox used
+			# to walk into that lane and either fill the frame or get its head cut
+			# by the screen edge while the player stood still.
+			var cam_gap := camera_eye.distance_to(spot)
+			cost += smoothstep(8.0,4.2,cam_gap)*2.2
+			var shot := floor_pos-camera_eye
+			var shot_length := shot.length()
+			if shot_length > 1.0:
+				var axis := shot/shot_length
+				var along := (spot-camera_eye).dot(axis)
+				if along > 0.0 and along < shot_length:
+					cost += smoothstep(2.8,0.8,((spot-camera_eye)-axis*along).length())*3.6
 			if cost < best:
 				best = cost
 				goal = spot

@@ -42,6 +42,11 @@ func run() -> void:
 	hud.update_context(0.1,false,false,false,false)
 	expect(not hud.survival.is_visible_in_tree() and not hud.party.is_visible_in_tree(),
 		"the bond beat leaves the name card the only busy element")
+	hud.show_toast("骑乘 · 烛尾狐")
+	hud.show_target("烛尾狐","R 上鞍",0.5)
+	hud.update_context(0.1,false,false,false,false)
+	expect(not hud.toast.is_visible_in_tree() and not hud.target.is_visible_in_tree(),
+		"the bond beat keeps the toast and the target card off the name card")
 	hud.set_state(&"camp")
 	hud.update_context(0.1,false,false,false,false)
 	expect(hud.resources.is_visible_in_tree() and hud.party.is_visible_in_tree(),
@@ -54,6 +59,10 @@ func run() -> void:
 	hud.update_context(0.1,false,false,false,false)
 	expect(hud.status.text.contains("R  上鞍"),"a ride prompt is never folded into F1 状态")
 	hud.show_toast("续程已保存")
+	# Promo capture happens mid-travel, not during the bond beat; leaving the
+	# state on the beat would test a sequence that cannot occur in play.
+	hud.set_state(&"travel")
+	hud.show_target("烛尾狐","R 上鞍",0.5)
 	hud.promo = true
 	hud.update_context(0.1,false,false,false,false)
 	expect(hud.target.is_visible_in_tree() and not hud.area.is_visible_in_tree() \

@@ -7,7 +7,7 @@ var framing_meshes: Array[Node] = []
 const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰", "丹鬃驳", "鉴渊旋龟", "建木白泽"]
 const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩", "中曲 · 食虎", "怪水 · 玄甲", "东望 · 通晓"]
 const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。", "取意中曲之驳。白身黑尾，独角能御虎豹；结契后杖击更重。", "取意怪水旋龟。鸟首虺尾，玄甲藏潮；同行可减免伤害。", "取意白泽通晓万物。金瞳识灵，能映出附近未察的兽迹。"]
-const COLORS = [Color("#ff9a55"), Color("#a6fff0"), Color("#d78ef4"), Color("#f2ddbd"), Color("#5fc4aa"), Color("#f1d58a")]
+const COLORS = [Color("#ff9a55"), Color("#a6fff0"), Color("#e0674a"), Color("#f2ddbd"), Color("#5fc4aa"), Color("#f1d58a")]
 const HEALTH = [70.0, 95.0, 185.0, 125.0, 150.0, 235.0]
 const DEER_STEPS: Array[float] = [0.0,0.50,0.53,0.03]
 const ZHENG_STEPS: Array[float] = [0.0,0.28,0.52,0.79]
@@ -88,9 +88,11 @@ func build(species: int, companion := false) -> void:
 		rig.add_child(fox)
 		fox.build(companion)
 		return
-	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#422d58"),Color("#d7d1bd"),Color("#315c58"),Color("#e1d5ac")][kind]
-	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#ae78bd"),Color("#f5e7cd"),Color("#85b9a0"),Color("#fff1c9")][kind]
-	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#281d35"),Color("#252c36"),Color("#173b3c"),Color("#65533c")][kind]
+	# The stone beast used to be lilac, which read as a plush toy instead of the
+	# duel boss. Basalt body, raw-stone underside, cinnabar accents.
+	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#343a3e"),Color("#d7d1bd"),Color("#315c58"),Color("#e1d5ac")][kind]
+	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#a89684"),Color("#f5e7cd"),Color("#85b9a0"),Color("#fff1c9")][kind]
+	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#20242a"),Color("#252c36"),Color("#173b3c"),Color("#65533c")][kind]
 	var gold: Color = COLORS[kind]
 	if kind == 2 and owned:
 		fur = Color("#243e4e")
@@ -98,17 +100,21 @@ func build(species: int, companion := false) -> void:
 		dark = Color("#17282d")
 		gold = Color("#e8b976")
 	var tall: float = [1.23,1.53,1.36,1.42,1.02,1.58][kind]
+	# The stone beast inherits the fox's cartoon head proportions, which read as a
+	# plush toy at fighting distance. Narrow skull, muzzle and cheeks for it only;
+	# nothing here is used by the combat solver.
+	var slim: float = 0.80 if kind == 2 else 1.0
 	F.oval(rig, Vector3(0,tall,0), Vector3(0.61,0.54,1.03), fur)
 	F.oval(rig, Vector3(0,tall,-0.59), Vector3(0.62,0.67,0.59), fur)
 	F.oval(rig, Vector3(0,tall-0.24,-0.77), Vector3(0.47,0.41,0.49), pale)
 	F.oval(rig, Vector3(0,tall+0.24,-0.77), Vector3(0.47,0.7 if kind == 1 else 0.48,0.43), fur)
 	head = F.pivot(rig, Vector3(0,tall+(0.94 if kind == 1 else 0.61),-0.88))
-	F.oval(head, Vector3(0,0,-0.13), Vector3(0.53,0.4,0.52), fur)
-	F.oval(head, Vector3(0,-0.14,-0.53), Vector3(0.32,0.23,0.45), pale)
+	F.oval(head, Vector3(0,0,-0.13), Vector3(0.53*slim,0.4,0.52), fur)
+	F.oval(head, Vector3(0,-0.14,-0.53), Vector3(0.32*slim,0.23,0.45), pale)
 	F.oval(head, Vector3(0,-0.10,-0.91), Vector3(0.15,0.11,0.13), dark)
 	F.oval(head, Vector3(0,0.26,-0.46), Vector3(0.10,0.16,0.08), gold)
 	for side in [-1.0,1.0]:
-		F.oval(head, Vector3(0.43*side,-0.13,-0.36), Vector3(0.15,0.18,0.29), pale)
+		F.oval(head, Vector3(0.43*side*slim,-0.13,-0.36), Vector3(0.15*slim,0.18,0.29), pale)
 		F.oval(head, Vector3(0.40*side,0.10,-0.46), Vector3(0.15,0.105,0.12), dark)
 		F.oval(head, Vector3(0.45*side,0.113,-0.52), Vector3(0.067,0.072,0.063), gold)
 		F.oval(head, Vector3(0.46*side,0.133,-0.555), Vector3(0.026,0.03,0.023), Color.WHITE)
@@ -132,8 +138,13 @@ func build(species: int, companion := false) -> void:
 			legs.append(leg)
 		for i in range(3):
 			F.oval(rig,Vector3(side*(0.54-i*0.023),tall+0.22-i*0.13,0.16+i*0.23),Vector3(0.07,0.083,0.16),gold)
-	if kind in [2,3,5]:
+	if kind == 2:
+		# A wide centred cone read as a party hat once the accent turned cinnabar.
+		# A narrower horn raked forward keeps the single-horn silhouette.
+		F.arc(head,[Vector3(0,0.24,-0.50),Vector3(0,0.57,-0.72),Vector3(0,0.84,-0.90)],0.10,gold)
+	elif kind in [3,5]:
 		F.arc(head,[Vector3(0,0.25,-0.46),Vector3(0,0.63,-0.48),Vector3(0,0.97,-0.23)],0.21,gold)
+	if kind in [2,3,5]:
 		for i in range(5):
 			F.arc(rig,[Vector3(0,tall+0.40,-0.5+i*0.28),Vector3(0,tall+0.78,-0.34+i*0.28),Vector3(0,tall+0.94,-0.09+i*0.28)],0.19,pale)
 	if kind == 4:
@@ -156,7 +167,12 @@ func build(species: int, companion := false) -> void:
 		F.oval(tail, tip+Vector3(0,-0.22,-0.15),Vector3(0.114,0.32,0.14),gold).rotation.x = 0.58
 		tails.append(tail)
 	scale = Vector3.ONE * [1.12,1.26,1.53,1.34,1.28,1.48][kind]
-	saddle = F.pivot(rig,Vector3(0,tall+0.51,0.02))
+	# Seat height and how far back the rider sits are per species: the deer carries
+	# its antlers straight over the shoulders, so its saddle moves back and up,
+	# while the shelled turtle needs the rider clear of the carapace ridge.
+	var seat_height: float = [0.51,0.63,0.53,0.54,0.62,0.55][kind]
+	var seat_back: float = [0.02,0.17,0.05,0.07,0.03,0.11][kind]
+	saddle = F.pivot(rig,Vector3(0,tall+seat_height,seat_back))
 	if companion:
 		add_tack()
 
@@ -319,5 +335,5 @@ func place_feet(delta: float, attack_pose: float) -> void:
 
 func seat() -> Vector3:
 	if is_instance_valid(fox):
-		return fox.socket.to_global(Vector3(0,1.89,-0.07))
+		return fox.socket.to_global(Vector3(0,1.92,-0.05))
 	return saddle.to_global(Vector3.UP*0.063)

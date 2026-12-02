@@ -128,6 +128,7 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 			if s >= 0.62:
 				root.register_obstacle(ground(x,z),s*0.76)
 	meadow(root,rng)
+	scatter(root,rng)
 	var markers: Array[Node3D] = []
 	for i in range(SHRINES.size()):
 		var site := grounded(SHRINES[i])
@@ -237,26 +238,33 @@ static func crown_mesh() -> ArrayMesh:
 	return layered_crown
 
 static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# Tufts, not a needle carpet. A uniform field of single spikes reads as
+	# debris on the ground; two to four blades sharing one root read as grass.
+	# Fewer triangles than before, and no red dry tones that look like litter.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(12300):
+	for cluster in range(1450):
 		var x := rng.randf_range(-55,55)
 		var z := rng.randf_range(-120,37)
 		if absf(x-9*sin((z-13)*0.07)) < rng.randf_range(2.6,5.7):
 			continue
-		var p := ground(x,z)
-		var colors := [Color("#3e6c56"),Color("#87a678"),Color("#dea289"),Color("#b96865")]
+		var colors := [Color("#3e6c56"),Color("#87a678"),Color("#6d8f66")]
 		if sculpted:
-			colors = [Color("#375a53"),Color("#5e7563"),Color("#9c8c62"),Color("#995d4a")]
-		var color: Color = colors[rng.randi_range(0,3)]
-		var h := rng.randf_range(0.18,0.75)
-		var a := rng.randf()*TAU
-		var v := Vector3(cos(a),0,sin(a))*rng.randf_range(0.04,0.1)
-		st.set_color(Color("#2d5449"))
-		st.add_vertex(p-v)
-		st.add_vertex(p+v)
-		st.set_color(color)
-		st.add_vertex(p+Vector3(0.19,h,0.08))
+			colors = [Color("#375a53"),Color("#5e7563"),Color("#8a8a5e")]
+		var color: Color = colors[rng.randi_range(0,colors.size()-1)]
+		var blades := rng.randi_range(2,4)
+		for b in range(blades):
+			var rise := rng.randf_range(0.2,0.62)
+			var turn := rng.randf()*TAU
+			var h := rng.randf_range(0.15,0.5)
+			var w := rng.randf_range(0.030,0.062)
+			var p := ground(x+cos(rise*9.1)*0.28,z+sin(rise*7.3)*0.28)
+			var lean := Vector3(cos(turn),0,sin(turn))*w*1.5
+			st.set_color(Color("#2d5449"))
+			st.add_vertex(p-lean)
+			st.add_vertex(p+lean)
+			st.set_color(color)
+			st.add_vertex(p+lean*1.7+Vector3(0,h,0))
 	st.generate_normals()
 	var mi := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var mat := StandardMaterial3D.new()
@@ -264,6 +272,146 @@ static func meadow(root: Node3D, rng: RandomNumberGenerator) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func scatter(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# Ground clutter that gives the eye something to measure distance against:
+	# pebbles, fallen branches and low shrubs, all instanced in three batches so
+	# the cost stays flat. Decoration only, nothing here registers an obstacle.
+	var open := func() -> Vector3:
+		var x := rng.randf_range(-52,52)
+		var z := rng.randf_range(-118,34)
+		if absf(x-9*sin((z-13)*0.07)) < 5.0:
+			return Vector3.ZERO
+		for site in SHRINES:
+			if Vector2(x-site.x,z-site.z).length() < 4.6:
+				return Vector3.ZERO
+		if Vector2(x,z).distance_to(Vector2(START.x,START.z)) < 2.6:
+			return Vector3.ZERO
+		return ground(x,z)
+	var pebble_mesh := SphereMesh.new()
+	pebble_mesh.radial_segments = 6
+	pebble_mesh.rings = 4
+	pebble_mesh.radius = 1.0
+	pebble_mesh.height = 2.0
+	pebbles(root,rng,pebble_mesh,520,open)
+	var branch_mesh := CylinderMesh.new()
+	branch_mesh.bottom_radius = 0.055
+	branch_mesh.top_radius = 0.018
+	branch_mesh.height = 1.0
+	branch_mesh.radial_segments = 5
+	branch_mesh.rings = 0
+	branches(root,rng,branch_mesh,130,open)
+	var shrub_mesh := tussock_mesh()
+	shrubs(root,rng,shrub_mesh,320,open)
+	clumps(root,rng)
+
+static func batch(root: Node3D, mesh: Mesh, count: int, color: Color, place: Callable) -> void:
+	var mm := MultiMesh.new()
+	mm.mesh = mesh
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.instance_count = count
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.93
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = material
+	# Pebbles get contact shadows; thin branches and grass blades do not,
+	# their shadow pass costs more than it adds.
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mesh is SphereMesh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(node)
+	place.call(mm, count, color)
+
+static func pebbles(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count: int, open: Callable) -> void:
+	batch(root,mesh,count,Color("#5c666a"),func(mm: MultiMesh, n: int, tint: Color) -> void:
+		var placed := 0
+		var tries := 0
+		while placed < n and tries < n*8:
+			tries += 1
+			var at: Vector3 = open.call()
+			if at == Vector3.ZERO:
+				continue
+			var s := rng.randf_range(0.07,0.26)
+			var basis := Basis.from_scale(Vector3(s,s*0.58,s*0.84)).rotated(Vector3.UP,rng.randf()*TAU)
+			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*s*0.16))
+			mm.set_instance_color(placed,tint.lerp(Color("#8f9189"),rng.randf()*0.5))
+			placed += 1
+		mm.visible_instance_count = placed)
+
+static func branches(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count: int, open: Callable) -> void:
+	batch(root,mesh,count,Color("#4a3a30"),func(mm: MultiMesh, n: int, tint: Color) -> void:
+		var placed := 0
+		var tries := 0
+		while placed < n and tries < n*8:
+			tries += 1
+			var at: Vector3 = open.call()
+			if at == Vector3.ZERO:
+				continue
+			var length := rng.randf_range(0.55,1.5)
+			var tilt := rng.randf_range(-0.12,0.12)
+			var basis := Basis.from_scale(Vector3(0.85,length,0.85)).rotated(Vector3.RIGHT,PI*0.5+tilt).rotated(Vector3.UP,rng.randf()*TAU)
+			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*0.07))
+			mm.set_instance_color(placed,tint.lerp(Color("#6f5540"),rng.randf()*0.6))
+			placed += 1
+		mm.visible_instance_count = placed)
+
+static func tussock_mesh() -> ArrayMesh:
+	# A fan of blades rather than a squashed sphere: a flattened ball on the
+	# ground reads as a green potato, a fan reads as a clump of grass.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(7):
+		var a := TAU*float(i)/7.0
+		var base := Vector3(cos(a)*0.07,0,sin(a)*0.07)
+		var side := Vector3(-sin(a),0,cos(a))*0.05
+		var tip := base+Vector3(cos(a)*0.20,0.40+0.05*float(i%3),sin(a)*0.20)
+		st.add_vertex(base-side)
+		st.add_vertex(base+side)
+		st.add_vertex(tip)
+	st.generate_normals()
+	var mesh := st.commit()
+	return mesh
+
+static func shrubs(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count: int, open: Callable) -> void:
+	batch(root,mesh,count,Color("#3c5a44"),func(mm: MultiMesh, n: int, tint: Color) -> void:
+		var placed := 0
+		var tries := 0
+		while placed < n and tries < n*8:
+			tries += 1
+			var at: Vector3 = open.call()
+			if at == Vector3.ZERO:
+				continue
+			var width := rng.randf_range(0.65,1.45)
+			var basis := Basis.from_scale(Vector3(width,width*rng.randf_range(0.7,1.25),width)).rotated(Vector3.UP,rng.randf()*TAU)
+			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*0.02))
+			mm.set_instance_color(placed,tint.lerp(Color("#6d8a5f"),rng.randf()*0.7))
+			placed += 1
+		mm.visible_instance_count = placed)
+
+static func clumps(root: Node3D, rng: RandomNumberGenerator) -> void:
+	# A handful of hand-grouped piles along the trail: landmark clutter, so the
+	# road has things at human scale instead of only distant mountains.
+	for i in range(16):
+		var z := 26.0-float(i)*9.4+rng.randf_range(-1.6,1.6)
+		var side := -1.0 if i%2 == 0 else 1.0
+		var x := 9.0*sin((z-13)*0.07)+side*rng.randf_range(7.4,11.5)
+		var at := ground(x,z)
+		var node := F.pivot(root,at)
+		node.rotation.y = rng.randf()*TAU
+		for r in range(rng.randi_range(2,4)):
+			var s := rng.randf_range(0.22,0.58)
+			var stone := F.oval(node,Vector3(rng.randf_range(-0.7,0.7),s*0.28,rng.randf_range(-0.7,0.7)),Vector3(s,s*0.58,s*0.82),Color("#5d6a70").lerp(Color("#8d8e82"),rng.randf()*0.5))
+			stone.rotation.y = rng.randf()*TAU
+		for b in range(rng.randi_range(1,2)):
+			var length := rng.randf_range(0.8,1.8)
+			var start := Vector3(rng.randf_range(-0.9,0.9),0.10,rng.randf_range(-0.9,0.9))
+			var yaw := rng.randf()*TAU
+			var tip := start+Vector3(cos(yaw)*length,0.06,sin(yaw)*length)
+			F.beam(node,start,tip,0.045,0.016,Color("#604637"),5)
+		for g in range(4):
+			var a := rng.randf()*TAU
+			F.arc(node,[Vector3(cos(a)*0.55,0.02,sin(a)*0.55),Vector3(cos(a)*0.78,0.30,sin(a)*0.78),Vector3(cos(a)*0.84,0.55,sin(a)*0.84)],0.05,Color("#4f7259"))
 
 static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	var p := F.pivot(root,at)
@@ -298,7 +446,7 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	label.modulate = Color("#fff0c7")
 	label.outline_size = 20
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_begin = 4.2
+	label.visibility_range_begin = 11.0
 	label.visibility_range_begin_margin = 1.6
 	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	p.add_child(label)
