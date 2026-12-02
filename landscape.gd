@@ -4,6 +4,9 @@ const F = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
 
 static var sculpted := false
+# Capture-only sunset set. Gameplay keeps its daylight; the cover needs warm
+# light and long shadows that the flat noon never produces.
+static var golden_hour := false
 static var layered_crown: ArrayMesh
 const START = Vector3(0,0,18)
 const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96),Vector3(24,0,-139),Vector3(-24,0,-178),Vector3(0,0,-226)]
@@ -28,10 +31,10 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("#2b5667")
-	sky.sky_horizon_color = Color("#e6b9a2")
-	sky.ground_horizon_color = Color("#cc9a86")
-	sky.ground_bottom_color = Color("#4d656e")
+	sky.sky_top_color = Color("#1d4562")
+	sky.sky_horizon_color = Color("#f2c49b")
+	sky.ground_horizon_color = Color("#b98a72")
+	sky.ground_bottom_color = Color("#3c525c")
 	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#b9d3ec")
@@ -44,10 +47,20 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 		var brushed_sky := ShaderMaterial.new()
 		brushed_sky.shader = preload("res://valley_sky.gdshader")
 		env.sky.sky_material = brushed_sky
-		env.fog_light_color = Color("#8ea6a2")
-		env.fog_density = 0.009
+		env.fog_light_color = Color("#93aab6")
+		env.fog_density = 0.0115
 		env.ambient_light_color = Color("#abbcc1")
 		env.ambient_light_energy = 0.36
+	if golden_hour:
+		# Warm key, cool fill. Fog tinted warm is what turned the first attempt
+		# into a sepia wash; distance has to go cool or nothing separates.
+		env.fog_light_color = Color("#a9b8c2")
+		env.fog_density = 0.0105
+		env.ambient_light_color = Color("#8fa8c2")
+		env.ambient_light_energy = 0.26
+		sky.sky_top_color = Color("#28425f")
+		sky.sky_horizon_color = Color("#ffc492")
+		sky.ground_horizon_color = Color("#cf8a63")
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	root.add_child(world_env)
@@ -55,6 +68,10 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 	sun.light_color = Color("#ffcd99") if journey else Color("#ffdab0")
 	sun.light_energy = 1.22 if journey else 1.45
 	sun.rotation_degrees = Vector3(-22,-127,0) if journey else Vector3(-30,-57,0)
+	if golden_hour:
+		sun.light_color = Color("#ff9c55")
+		sun.light_energy = 1.58
+		sun.rotation_degrees = Vector3(-9,-104,0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 74
 	root.add_child(sun)
@@ -68,8 +85,10 @@ static func make(root: Node3D, journey := false) -> Array[Node3D]:
 				var path_center := 9.0*sin((p.y-13)*0.07)
 				var path := smoothstep(5.5,0.7,absf(p.x-path_center))
 				var noise := 0.5+0.34*sin(p.x*0.19+p.y*0.16)+0.15*cos(p.x*0.53-p.y*0.21)
-				var grass := Color("#294a48").lerp(Color("#6b7b56"),noise)
-				terrain.set_color(grass.lerp(Color("#a88565"),path*0.84))
+				var grass := Color("#20403e").lerp(Color("#5f7350"),noise)
+				var moss := 0.5+0.5*sin(p.x*0.41-z*0.37)
+				grass = grass.lerp(Color("#4c6b52"),moss*0.32)
+				terrain.set_color(grass.lerp(Color("#8e7c62"),path*0.72))
 				terrain.add_vertex(ground(p.x,p.y))
 	terrain.index()
 	terrain.generate_normals()
@@ -148,8 +167,13 @@ static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius
 		var f: float = [1.0,0.83,0.62,0.56,0.19][layer]
 		for j in range(sides):
 			var a := TAU*j/sides+angular
-			var r := radius*f*rng.randf_range(0.8,1.22)
-			ring.append(Vector3(cos(a)*r+layer*radius*0.12,height*(layer*0.25)+rng.randf_range(-1,1),sin(a)*r))
+			# Per-vertex spurs and a jittered crown. With a single radius per ring
+			# the spires rendered as smooth white cones; the silhouette is what
+			# reads as "rock" at distance, so break it up here.
+			var spur := rng.randf_range(0.66,1.34) if layer < 3 else rng.randf_range(0.04,0.62)
+			var r := radius*f*spur
+			var lift := rng.randf_range(-0.62,0.62)*height*(0.02 if layer < 3 else 0.13)
+			ring.append(Vector3(cos(a)*r+layer*radius*0.12,height*(layer*0.25)+lift,sin(a)*r))
 		rings.append(ring)
 	for k in range(4):
 		for j in range(sides):
@@ -170,8 +194,13 @@ static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius
 	var mountain_mat := F.material(color).duplicate() as StandardMaterial3D
 	mountain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if sculpted:
-		mountain_mat.albedo_color = Color.WHITE
+		# Aerial perspective: the spires used to read as one pale wall whichever
+		# distance they stood at. Push the near ones dark and the far ones into the
+		# haze colour so the eye can count the ridges.
+		var reach := clampf(Vector2(at.x,at.z).length()/205.0,0.0,1.0)
+		var haze := Color("#b9c6cc").lerp(Color("#c7d2d6"),reach)
 		mountain_mat.vertex_color_use_as_albedo = true
+		mountain_mat.albedo_color = Color("#55646a").lerp(haze,reach*0.92)
 	mountain.material_override = mountain_mat
 
 static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
@@ -303,6 +332,12 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator) -> void:
 	branch_mesh.rings = 0
 	branches(root,rng,branch_mesh,130,open)
 	var shrub_mesh := tussock_mesh()
+	var flower_mesh := SphereMesh.new()
+	flower_mesh.radial_segments = 5
+	flower_mesh.rings = 3
+	flower_mesh.radius = 1.0
+	flower_mesh.height = 2.0
+	flowers(root,rng,flower_mesh,300,open)
 	shrubs(root,rng,shrub_mesh,320,open)
 	clumps(root,rng)
 
@@ -391,6 +426,25 @@ static func shrubs(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count: 
 			var basis := Basis.from_scale(Vector3(width,width*rng.randf_range(0.7,1.25),width)).rotated(Vector3.UP,rng.randf()*TAU)
 			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*0.02))
 			mm.set_instance_color(placed,tint.lerp(Color("#6d8a5f"),rng.randf()*0.7))
+			placed += 1
+		mm.visible_instance_count = placed)
+
+static func flowers(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count: int, open: Callable) -> void:
+	# Small pale blossoms in loose threes. The reference key art gets a lot of its
+	# near-ground life from flowers; one instanced batch is cheap enough to keep.
+	batch(root,mesh,count,Color("#efe6cf"),func(mm: MultiMesh, n: int, tint: Color) -> void:
+		var placed := 0
+		var tries := 0
+		while placed < n and tries < n*8:
+			tries += 1
+			var at: Vector3 = open.call()
+			if at == Vector3.ZERO:
+				continue
+			var s := rng.randf_range(0.028,0.055)
+			var lurched := rng.randf_range(0.12,0.3)
+			var basis := Basis.from_scale(Vector3(s,s*0.7,s)).rotated(Vector3.UP,rng.randf()*TAU)
+			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*lurched))
+			mm.set_instance_color(placed,tint.lerp(Color("#ffd9a0"),rng.randf()*0.55))
 			placed += 1
 		mm.visible_instance_count = placed)
 

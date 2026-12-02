@@ -241,6 +241,7 @@ func _ready() -> void:
 	if not practice and (not demo_mode or slice_demo):
 		journey = Journey.new()
 	playtest.enter_scene("practice" if practice else ("showcase" if demo_mode else "journey"))
+	L.golden_hour = "--goldenhour" in args
 	orbs = L.make(self,journey != null)
 	Routes.build(self)
 	if journey != null:
