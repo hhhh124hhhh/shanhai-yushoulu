@@ -25,6 +25,7 @@ var dug: Dictionary = {}
 var surveyed: Dictionary = {}
 var job := ""
 var ready_at := 0.0
+var batch_started := 0.0
 var ore_nodes: Array[Node3D] = []
 var station: Node3D
 var roof: Node3D
@@ -43,7 +44,7 @@ func _init(world: Node3D) -> void:
 
 func pack() -> Dictionary:
 	return {"workshop":workshop,"ore":ores,"charcoal":charcoal,"iron":iron,"sharp":sharp,
-		"cache":cache,"roofed":roofed,"dug":dug,"surveyed":surveyed,"job":job,"ready":ready_at}
+		"cache":cache,"roofed":roofed,"dug":dug,"surveyed":surveyed,"job":job,"ready":ready_at,"started":batch_started}
 
 func restore(data: Dictionary) -> void:
 	workshop = data.get("workshop",[])
@@ -57,6 +58,7 @@ func restore(data: Dictionary) -> void:
 	surveyed = data.get("surveyed",{})
 	job = str(data.get("job",""))
 	ready_at = float(data.get("ready",0.0))
+	batch_started = float(data.get("started",ready_at-65.0))
 	reset_combat()
 	update_markers()
 
@@ -133,6 +135,11 @@ func mine() -> String:
 func record(message: String) -> String:
 	host.life.record(message)
 	return message
+
+func batch_progress() -> float:
+	if job.is_empty():
+		return 0.0
+	return clampf((host.life.minute-batch_started)/maxf(1.0,ready_at-batch_started),0.0,1.0)
 
 func status() -> String:
 	var location := "尚未建炉"
@@ -240,11 +247,11 @@ func start_batch(type: String) -> String:
 		return "先等这一炉完成并取出产物。"
 	var ally := support()
 	var wet: bool = host.life.weather() >= 2 and not roofed
-	var duration := 65.0
+	var duration := 13.2
 	if type == "char":
 		if not spend(1 if ally == 3 else 2,0):
 			return "制炭需要枝木 2（丹鬃驳随行时 1）。"
-		duration = 40.0 if ally == 3 else 65.0
+		duration = 7.7 if ally == 3 else 13.2
 	else:
 		if wet and ally != 0:
 			return "雨雪浸炉 · 等天晴，或让烛尾狐帮忙看炉。"
@@ -253,9 +260,10 @@ func start_batch(type: String) -> String:
 			return "炼铁需要铁矿 3 和木炭 1（白泽随行时铁矿 2）。"
 		ores -= cost
 		charcoal -= 1
-		duration = 50.0 if ally == 0 else 100.0
+		duration = 9.9 if ally == 0 else 19.8
 	job = type
-	ready_at = host.life.minute+duration+(35.0 if wet and type == "char" else 0.0)
+	batch_started = host.life.minute
+	ready_at = batch_started+duration+(4.4 if wet and type == "char" else 0.0)
 	host.play_sound("hit_stone",anchored())
 	return record("封炉制炭" if type == "char" else ("烛尾狐看炉 · 开始炼铁" if ally == 0 else "起炉炼铁"))
 

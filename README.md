@@ -2,13 +2,13 @@
 
 《山海驭兽录》是一款以《山海经》为母源的第三人称 3D 单机驭兽冒险。旅程从驿火渡出发，经过青丘雾谷、丹穴火林与鉴湖泽台，抵达建木天门，包含七处可存档驿火与六种异兽。异兽有各自的感知、活动范围与可读攻击信号，狩猎需要观察、走位并抓住收势。V0.8 不增加新章节，集中修复异兽就位、结契反馈与文字可读性。
 
-当前版本为 V0.8（`config/version = 0.8.0-world`），设计说明见 [WORLD_V08.md](WORLD_V08.md)，上一章说明见 [WORLD_V07.md](WORLD_V07.md)，版本演进见 `WORLD_V02.md`–`WORLD_V06.md`；V0.3 试玩篇的规模与生产效率保留在 [内容扩展分析](EXPANSION_V1.md)。
+当前版本为 V0.9.4。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。V0.9.3 的制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
 
 ## 开始游玩
 
-解压 Windows 发行包，双击 `Shanhai-World-V08.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
+解压 Windows 发行包，双击 `Shanhai-0.9.4.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
 
-V0.8 会读取 V0.7 及兼容的早期存档，并写入独立文件 `journey-world-v08.json`（默认位于 `%APPDATA%\Godot\app_userdata\山海驭兽录\`），不会覆盖旧版存档。
+V0.9.4 继续读取 V0.9.2 和 V0.9.3 的旅程存档，并写入原有文件 `journey-world-v08.json`（默认位于 `%APPDATA%\Godot\app_userdata\山海驭兽录\`）。青玉契印与挣脱记录随旅程保存。
 
 | 操作 | 按键 |
 | --- | --- |
@@ -17,10 +17,11 @@ V0.8 会读取 V0.7 及兼容的早期存档，并写入独立文件 `journey-wo
 | 攻击、格挡 | 左键或 J、H |
 | 切换武器、长枪突刺、藤索弹药 | B、U、Y |
 | 交互、采集 | E、C |
+| 切换契印、合印、取消加工或施契 | N、灵纹提示时按 E、Esc |
 | 行囊、装备、建设、手记 | I、O、K、M |
 | 伙伴管理、切换、喂食、同行指令 | G、Q、T、V |
 | 异兽能力、上下鞍、观察 | F、R、Z |
-| 展开状态、保存 | F1、F5 |
+| 展开状态、显隐开篇提示、保存 | F1、F2、F5 |
 
 ## 异兽狩猎
 
@@ -39,12 +40,12 @@ V0.8 会读取 V0.7 及兼容的早期存档，并写入独立文件 `journey-wo
 
 ## 录制实机
 
-在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用；`-Game` 指向解压后的 V0.8 可执行文件。结束录制时在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
+在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用；`-Game` 指向解压后的 V0.9.4 可执行文件。结束录制时在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-World-V08.exe" -Output Shanhai-gameplay.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-World-V08.exe" -Studies -Output Shanhai-studies.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-World-V08.exe" -MenuShowcase -Output Shanhai-showcase.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.4.exe" -Output Shanhai-gameplay.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.4.exe" -Studies -Output Shanhai-studies.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.4.exe" -MenuShowcase -Output Shanhai-showcase.mp4
 ```
 
 可选开关：`-Showcase`、`-MenuShowcase`、`-Portrait`、`-Expansion`、`-Studies`。

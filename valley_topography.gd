@@ -12,6 +12,8 @@ static func relief(x: float, z: float) -> float:
 	var limit := smoothstep(-81.0,-74.0,z)*smoothstep(39.0,29.0,z)
 	var shoulders := 5.8*swell(x,z,Vector2(-13,8),Vector2(7,15))
 	shoulders += 8.1*swell(x,z,Vector2(11,5),Vector2(8,16))
+	var camp_grade := swell(x,z,Vector2(0,19),Vector2(9.0,8.1))
+	shoulders *= 1.0-0.56*camp_grade
 	var basin := -1.25*swell(x,z,Vector2(-2,2),Vector2(6,9))
 	var lip := 3.2*swell(x,z,Vector2(-7,-20),Vector2(13,9))
 	var cut := (1.0-swell(x,z,FOX_LANE,Vector2(2.25,11)))

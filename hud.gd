@@ -32,6 +32,7 @@ var view: Control
 var objective: Label
 var waypoint: Label
 var lesson_controls: Label
+var lesson_key: Label
 var lesson_progress: ProgressBar
 var area: Label
 var resources: Label
@@ -133,7 +134,12 @@ func build(is_portrait: bool) -> void:
 	goal_display.custom_minimum_size.x = 230 if portrait else 212
 	objective = label(view,19)
 	objective.hide()
-	lesson_controls = label(header,13,Palette.MUTED)
+	var controls := row(header)
+	lesson_key = make_key(controls)
+	lesson_key.get_parent().size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lesson_controls = label(controls,13,Palette.MUTED)
+	lesson_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lesson_controls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lesson_controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lesson_controls.hide()
 	var direction := row(header)
@@ -184,12 +190,12 @@ func build(is_portrait: bool) -> void:
 	toast.max_lines_visible = 2
 	toast.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	toast_panel.hide()
-	status = label(view,13,MINT)
-	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	status.offset_left = -206
-	status.offset_top = -36
-	status.offset_bottom = -14
-	status.offset_right = -21
+	var status_stack := block(Vector4(1,1,1,1),Vector4(-264,-24,-25,-24),Backdrop.PILL)
+	var status_panel := panel_of(status_stack)
+	status_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	status_panel.hide()
+	status = label(status_stack,13,MINT)
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	make_world_prompt()
 
@@ -297,20 +303,24 @@ func set_condition(values: Array[int], climate: String, weather: int, dark: bool
 		weather_mark.texture = Palette.icon(emblem_id)
 	survival_detail.text = details
 
+func make_key(parent: Container) -> Label:
+	var cap := PanelContainer.new()
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.add_theme_stylebox_override("panel",Palette.plate(Color("#d9ae6c"),Color(GOLD,0.74),5,5,0))
+	parent.add_child(cap)
+	var key := label(cap,14,INK)
+	key.remove_theme_constant_override("outline_size")
+	key.add_theme_constant_override("outline_size",0)
+	key.remove_theme_color_override("font_shadow_color")
+	return key
+
 func make_world_prompt() -> void:
 	world_prompt = PanelContainer.new()
 	world_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	world_prompt.add_theme_stylebox_override("panel",Palette.plate(Color(INK,0.87),Color(GOLD,0.86),16,10,5))
 	view.add_child(world_prompt)
 	var line := row(world_prompt)
-	var cap := PanelContainer.new()
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.add_theme_stylebox_override("panel",Palette.plate(Color("#d9ae6c"),Color(GOLD,0.74),5,5,0))
-	line.add_child(cap)
-	prompt_key = label(cap,14,INK)
-	prompt_key.remove_theme_constant_override("outline_size")
-	prompt_key.add_theme_constant_override("outline_size",0)
-	prompt_key.remove_theme_color_override("font_shadow_color")
+	prompt_key = make_key(line)
 	prompt_caption = label(line,14)
 	var pointer := Polygon2D.new()
 	pointer.color = Color(GOLD,0.80)
@@ -344,6 +354,8 @@ func show_toast(message: String) -> void:
 
 func show_lesson(action: String, completed: int, total: int) -> void:
 	lesson_active = total > 0
+	lesson_key.get_parent().hide()
+	lesson_controls.get_parent().visible = lesson_active
 	lesson_controls.text = action
 	lesson_controls.visible = lesson_active and not action.is_empty()
 	lesson_progress.visible = lesson_active and completed > 0
@@ -352,6 +364,19 @@ func show_lesson(action: String, completed: int, total: int) -> void:
 		lesson_caption_text.text = "教学  %d/%d" % [mini(completed+1,total),total]
 		lesson_progress.max_value = total
 		lesson_progress.value = completed
+
+func show_opening(action: String) -> void:
+	lesson_active = not action.is_empty()
+	lesson_caption.visible = lesson_active
+	lesson_caption_text.text = "初入山海"
+	var key := action.get_slice(" ",0)
+	var has_key := key in ["WASD","C","I","J","Z","E","T","R"]
+	lesson_key.get_parent().visible = has_key
+	lesson_key.text = key if has_key else ""
+	lesson_controls.text = action.substr(key.length()+1) if has_key else action
+	lesson_controls.visible = lesson_active
+	lesson_controls.get_parent().visible = lesson_active
+	lesson_progress.hide()
 
 func show_target(title: String, help: String, ratio: float, warning := false) -> void:
 	target.text = title
@@ -409,17 +434,15 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 	waypoint.get_parent().visible = waypoint.visible
 	route_icon.visible = waypoint.visible
 	health.visible = revealed or fighting or riding or health.value < health.max_value*0.7
-	party.visible = revealed or fighting or riding or lesson_active or state == &"camp"
+	party.visible = revealed or fighting or riding or state == &"camp"
 	party.get_parent().visible = party.visible
 	camera_help.visible = revealed
 	panel_of(party).visible = health.visible or party.visible or camera_help.visible
-	resources_strip.visible = revealed or state == &"camp" or lesson_active
+	resources_strip.visible = revealed or state in [&"camp",&"bond"]
 	route_panel.visible = show_route and state != &"bond" and (goal_display.visible or waypoint.visible or lesson_active)
 	landmark.visible = (revealed or tracking or landmark_time > 0.0) and state != &"bond" and not area.text.is_empty()
 	landmark.modulate.a = 1.0 if revealed or tracking else minf(smoothstep(0.0,0.88,landmark_time),smoothstep(0.0,0.40,4.4-landmark_time+maxf(delta,0.11)))
-	# Only the passive readout folds away; a line offering a press always stays.
-	if not revealed and not fighting and not riding and not carries_prompt():
-		status.text = "F1 状态"
+	panel_of(status).visible = state != &"bond" and (revealed or riding or carries_prompt()) and not status.text.is_empty()
 	if survival != null:
 		# Numbers about food, wound and weather are background, not a fighting interface,
 		# and the bond beat already puts a name card on the same screen.
@@ -433,7 +456,7 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 		world_prompt.hide()
 		panel_of(party).hide()
 		panel_of(toast).hide()
-		status.hide()
+		panel_of(status).hide()
 		if field_reticle != null:
 			field_reticle.hide()
 		if survival != null:

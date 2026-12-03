@@ -161,6 +161,9 @@ func test_wild_bond() -> void:
 		var gap := range_to(fox.position)
 		if gap < 6.85 and game.hud.tip.text.contains("结契") and game.hud.tip.text.begins_with("E"):
 			await key(KEY_E)
+			await ticks(45)
+			await key(KEY_E)
+			await ticks(60)
 			break
 		var offset: Vector3 = fox.position-game.player.position
 		var desired_yaw := atan2(-offset.x,-offset.z)

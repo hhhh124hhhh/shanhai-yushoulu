@@ -39,14 +39,16 @@ static func shrine_free_position(at: Vector3, obstacles: Array[Vector3]) -> Vect
 
 static func bond_problem(world: Node3D) -> String:
 	var target: Node3D = world.target
-	if not is_instance_valid(target) or Land.grounded(world.player.position).distance_to(target.position) > 7.0:
+	if world.mounted or world.boarding():
+		return "下鞍后才能施契。"
+	if not is_instance_valid(target) or target.hp <= 0.0 or Land.grounded(world.player.position).distance_to(target.position) > 7.0:
 		return "靠近异兽才能结契。"
-	if target.hp/Beast.HEALTH[target.kind] > 0.43:
-		return "先将异兽的体力降至四成。"
+	if target.hp/Beast.HEALTH[target.kind] > [0.43,0.47,0.39,0.44,0.38,0.42][target.kind]:
+		return "将异兽体力降至 %d%%，留出虚弱窗口。" % [43,47,39,44,38,42][target.kind]
 	if target.kind == 0 and target.recovery <= 0.0:
 		return "等烛尾狐扑击落地，再用契印。"
-	if world.tokens <= 0:
-		return "契印耗尽 · 前往驿火补给"
+	if (world.jade_seals if world.use_jade_seal else world.tokens) <= 0:
+		return "契印耗尽 · 在野外手作补刻，或按 N 切换" if world.jade_seals > 0 else "契印耗尽 · 补刻木纹契印或前往驿火"
 	return ""
 
 static func choose(world: Node3D) -> Dictionary:

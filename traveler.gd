@@ -126,10 +126,16 @@ func build_field_kit() -> void:
 	bracer.hide()
 
 func build_labor_tools() -> void:
-	for kind in ["tree","rock"]:
+	for kind in ["tree","rock","hammer","cook","kiln","bond"]:
 		var tool := F.pivot(forearms[1],Vector3(0,-0.29,-0.09))
-		F.beam(tool,Vector3.DOWN*0.25,Vector3.UP*0.42,0.033,0.026,Color("#95704e"))
-		F.beam(tool,Vector3(-0.19,0.39,0),Vector3(0.19,0.43,0),0.07 if kind == "tree" else 0.044,0.025,Color("#98a9ad"))
+		if kind == "bond":
+			var talisman := preload("res://workshop_items.gd").model(tool,"seal")
+			talisman.scale *= 0.22
+		else:
+			F.beam(tool,Vector3.DOWN*0.13,Vector3.UP*(0.42 if kind in ["tree","rock"] else 0.25),0.027,0.021,Color("#95704e"))
+			var head := Color("#b8a083") if kind in ["cook","kiln"] else Color("#98a9ad")
+			var level := 0.39 if kind in ["tree","rock"] else 0.22
+			F.beam(tool,Vector3(-0.15,level,0),Vector3(0.15,level+0.04,0),0.063 if kind in ["tree","hammer"] else 0.031,0.025,head)
 		tool.hide()
 		labor_tools[kind] = tool
 
@@ -288,10 +294,14 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 				hand = hand.lerp(Vector3(0.48,1.49,-0.68),sling_weight)
 		if not labor_pose.is_empty():
 			var swing := sin(clampf(labor_time*1.40,0.0,1.0)*PI)
-			if labor_pose in ["tree","rock"]:
+			if labor_pose in ["tree","rock","hammer"]:
 				hand = Vector3(side*0.32,1.07+swing*0.67,-0.39+swing*0.26)
+			elif labor_pose == "bond":
+				var claim := smoothstep(1.2,0.18,labor_time)
+				hand = Vector3(side*0.28,1.02+swing*0.18,-0.28-claim*(0.22 if i == 1 else 0.12))
 			else:
-				hand = Vector3(side*0.24,0.87,-0.42)
+				var working := sin(labor_time*(13.0 if labor_pose == "cook" else 8.0))
+				hand = Vector3(side*0.24+working*0.07,0.94+working*0.065,-0.41-swing*0.10)
 		point_arm(i,hand,side)
 		if saddle_kind == 0 and seated > 0.1:
 			stirrup_pose(i,side,seated)

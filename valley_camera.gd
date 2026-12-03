@@ -190,6 +190,10 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			var radius := float(Space.BODY_RADIUS[actor.kind])+0.26
 			var torso: Vector3 = actor.position+Vector3.UP*(0.72+radius*0.38)
 			bodies.append(Vector4(torso.x,torso.y,torso.z,radius))
+			if world.portrait and actor.kind == 0 and distance_sq < 42.0:
+				var flank: Vector3 = actor.global_basis.z.slide(Vector3.UP).normalized()
+				var tail: Vector3 = actor.position+flank*1.7+Vector3.UP*1.55
+				bodies.append(Vector4(tail.x,tail.y,tail.z,1.15))
 			if distance_sq < 42.0 and actor.kind in [2,4,5]:
 				var axis: Vector3 = actor.global_basis.z.slide(Vector3.UP).normalized()
 				var flank := torso+axis*0.77

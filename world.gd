@@ -26,8 +26,11 @@ const Combat = preload("res://combat.gd")
 const Space = preload("res://combat_space.gd")
 const PartnerBrain = preload("res://partner_brain.gd")
 const PlaytestLog = preload("res://playtest_log.gd")
+const ContractRitual = preload("res://contract_ritual.gd")
 const BondMoment = preload("res://bond_moment.gd")
 const Tutorial = preload("res://tutorial.gd")
+const Opening = preload("res://opening.gd")
+const TitleScene = preload("res://title_scene.gd")
 
 @onready var playtest: PlaytestLog = get_node("/root/Playtest")
 const SPAWNS = [
@@ -91,6 +94,10 @@ var mounted := false
 var hp := 100.0
 var fruit := 4
 var tokens := 6
+var jade_seals := 0
+var use_jade_seal := false
+var contract: ContractRitual
+var slips := {}
 var checkpoint := 0
 var gate_finish_pending := false
 var toast_message := ""
@@ -159,6 +166,8 @@ var board_vault := false
 var practice := false
 var practice_finish := 0.0
 var tutorial: Tutorial
+var opening: Opening
+var title_scene: TitleScene
 var finale_time := 0.0
 var journey: Journey
 var life: Life
@@ -356,7 +365,8 @@ func spawn_world(guardian_only := false) -> void:
 		spawn_beast(i)
 
 func spawn_beast(id: int) -> void:
-	spawn_wild(id,SPECIES[id],SPAWNS[id])
+	var at: Vector3 = Vector3(-2.5,0,-3.4) if id == 0 and opening != null else SPAWNS[id]
+	spawn_wild(id,SPECIES[id],at)
 
 func spawn_wild(id: int, species: int, at: Vector3) -> Beast:
 	var beast := Beast.new()
@@ -422,6 +432,21 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and capture_on and not paused:
 		yaw -= event.relative.x*0.004
 		pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+	if contract != null and contract.active():
+		if event is InputEventKey and event.pressed and not event.echo:
+			match event.physical_keycode:
+				KEY_E: contract.answer()
+				KEY_ESCAPE: contract.cancel("已收印 · 契印未消耗")
+				KEY_F5: save_game(true,"manual_key")
+		return
+	if habitat != null and not habitat.task.is_empty():
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_SPACE:
+				habitat.cancel_task("动作已取消 · 材料留在行囊")
+				get_viewport().set_input_as_handled()
+			elif event.physical_keycode == KEY_F5:
+				save_game(true,"manual_key")
+		return
 	if event is InputEventMouseButton and event.pressed and not paused:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			capture_on = not capture_on
@@ -477,6 +502,10 @@ func _input(event: InputEvent) -> void:
 			cinematic = not cinematic
 		match event.physical_keycode:
 			KEY_F1: hud.reveal()
+			KEY_F2: toggle_opening_hints()
+			KEY_N:
+				use_jade_seal = jade_seals > 0 and not use_jade_seal
+				notify("选用青玉契印 · 余 %d" % jade_seals if use_jade_seal else "选用木纹契印 · 余 %d" % tokens)
 			KEY_E: playtest_input("interact",interact)
 			KEY_F: playtest_input("art",skill)
 			KEY_R: playtest_input("ride",ride)
@@ -526,6 +555,8 @@ func _notification(what: int) -> void:
 		save_game(false,"window_close")
 
 func _process(_delta: float) -> void:
+	if title_scene != null:
+		title_scene.tick(self,_delta)
 	if not playtest.ai_run.is_empty():
 		playtest.observe_ai(self)
 
@@ -587,6 +618,9 @@ func _physics_process(delta: float) -> void:
 	if life != null and not mounted and life.energy < 15.0:
 		sprint = false
 	var speed := (5.35 if sprint else 3.75) if duel else (5.9 if sprint else 3.9)
+	if contract != null and contract.active():
+		direction = Vector3.ZERO
+		player.show_labor("bond",ContractRitual.DURATION-contract.age)
 	if habitat != null and not habitat.task.is_empty():
 		direction *= 0.10
 	if frontier != null and frontier.strike_time > 0.0:
@@ -675,6 +709,8 @@ func _physics_process(delta: float) -> void:
 		footstep_time = 0.15 if mounted else 0.19
 		play_sound("hoof" if mounted else "foot",floor_pos)
 	update_wild(delta,floor_pos)
+	if contract != null and contract.active():
+		contract.tick(delta)
 	if journey != null:
 		journey.update(self,old_floor,floor_pos,delta)
 		expedition.update(self,delta)
@@ -694,6 +730,8 @@ func _physics_process(delta: float) -> void:
 			habitat.tick(delta)
 	if tutorial != null:
 		tutorial.tick(delta,traveled*delta if mounted else 0.0)
+	if opening != null:
+		opening.tick()
 	update_hud(delta)
 	if playtest.enabled:
 		playtest.observe_resources(hp,fruit,tokens)
@@ -1114,7 +1152,8 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 				notify("图鉴发现 · "+Beast.NAMES[beast.kind])
 		if journey != null:
 			journey.look_out(self,beast,floor_pos,delta)
-		combat.update_wild(beast,floor_pos,delta)
+		if contract == null or contract.enemy != beast:
+			combat.update_wild(beast,floor_pos,delta)
 		if habitat != null and distance_sq < 110.0 and beast.windup > 0.0:
 			if imminent_threat == null or beast.windup < imminent_threat.windup:
 				imminent_threat = beast
@@ -1156,6 +1195,8 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float, sourc
 	enemy.hp = maxf(0,enemy.hp-amount)
 	if tutorial != null:
 		enemy.hp = maxf(tutorial.lesson_floor(enemy),enemy.hp)
+	elif opening != null and not opening.departed and not opening.hidden and party.is_empty() and enemy.id == 0:
+		enemy.hp = maxf(1.0,enemy.hp)
 	if playtest.enabled:
 		playtest.emit("damage",{"source":source,"target":enemy.id,"species":enemy.kind,"before":before,
 			"after":enemy.hp,"amount":before-enemy.hp,"force":force,"position":PlaytestLog.point(enemy.position)})
@@ -1267,29 +1308,48 @@ func attempt_bond() -> void:
 	if not problem.is_empty():
 		notify(problem)
 		return
-	tokens -= 1
-	var species := target.kind
+	if contract == null:
+		contract = ContractRitual.new(self)
+	contract.begin(target,use_jade_seal and jade_seals > 0)
+
+func resolve_contract(bonded: Beast, jade: bool, chance: float, answered: bool) -> void:
+	if not is_instance_valid(bonded) or (jade_seals if jade else tokens) <= 0:
+		return
+	if jade:
+		jade_seals -= 1
+		use_jade_seal = jade_seals > 0
+	else:
+		tokens -= 1
+	var species := bonded.kind
+	var point := bonded.position
 	var had_fox := party.has(0)
-	playtest.emit("bond",{"target":target.id,"species":species,"first_of_species":not party.has(species),"tokens":tokens})
-	var point := target.position
-	projectile(player.position+Vector3.UP*1.25,point+Vector3.UP*1.15,Color("#ffce82"),0.30)
-	effect(point,Color("#ffce82"),4.4,0.8)
-	effect(point,Beast.COLORS[species],2.5,1.05)
+	var success := chance >= 1.0 or randf() < chance
+	playtest.emit("bond_result",{"target":bonded.id,"species":species,"success":success,"chance":chance,"jade":jade,"answered":answered})
+	if not success:
+		slips[bonded.id] = int(slips.get(bonded.id,0))+1
+		bonded.recovery = maxf(bonded.recovery,2.4)
+		effect(point,Color("#db7c64"),2.1,0.52)
+		play_sound("hit_stone",point)
+		notify("灵纹断裂 · "+Beast.NAMES[species]+"挣脱。再结契时把握更高。",3.2)
+		return
+	slips.erase(bonded.id)
+	playtest.emit("bond",{"target":bonded.id,"species":species,"first_of_species":not party.has(species),"tokens":tokens})
+	effect(point,Color("#ffce82"),3.3,0.77)
+	effect(point,Beast.COLORS[species],2.2,1.05)
 	play_sound("bond",point)
 	if party.has(species):
 		gain_xp(species,2)
 	else:
-		party[species] = {"level":1,"xp":0,"bond":1}
+		party[species] = {"level":1,"xp":0,"bond":2 if jade else 1}
 	if life != null:
 		life.record("与 "+Beast.NAMES[species]+" 结契")
-	if target.id == 8:
+	if bonded.id == 8:
 		victory = true
-	claimed[target.id] = true
+	claimed[bonded.id] = true
 	if habitat != null:
-		habitat.retire(target.id)
+		habitat.retire(bonded.id)
 	seen[species] = true
 	var first := active < 0
-	var bonded := target
 	if first:
 		beasts.erase(bonded)
 		target = null
@@ -1380,8 +1440,10 @@ func attune(index: int) -> void:
 		pages.feedback("归墟门驿火已点亮 · 续程已保存")
 
 func retreat() -> void:
+	if contract != null and contract.active():
+		contract.cancel()
 	if habitat != null:
-		habitat.task.clear()
+		habitat.cancel_task()
 	if frontier != null:
 		frontier.reset_combat()
 	if tactics != null:
@@ -1392,7 +1454,8 @@ func retreat() -> void:
 		life.minute += 75.0
 		life.record("在驿火旁醒来")
 	combat.guardian.reset_transient()
-	player.position = L.grounded(L.SHRINES[checkpoint]+Vector3(0,0,4))
+	var opening_camp := opening != null and not opening.departed and checkpoint == 0
+	player.position = L.grounded(L.START if opening_camp else L.SHRINES[checkpoint]+Vector3(0,0,4))
 	hp = 100
 	mounted = false
 	board_t = -1.0
@@ -1408,7 +1471,8 @@ func retreat() -> void:
 		if beast.owned or beast.id == 8:
 			continue
 		if Space.flat(beast.position-player.position).length() < 14.0:
-			rest_beast(beast,L.grounded(beast.home+Vector3(0.9,0,0.7)))
+			var resting: Vector3 = beast.home if opening_camp and beast.id == 0 else beast.home+Vector3(0.9,0,0.7)
+			rest_beast(beast,L.grounded(resting))
 			beast.move_age = -1.0
 			beast.windup = 0.0
 			beast.recovery = 0.0
@@ -1640,6 +1704,8 @@ func feed() -> void:
 	fruit -= 1
 	var record: Dictionary = party[active]
 	record.bond += 1
+	if opening != null:
+		opening.greeted = true
 	hp = minf(100,hp+17)
 	gain_xp(active,3)
 	playtest.emit("feed_result",{"status":"ok","species":active,"fruit":fruit,"bond":record.bond,"hp":hp})
@@ -1685,6 +1751,12 @@ func notify(message: String, seconds := 2.6) -> void:
 	toast_message = message
 	hud.show_toast(message)
 	toast_time = seconds
+
+func toggle_opening_hints() -> void:
+	if opening == null or opening.departed:
+		return
+	opening.hidden = not opening.hidden
+	notify("开篇提示已隐藏 · F2 恢复" if opening.hidden else "开篇提示已显示")
 
 func update_hud(delta := 0.0) -> void:
 	hud.view.visible = not cinematic and not paused and not hide_combat_hud
@@ -1742,13 +1814,18 @@ func update_hud(delta := 0.0) -> void:
 		elif not life.gear.has("staff") and not life.gear.has("sling") and party.is_empty():
 			hud.objective.text = "采集材料，制作行杖或藤索" if tactics != null else "采集枝木与砾石，制作第一把行木杖"
 			hud.waypoint.text = direction_to(L.START)
-	if tutorial != null and (not tutorial.done or tutorial.completion_time > 0.0):
+	if opening != null and not opening.departed and not opening.hidden:
+		hud.objective.text = opening.objective()
+		var bearing := opening.bearing()
+		hud.waypoint.text = direction_to(bearing) if bearing.is_finite() else ""
+		hud.show_opening(opening.action())
+	elif tutorial != null and (not tutorial.done or tutorial.completion_time > 0.0):
 		hud.objective.text = tutorial.line()
 		var bearing := tutorial.bearing()
 		hud.waypoint.text = direction_to(bearing) if bearing.is_finite() else ""
 		hud.show_lesson(tutorial.controls(),tutorial.index,Tutorial.STEPS.size())
 	else:
-		hud.show_lesson("",0,0)
+		hud.show_opening("")
 	hud.health.value = hp
 	hud.set_partner(active)
 	if portrait and active < 0 and not practice:
@@ -1803,7 +1880,7 @@ func update_hud(delta := 0.0) -> void:
 				hint = "受到注视 · 放慢脚步或绕开"
 		if verb == &"bond":
 			if focus.problem.is_empty():
-				hint = "E 趁落地结契" if focus_beast.kind == 0 else "E 结契"
+				hint = "E 结契 · %s %d%%" % ["青玉" if use_jade_seal else "木纹",roundi(ContractRitual.chance(self,focus_beast,use_jade_seal)*100.0)]
 			elif ratio <= 0.43 and focus_beast.windup <= 0.0 and focus_beast.id != 8:
 				hint = focus.problem
 		hud.show_target(title,hint,ratio,focus_beast.windup > 0.0 and verb != &"bond")
@@ -1824,7 +1901,7 @@ func update_hud(delta := 0.0) -> void:
 # "a fight is happening". Order matters: the bond beat and a live threat outrank
 # everything else, a workbench outrides the mount it stands next to.
 func hud_state(verb: StringName, danger: bool) -> StringName:
-	if bond_moment != null and bond_moment.active():
+	if (contract != null and contract.active()) or (bond_moment != null and bond_moment.active()):
 		return &"bond"
 	if danger:
 		return &"combat"
@@ -1906,6 +1983,9 @@ func roster_action(action: StringName) -> void:
 	pages.feedback(message)
 
 func open_page(name: StringName) -> void:
+	if name == &"title" and title_scene == null and not practice:
+		title_scene = TitleScene.new()
+		title_scene.build(self)
 	if tactics != null:
 		tactics.stop_guard()
 	playtest.emit("page",{"from":str(pages.current),"page":str(name)})
@@ -1924,6 +2004,8 @@ func open_page(name: StringName) -> void:
 			notes.append(Journey.TRACE_NAMES[index])
 	pages.display(name,{
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
+		"opening_available":opening != null and not opening.departed,
+		"opening_hidden":opening != null and opening.hidden,
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
 		"revisit":revisit_lines(),
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes, "finale":seals.has(6),
@@ -1964,6 +2046,11 @@ func page_action(action: StringName) -> void:
 	if pages.current == &"roster" and String(action).begins_with("roster_"):
 		roster_action(action)
 		return
+	if String(action).begins_with("recipe_"):
+		pages.workshop_selection[pages.current] = String(action).trim_prefix("recipe_")
+		pages.workshop_quantity = 1
+		open_page(pages.current)
+		return
 	if habitat != null and String(action).begins_with("station_"):
 		station_action(String(action).trim_prefix("station_"))
 		return
@@ -1971,6 +2058,9 @@ func page_action(action: StringName) -> void:
 		life_action(String(action).trim_prefix("life_"))
 		return
 	match action:
+		&"opening_hints":
+			toggle_opening_hints()
+			open_page(&"pause")
 		&"life", &"trail", &"equipment", &"craft", &"construction": open_page(action)
 		&"create_cancel": cancel_creator()
 		&"create_begin": start_new_journey(pages.creator_profile())
@@ -1979,6 +2069,8 @@ func page_action(action: StringName) -> void:
 			get_tree().set_meta(ENTER_PRACTICE,true)
 			get_tree().reload_current_scene()
 		&"tutorial":
+			if not get_tree().has_meta(&"legacy_ladder_probe"):
+				return
 			playtest.end_play("enter_tutorial")
 			get_tree().set_meta(ENTER_TUTORIAL,true)
 			get_tree().reload_current_scene()
@@ -2025,6 +2117,9 @@ func page_action(action: StringName) -> void:
 func resume_play() -> void:
 	if preparing_camera:
 		return
+	if title_scene != null:
+		title_scene.finish(self)
+		title_scene = null
 	if framing != null and not framing.entry_fades_prepared and not demo_mode \
 			and DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		preparing_camera = true
@@ -2045,7 +2140,7 @@ func resume_play() -> void:
 		update_camera(0.0,true)
 		# The entry fades resume after _ready, so this line would land on top of the
 		# ladder's own first announcement. The ladder owns guidance while it runs.
-		if tutorial == null:
+		if tutorial == null and opening == null:
 			notify("沿山径寻找烛尾狐 · Tab 打开手札" if active < 0 else "旅程继续 · "+Beast.NAMES[active],3.0)
 
 func station_action(action: String) -> void:
@@ -2070,12 +2165,12 @@ func station_action(action: String) -> void:
 	if life.blocked(self):
 		pages.feedback("离开战斗并下鞍后再操作。")
 		return
+	if action in ["char","iron","collect","pike","sharp","roof"] or action.begins_with("make_"):
+		if habitat.start_production(action.trim_prefix("make_"),pages.workshop_quantity):
+			resume_play()
+		return
 	resume_play()
-	if action in ["char","iron","collect","pike","sharp","roof"]:
-		habitat.start_task("forge",action,0.66,"craft")
-	elif action.begins_with("make_"):
-		habitat.start_task("craft",action.trim_prefix("make_"),0.68,"craft")
-	elif action in ["sleep","rest"]:
+	if action in ["sleep","rest"]:
 		habitat.start_task("rest",action == "sleep",1.10 if action == "sleep" else 0.70,"bed")
 	elif action in ["pitch","kiln"]:
 		habitat.start_task("build",action,0.82,"craft")
@@ -2128,6 +2223,7 @@ func start_new_journey(profile: Dictionary = {}) -> void:
 		fresh_life.profile = Life.normalize_profile(profile)
 		fresh_life.record("空手从驿火渡启程")
 		data["life"] = fresh_life.pack()
+		data["opening"] = {}
 	if not write_journey(data,"new_journey"):
 		pages.feedback("无法创建旅程，当前存档仍保留。")
 		return
@@ -2200,7 +2296,7 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 		return false
 	var data := {"version":1,"position":[player.position.x,player.position.z],
 		"party":pack_keys(party),"seen":seen.keys(),"claimed":claimed.keys(),"seals":seals.keys(),
-		"active":active,"fruit":fruit,"tokens":tokens,"hp":hp,"checkpoint":checkpoint,
+		"active":active,"fruit":fruit,"tokens":tokens,"jade_seals":jade_seals,"use_jade_seal":use_jade_seal,"contract_slips":pack_keys(slips),"hp":hp,"checkpoint":checkpoint,
 		"victory":victory}
 	if journey != null:
 		data["valley"] = journey.pack()
@@ -2209,6 +2305,8 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 	if life != null:
 		data["life"] = life.pack()
 		data["show_goal"] = journey_goal_visible
+		if opening != null:
+			data["opening"] = opening.pack()
 	if tactics != null:
 		data["field"] = tactics.pack()
 	if frontier != null:
@@ -2313,7 +2411,15 @@ func load_game() -> bool:
 	seals[0] = true
 	active = int(data.get("active",-1))
 	fruit = int(data.get("fruit",4))
-	tokens = int(data.get("tokens",6))
+	tokens = maxi(0,int(data.get("tokens",6)))
+	jade_seals = maxi(0,int(data.get("jade_seals",0)))
+	use_jade_seal = jade_seals > 0 and bool(data.get("use_jade_seal",false))
+	slips.clear()
+	var attempts = data.get("contract_slips",{})
+	if attempts is Dictionary:
+		for key in attempts:
+			if str(key).is_valid_int() and (attempts[key] is float or attempts[key] is int):
+				slips[int(key)] = clampi(int(attempts[key]),0,3)
 	hp = clampf(float(data.get("hp",100.0)),1,100)
 	checkpoint = clampi(int(data.get("checkpoint",0)),0,6)
 	victory = data.get("victory",false)
@@ -2335,6 +2441,9 @@ func load_game() -> bool:
 			var region_data = data.get("habitat",{})
 			habitat.restore(region_data if region_data is Dictionary else {})
 		journey_goal_visible = bool(data.get("show_goal",true))
+		var opening_data = data.get("opening")
+		if opening_data is Dictionary:
+			opening = Opening.new(self,opening_data)
 	playtest.save_result("load",path,"ok",revision)
 	return true
 
@@ -2501,6 +2610,7 @@ func prepare_audio() -> void:
 		"armor_contact":[410.0,0.14,0.44,0.63], "fox_contact":[306.0,0.20,0.83,0.70],
 		"vault_land":[77.0,0.17,0.67,0.49], "hurt_light":[127.0,0.16,0.38,0.52], "hurt_stone":[56.0,0.37,0.46,0.75],
 		"hit_stone":[236.0,0.21,0.70,0.84],
+		"fire":[74.0,0.32,0.28,0.37], "ward_ping":[784.0,0.38,0.03,0.49],
 	}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7303

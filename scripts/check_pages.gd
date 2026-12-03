@@ -52,6 +52,7 @@ func run_check() -> void:
 	game = current_scene
 	if not expect(game.pages.current == &"title" and game.pages.actions.has(&"continue"),"return to title with save"):
 		return
+	click(&"guide")
 	click(&"practice")
 	await scene_changed
 	game = current_scene

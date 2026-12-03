@@ -29,39 +29,6 @@ func rung(to: int, description: String) -> bool:
 		6: await take("04-first-ride")
 	return true
 
-# The tutorial fox can retreat uphill. Close the distance between swings
-# instead of repeatedly attacking just inside the broad aim-assist radius.
-func brawl() -> void:
-	var fox := lesson_fox()
-	if not is_instance_valid(fox):
-		return
-	await glide(Vector3(-3.05,0,9.85),0.8,20)
-	var flank := 1.0
-	var stalled := 0
-	for i in 110:
-		if game.tutorial.weak() or game.hp <= 0.0:
-			return
-		var offset: Vector3 = fox.position-game.player.position
-		if range_to(fox.position) > 1.52:
-			var before: Vector3 = game.player.position
-			var approach := offset.rotated(Vector3.UP,flank*0.84) if stalled > 1 else offset
-			await steer(approach,7)
-			stalled = 0 if game.player.position.distance_squared_to(before) > 0.016 else stalled+1
-			if stalled > 4:
-				flank = -flank
-				stalled = 2
-		elif fox.windup > 0.06 and fox.windup < 0.21 and game.dodge_cd <= 0.0:
-			await key(KEY_SPACE)
-		elif game.attack_cd <= 0.0:
-			var contacts: int = game.combat.staff_contacts
-			await key(KEY_J)
-			await ticks(28)
-			if game.combat.staff_contacts == contacts:
-				await steer(offset.rotated(Vector3.UP,flank*0.62),4)
-				flank = -flank
-		else:
-			await ticks(5)
-
 func take(label: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return

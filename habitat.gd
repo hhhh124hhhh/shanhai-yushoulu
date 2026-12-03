@@ -1,5 +1,6 @@
 extends RefCounted
 
+const WorkshopItems = preload("res://workshop_items.gd")
 const Art = preload("res://assets/v09/stylized_meshes.gd")
 const Life = preload("res://world_life.gd")
 const Land = preload("res://landscape.gd")
@@ -46,6 +47,8 @@ var resin := 0
 var shale := 0
 var quartz := 0
 var task: Dictionary = {}
+var production_marker: Label3D
+var kiln_marker: Label3D
 var residents: Dictionary = {}
 var site_focus: Dictionary = {}
 var station_focus: Dictionary = {}
@@ -124,8 +127,13 @@ func build() -> void:
 			Form.oval(prop,tip,Vector3(0.045,0.095,0.043),Color("#967554"))
 		add_site("reed/%d" % index,"reed",prop,true)
 	for region in range(Land.SHRINES.size()):
-		var base: Vector3 = Land.START if region == 0 else Land.SHRINES[region]
-		var spread := 1.0 if region == 0 else 2.08
+		if region == 0:
+			make_station("bench",Vector3(5.8,0,16.5),0)
+			make_station("bed",Vector3(-4.4,0,20.8),0)
+			make_station("fire",Vector3(3.8,0,21.0),0)
+			continue
+		var base: Vector3 = Land.SHRINES[region]
+		const spread := 2.08
 		var bench_offset := Vector3(-2.4,0,1.55) if region == 5 else Vector3(1.75,0,0.85)
 		make_station("bench",base+bench_offset*spread,region)
 		make_station("bed",base+Vector3(-1.65,0,0.72)*spread,region)
@@ -374,19 +382,41 @@ func update_prompt(focus: Dictionary) -> void:
 
 func tick(delta: float) -> void:
 	work_departure = maxf(0.0,work_departure-delta)
+	update_kiln_marker()
 	if not task.is_empty():
 		task.time -= delta
-		if host.life.blocked(host) or host.player.position.distance_to(stay) > 1.6:
-			task.clear()
-			host.notify("动作中断")
+		if host.life.blocked(host) or host.hp < float(task.get("hp",host.hp)) or host.player.position.distance_to(stay) > 1.6:
+			cancel_task("动作中断")
 		elif task.time <= 0.0:
 			finish_task()
-	host.player.show_labor(String(task.get("pose","")),float(task.get("time",0.0)))
+		elif task.action == "production":
+			production_beat()
+	if host.contract == null or not host.contract.active():
+		host.player.show_labor(String(task.get("pose","")),float(task.get("time",0.0)))
 	focus_clock -= delta
 	if focus_clock <= 0:
 		focus_clock = 0.33
 		refresh()
 		update_focus()
+
+func update_kiln_marker() -> void:
+	var work: Frontier = host.frontier
+	var visible_here: bool = work.workshop.size() == 2 and not work.job.is_empty() and work.at_workshop() and not host.cinematic
+	if not visible_here:
+		if is_instance_valid(kiln_marker):
+			kiln_marker.hide()
+		return
+	if not is_instance_valid(kiln_marker):
+		kiln_marker = Label3D.new()
+		kiln_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		kiln_marker.pixel_size = 0.0032
+		kiln_marker.font_size = 32
+		kiln_marker.modulate = WorkshopItems.BRASS
+		host.add_child(kiln_marker)
+	kiln_marker.position = work.anchored()+Vector3.UP*1.37
+	var progress := work.batch_progress()
+	kiln_marker.text = "E  出炉" if progress >= 1.0 else "%s  %d%%" % ["制炭" if work.job == "char" else "炼铁",floori(progress*100)]
+	kiln_marker.show()
 
 func interact() -> bool:
 	if host.mounted or host.boarding():
@@ -425,11 +455,116 @@ func try_gather() -> bool:
 	start_task("gather",spot,0.70 if kind in ["tree","rock"] else 0.45,kind)
 	return true
 
+func production_problem(key: String, quantity: int) -> String:
+	var life: Life = host.life
+	var work: Frontier = host.frontier
+	var station := nearest_station(host.player.position)
+	if life.blocked(host):
+		return "离开战斗并下鞍后再操作。"
+	if life.gear.has(key) and key not in ["meal","dressing","seal"]:
+		return "已拥有"
+	if key in WorkshopItems.BENCH and station.get("kind","") != "bench":
+		return "在手作台加工"
+	if key in WorkshopItems.KILN and not work.at_workshop():
+		return "靠近已建的土炉"
+	if key == "reinforced" and not life.gear.has("staff"):
+		return "先制作行木杖"
+	if key == "meal" and not life.shelter(host):
+		return "需要营火"
+	if key == "carry_frame" and int(station.get("region",-1)) < 4:
+		return "需丹穴或后续地区手作台"
+	if key == "pike_collar" and (int(station.get("region",-1)) < 5 or not life.gear.has("pike")):
+		return "需嵌铁枪头与鉴湖泽手作台"
+	if key == "jade_seal" and host.party.is_empty():
+		return "先结识一位伙伴"
+	if key in ["char","iron"] and not work.job.is_empty():
+		return "先取出本批产物"
+	if key == "iron" and life.weather() >= 2 and not work.roofed and work.support() != 0:
+		return "雨雪中需炉棚或烛尾狐"
+	if key == "collect" and (work.job.is_empty() or work.batch_progress() < 1.0):
+		return "等待当前批次完成" if not work.job.is_empty() else "炉内暂无产物"
+	if key == "pike" and not life.gear.has("staff"):
+		return "先制作行木杖"
+	if key == "sharp" and not life.gear.has("sling"):
+		return "先制作藤索"
+	if key == "roof" and (work.roofed or life.discoveries.size() < 4):
+		return "炉棚已搭好" if work.roofed else "探索四处地域后解锁"
+	var stock := WorkshopItems.stock(self)
+	var costs: Dictionary = WorkshopItems.detail(key,self)[3]
+	for item in costs:
+		if int(stock[item]) < int(costs[item])*quantity:
+			return "缺少"+item
+	return ""
+
+func start_production(key: String, quantity := 1) -> bool:
+	if not task.is_empty():
+		return false
+	quantity = clampi(quantity,1,5) if key in ["meal","seal"] else 1
+	var problem := production_problem(key,quantity)
+	if not problem.is_empty():
+		host.pages.feedback(problem)
+		return false
+	var pose: String = "cook" if key == "meal" else ("hammer" if key in ["reinforced","pike","sharp","axe","pick"] else ("kiln" if key in WorkshopItems.KILN else "craft"))
+	start_task("production",key,0.95+0.23*(quantity-1),pose)
+	if task.is_empty():
+		return false
+	var station := nearest_station(host.player.position)
+	var at: Vector3 = stay-host.player.global_basis.z*0.7
+	if host.pages.current != &"craft" and not station.is_empty():
+		at = station.node.global_position if station.has("node") else station.at
+		var facing := (at-stay).slide(Vector3.UP)
+		if facing.length_squared() > 0.04:
+			host.player.rotation.y = host.heading(facing)
+	task.merge({"duration":task.time,"amount":quantity,"name":WorkshopItems.detail(key,self)[0],"at":at+Vector3.UP*0.9,"struck":false})
+	production_marker = Label3D.new()
+	production_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	production_marker.pixel_size = 0.0034
+	production_marker.font_size = 36
+	production_marker.modulate = WorkshopItems.BRASS
+	production_marker.no_depth_test = true
+	host.add_child(production_marker)
+	production_marker.global_position = task.at+Vector3.UP*0.45
+	host.play_sound("grip",at)
+	return true
+
+func cancel_task(message := "") -> void:
+	task.clear()
+	if is_instance_valid(production_marker):
+		production_marker.queue_free()
+		production_marker = null
+	host.player.show_labor("",0)
+	if not message.is_empty():
+		host.notify(message)
+
+func production_beat() -> void:
+	var progress := clampf(1.0-float(task.time)/float(task.duration),0,1)
+	if is_instance_valid(production_marker):
+		production_marker.text = "%s   %d%%  ·  Esc 取消" % [task.name,roundi(progress*100)]
+	if progress >= 0.51 and not task.struck:
+		task.struck = true
+		var hot: bool = task.pose in ["cook","kiln","hammer"]
+		host.play_sound("hit_stone" if task.pose == "hammer" else ("fire" if hot else "ward_catch"),task.at)
+		host.effect(task.at-Vector3.UP*0.45,WorkshopItems.BRASS if hot else WorkshopItems.MINT,1.0,0.45)
+		for i in 5:
+			var drift := Vector3(cos(i*TAU/5),0.75+0.2*(i%2),sin(i*TAU/5))*0.52
+			host.projectile(task.at,task.at+drift,WorkshopItems.BRASS if hot else WorkshopItems.MINT,0.31)
+
+func show_product(key: String, at: Vector3) -> void:
+	var display := Form.pivot(host,at)
+	var item := WorkshopItems.model(display,key)
+	item.scale *= 0.30
+	var tween: Tween = display.create_tween()
+	tween.set_parallel().tween_property(display,"position:y",at.y+0.4,0.95)
+	tween.tween_property(display,"rotation:y",TAU*0.4,0.95)
+	tween.chain().tween_callback(display.queue_free)
+
 func start_task(action: String, payload: Variant, seconds: float, pose: String) -> void:
 	if not task.is_empty() or host.life.blocked(host):
 		return
 	stay = host.player.position
-	task = {"action":action,"payload":payload,"time":seconds,"pose":pose}
+	task = {"action":action,"payload":payload,"time":seconds,"pose":pose,"hp":host.hp}
+	if host.tactics != null:
+		host.tactics.stop_guard()
 	if action == "gather":
 		var direction: Vector3 = payload.at-host.player.position
 		if direction.slide(Vector3.UP).length_squared() > 0.03:
@@ -441,13 +576,25 @@ func start_task(action: String, payload: Variant, seconds: float, pose: String) 
 func finish_task() -> void:
 	var action: String = task.action
 	var payload: Variant = task.payload
-	task.clear()
+	var amount := int(task.get("amount",1))
+	var at: Vector3 = task.get("at",stay)
+	cancel_task()
 	var result := ""
 	match action:
 		"gather": result = harvest(payload)
 		"rest": result = host.life.rest(host,bool(payload))
 		"craft": result = make(String(payload))
 		"forge": result = host.frontier.action(String(payload))
+		"production":
+			var key := String(payload)
+			result = production_problem(key,amount)
+			if result.is_empty():
+				var product: String = ("iron" if host.frontier.job == "iron" else "char") if key == "collect" else key
+				result = host.frontier.action(key) if key in WorkshopItems.KILN else make(key,amount)
+				if key not in ["char","iron"]:
+					show_product(product,at)
+					host.play_sound("ward_catch",at)
+				host.playtest.emit("production_commit",{"recipe":key,"quantity":amount})
 		"build":
 			result = host.frontier.action("build") if payload == "kiln" else host.life.pitch(host)
 			refresh()
@@ -503,7 +650,16 @@ func harvest(spot: Dictionary) -> String:
 	refresh()
 	return receipt
 
-func make(key: String) -> String:
+func make(key: String, quantity := 1) -> String:
+	if key == "jade_seal":
+		var problem := production_problem(key,1)
+		if not problem.is_empty():
+			return problem
+		reeds -= 2
+		resin -= 1
+		host.jade_seals += 2
+		host.life.record("刻制青玉契印 ×2")
+		return "青玉契印 ×2 · 结契时按 N 切换"
 	if key in ["carry_frame","pike_collar"]:
 		return make_field_upgrade(key)
 	if key == "axe":
@@ -526,7 +682,7 @@ func make(key: String) -> String:
 		return "防雨扎带完成 · 雨雪中藤索的射程恢复一部分。"
 	if key == "pick":
 		return host.frontier.action("pick")
-	var result: String = host.life.make(host,key)
+	var result: String = host.life.make(host,key,quantity)
 	if host.tactics != null and host.life.gear.has(key):
 		host.tactics.select_new(key)
 	return result

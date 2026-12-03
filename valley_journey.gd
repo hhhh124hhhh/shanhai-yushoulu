@@ -46,7 +46,8 @@ func build(world: Node3D) -> void:
 	deck_root = F.pivot(world,Vector3.ZERO)
 	deck_root.name = "ValleyLandmarks"
 	station_gate()
-	arch(FORK,3.2,3.65,Color("#814860"),AMBER)
+	arch(FORK,6.2,4.4,Color("#814860"),AMBER)
+	opening_landmarks()
 	arch(Vector3(-2,0,-32),3.05,3.5,STONE,JADE)
 	arch(Vector3(15,0,-51.5),3.1,4.1,STONE,JADE)
 	arch(Vector3(7,0,-78.0),3.7,4.6,Color("#52546b"),Color("#ddd4b1"))
@@ -170,6 +171,16 @@ func glow(parent: Node3D, at: Vector3, size: Vector3, color: Color, energy: floa
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mesh
+
+func opening_landmarks() -> void:
+	for raw in [Vector3(-3.5,0,14.5),Vector3(-5.4,0,7.1),Vector3(-8.9,0,-1.8),Vector3(-11.0,0,-9.1),Vector3(-10.1,0,-15.0)]:
+		var marker := F.pivot(deck_root,Land.grounded(raw))
+		F.beam(marker,Vector3.ZERO,Vector3.UP*1.20,0.09,0.058,TIMBER,6)
+		lamp(marker,Vector3.UP*1.18,AMBER)
+	for side in [-1.0,1.0]:
+		var post := F.pivot(deck_root,Land.grounded(FORK+Vector3(4.15*side,0,-0.6)))
+		F.beam(post,Vector3.ZERO,Vector3.UP*1.38,0.22,0.15,STONE,6)
+		lamp(post,Vector3.UP*1.42,JADE)
 
 func station_gate() -> void:
 	var host := deck_root.get_parent()

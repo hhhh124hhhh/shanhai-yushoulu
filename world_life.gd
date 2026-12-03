@@ -19,6 +19,7 @@ const FIELD_RECIPES := {
 	"bracer":{"name":"藤木护臂","cost":[1,1,2,0],"description":"H 格挡。看准正面攻击的时机，留下自己或伙伴追击的空当"}
 }
 const RECIPES := {
+	"seal":{"name":"木纹契印","cost":[1,0,1,0],"description":"刻成普通契印 ×2，可在旅途中补充"},
 	"staff":{"name":"行木杖","cost":[2,1,0,0],"description":"恢复原有杖击与反击招式"},
 	"reinforced":{"name":"嵌石行杖","cost":[2,4,1,0],"description":"杖击伤害提高 20% · 需先制作行木杖"},
 	"cloak":{"name":"御寒斗篷","cost":[1,0,5,0],"description":"减轻寒夜和雨雪造成的疲惫，降低受伤速度"},
@@ -364,11 +365,12 @@ func shelter(world: Node3D) -> bool:
 func blocked(world: Node3D) -> bool:
 	return world.mounted or world.boarding() or threatened(world)
 
-func make(world: Node3D, key: String) -> String:
+func make(world: Node3D, key: String, quantity := 1) -> String:
+	quantity = clampi(quantity,1,5) if key in ["meal","seal"] else 1
 	if not RECIPES.has(key) and not (world.tactics != null and FIELD_RECIPES.has(key)):
 		return ""
 	var recipe: Dictionary = RECIPES.get(key,FIELD_RECIPES.get(key,{}))
-	var consumable := key in ["meal","dressing"]
+	var consumable := key in ["meal","dressing","seal"]
 	if gear.has(key) and not consumable:
 		return "已拥有"+recipe.name
 	if key == "reinforced" and not gear.has("staff"):
@@ -378,22 +380,24 @@ func make(world: Node3D, key: String) -> String:
 	if blocked(world):
 		return "离开战斗并下鞍后再制作。"
 	for i in range(inventory.size()):
-		if inventory[i] < recipe.cost[i]:
+		if inventory[i] < recipe.cost[i]*quantity:
 			return "缺少"+MATERIALS[i]
 	for i in range(inventory.size()):
-		inventory[i] -= recipe.cost[i]
+		inventory[i] -= recipe.cost[i]*quantity
 	match key:
 		"meal":
-			meals += 1
+			meals += quantity
+		"seal":
+			world.tokens += 2*quantity
 		"dressing":
 			wound = maxf(0,wound-45)
 			world.hp = minf(100,world.hp+24)
 		_:
 			gear[key] = true
-	minute += 12.0
-	record("制作 "+recipe.name)
+	minute += 12.0*quantity
+	record("制作 "+recipe.name+(" ×%d" % quantity if quantity > 1 else ""))
 	sync(world)
-	return "完成制作 · "+recipe.name
+	return "完成制作 · "+recipe.name+(" ×%d" % (quantity*2 if key == "seal" else quantity) if key in ["meal","seal"] else "")
 
 func eat() -> String:
 	if satiety >= 98.0:

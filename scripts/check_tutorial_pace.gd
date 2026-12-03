@@ -22,7 +22,7 @@ func _run() -> void:
 		return
 	await open_title()
 	dumping = not capture.is_empty()
-	if not check(game.pages.actions.has(&"tutorial"),"title offers the two-minute ladder"):
+	if not check(not game.pages.actions.has(&"tutorial"),"the legacy ladder stays off the formal title"):
 		await report()
 		return
 	await enter_ladder()
@@ -95,9 +95,9 @@ func wait_line(needle: String) -> bool:
 
 func enter_ladder() -> void:
 	await ticks(4)
-	var button: Button = game.pages.actions.get(&"tutorial")
-	button.grab_focus()
-	await key(KEY_ENTER)
+	set_meta(&"legacy_ladder_probe",true)
+	game.page_action(&"tutorial")
+	remove_meta(&"legacy_ladder_probe")
 	# reload_current_scene fires scene_changed inside key()'s own tick window, so
 	# waiting on that signal afterwards deadlocks the harness on a signal that has
 	# already been emitted. Poll for the reloaded world instead.
@@ -156,7 +156,7 @@ func nearest_stock() -> Dictionary:
 
 # In the world build the pack page is a tab set: I opens 行囊, the 野外手作 tab
 # carries the recipes, and the staff rides under station_make_staff, which resumes
-# play and starts a 0.68 s field craft. That is the same two clicks a judge makes.
+# play and starts field crafting. That is the same two clicks a judge makes.
 func forge() -> void:
 	await key(KEY_I,3)
 	await ticks(10)
@@ -178,34 +178,38 @@ func pick(key: StringName) -> bool:
 		await ticks(4)
 	return check(false,"the craft panel offers "+String(key))
 
+# The tutorial fox can retreat uphill. Close the distance between swings
+# instead of repeatedly attacking just inside the broad aim-assist radius.
 func brawl() -> void:
 	var fox := lesson_fox()
 	if not is_instance_valid(fox):
 		return
 	await glide(Vector3(-3.05,0,9.85),0.8,20)
-	var stalled := 0
 	var flank := 1.0
-	for i in range(95):
+	var stalled := 0
+	for i in 110:
 		if game.tutorial.weak() or game.hp <= 0.0:
 			return
-		var gap := range_to(fox.position)
 		var offset: Vector3 = fox.position-game.player.position
-		if gap > 2.75:
+		if range_to(fox.position) > 1.52:
 			var before: Vector3 = game.player.position
-			await steer(offset.rotated(Vector3.UP,flank*1.16) if stalled > 1 else offset,10)
-			stalled = 0 if game.player.position.distance_squared_to(before) > 0.025 else stalled+1
-		elif fox.windup > 0.05 and fox.windup < 0.24 and game.dodge_cd <= 0.0:
+			var approach := offset.rotated(Vector3.UP,flank*0.84) if stalled > 1 else offset
+			await steer(approach,7)
+			stalled = 0 if game.player.position.distance_squared_to(before) > 0.016 else stalled+1
+			if stalled > 4:
+				flank = -flank
+				stalled = 2
+		elif fox.windup > 0.06 and fox.windup < 0.21 and game.dodge_cd <= 0.0:
 			await key(KEY_SPACE)
 		elif game.attack_cd <= 0.0:
-			var hits: int = game.combat.staff_contacts
+			var contacts: int = game.combat.staff_contacts
 			await key(KEY_J)
-			await ticks(24)
-			if game.combat.staff_contacts == hits:
-				await steer(offset.rotated(Vector3.UP,flank*0.88),8)
+			await ticks(28)
+			if game.combat.staff_contacts == contacts:
+				await steer(offset.rotated(Vector3.UP,flank*0.62),4)
 				flank = -flank
 		else:
 			await ticks(5)
-	print("LESSON COMBAT contacts=",game.combat.staff_contacts," whiffs=",game.combat.staff_whiffs," fox_hp=",fox.hp," intent=",fox.wild_intent)
 
 func await_bond() -> bool:
 	var fox := lesson_fox()
@@ -215,7 +219,12 @@ func await_bond() -> bool:
 		if not is_instance_valid(fox):
 			break
 		var gap := range_to(fox.position)
-		if game.hud.tip.text.begins_with("E") and game.hud.tip.text.contains("结契"):
+		if game.contract != null and game.contract.active():
+			if game.contract.age >= 0.65 and not game.contract.answered:
+				await key(KEY_E)
+			else:
+				await ticks(3)
+		elif game.hud.tip.text.begins_with("E") and game.hud.tip.text.contains("结契"):
 			await key(KEY_E)
 		elif gap > 3.2:
 			await steer(fox.position-game.player.position,6)

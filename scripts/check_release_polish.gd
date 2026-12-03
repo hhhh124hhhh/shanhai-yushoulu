@@ -39,8 +39,16 @@ func run() -> void:
 	game.target = fox
 	game.player.position = Land.ground(0.0,-24.0)
 	game.attempt_bond()
+	if game.contract != null and game.contract.active():
+		game.contract.tick(0.65)
+		game.contract.answer()
+		game.contract.tick(1.0)
 	expect(game.party.has(0),"the fox bond still succeeds")
 	expect(game.bond_moment != null and game.bond_moment.active(),"a successful bond starts the presentation beat")
+	if game.bond_moment == null:
+		print("RELEASE POLISH %d/%d" % [checks-failures,checks])
+		quit(1)
+		return
 	expect(game.bond_moment.push() >= 0.0,"the camera push is never negative")
 	var guard := 0
 	while game.bond_moment.active() and guard < 400:

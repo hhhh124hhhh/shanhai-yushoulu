@@ -150,7 +150,7 @@ func routes() -> void:
 
 func practice(reactive: bool) -> void:
 	await open_title()
-	if not await choose(&"practice"):
+	if not await choose(&"guide") or not await choose(&"practice"):
 		return
 	game = current_scene
 	var boss: Node3D

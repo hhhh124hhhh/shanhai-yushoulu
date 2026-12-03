@@ -42,6 +42,10 @@ var name_field: LineEdit
 var mark_field: LineEdit
 var preview: Node3D
 
+const WorkshopItems = preload("res://workshop_items.gd")
+var workshop_selection := {}
+var workshop_quantity := 1
+
 func build(is_portrait: bool) -> void:
 	layer = 10
 	portrait = is_portrait
@@ -96,19 +100,12 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	anchor.resized.connect(fit_page)
 	match page:
 		&"title":
-			var brand := HBoxContainer.new()
-			brand.add_theme_constant_override("separation",9)
-			body.add_child(brand)
-			brand.add_child(Palette.emblem(&"seal",24))
-			text(brand,"青丘雾谷",18,BRASS)
 			text(body,"山海驭兽录",58 if portrait else 72,PAPER,true)
 			divider(body)
 			var saved := bool(data.get("saved",false))
 			if saved:
 				button(body,"继续旅程", &"continue",true)
 			button(body,"开始新旅程",&"new",not saved)
-			button(body,"教学关 · 2 分钟",&"tutorial")
-			button(body,"试战裂碑狰",&"practice")
 			button(body,"操作指南",&"guide")
 			button(body,"设置",&"settings")
 			button(body,"退出游戏",&"quit")
@@ -130,6 +127,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 					button(companions,"旅人行囊",&"life")
 			button(body,"操作指南",&"guide")
 			button(body,"设置",&"settings")
+			if bool(data.get("opening_available",false)):
+				button(body,"显示开篇提示" if data.get("opening_hidden",false) else "隐藏开篇提示",&"opening_hints")
 			button(body,"返回标题",&"title")
 			button(body,"退出游戏" if practice else "存档并退出",&"quit")
 		&"create":
@@ -179,6 +178,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			for item in GUIDE:
 				text(body,item[0],17,BRASS)
 				text(body,item[1],17,PAPER)
+			text(body,"F1 展开状态 · F2 显隐开篇提示",16,BRASS)
+			button(body,"专项试战 · 裂碑狰",&"practice")
 			if bool(data.get("world_life",false)):
 				text(body,"旅行与生存",17,BRASS)
 				text(body,"C 采集，I 行囊，X 进食，L 行灯。到驿火或营地休息，打开旅行手记查看足迹。",17,PAPER)
@@ -376,23 +377,11 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 		&"craft", &"site_bench":
 			var table := page == &"site_bench"
 			header(body,"手作台" if table else "野外手作",life.stamp())
-			var grid := GridContainer.new()
-			grid.columns = 1 if portrait else 2
-			body.add_child(grid)
-			var recipes := Life.RECIPES.duplicate()
-			recipes.merge(Life.FIELD_RECIPES)
-			for key in ["staff","sling","bracer","lantern","cloak","dressing","reinforced"]:
-				craft_button(grid,key,recipes[key],life)
+			var keys: Array = WorkshopItems.FIELD.duplicate()
 			if table:
-				button(grid,"石斧 · 枝木 2 砾石 1",&"station_make_axe")
-				button(grid,"石镐 · 枝木 2 砾石 2",&"station_make_pick")
-				var bench: Dictionary = habitat.nearest_station(habitat.host.player.position)
-				var region := int(bench.get("region",-1))
-				if region >= 4 and not life.gear.has("carry_frame"):
-					button(grid,"驮材架 · 页岩 1 木 2 石 2",&"station_make_carry_frame")
-				if region >= 5 and not life.gear.has("pike_collar"):
-					button(grid,"稳枪箍 · 石英 1 铁矿 1",&"station_make_pike_collar")
-				button(grid,"扎带 · 芦纤 4 松脂 1",&"station_make_oilcloth")
+				keys.append_array(WorkshopItems.BENCH)
+			show_recipes(body,page,habitat,keys)
+			if table:
 				button(body,"请同行异兽收集材料",&"station_commission")
 				if not habitat.assigned.is_empty():
 					var delay: int = maxi(0,ceili((float(habitat.assigned.ready)-life.minute)/15.0))
@@ -408,13 +397,17 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 			button(body,"起身",&"resume",true)
 		&"site_fire":
 			header(body,"灶火",life.stamp())
-			craft_button(body,"meal",Life.RECIPES.meal,life)
+			show_recipes(body,page,habitat,["meal"])
 			button(body,"进食",&"life_eat")
 			button(body,"离开灶火",&"resume",true)
 		&"site_kiln":
 			header(body,"土炉",work.status())
-			for pair in [["制炭 · 枝木 2","char"],["炼铁 · 铁矿和木炭","iron"],["出炉","collect"],["嵌铁枪头 · U","pike"],["铁弹 · Y","sharp"],["遮雨炉棚","roof"]]:
-				button(body,pair[0],StringName("station_"+pair[1]))
+			if not work.job.is_empty():
+				var gauge := ProgressBar.new()
+				gauge.custom_minimum_size.y = 19
+				gauge.value = work.batch_progress()*100.0
+				body.add_child(gauge)
+			show_recipes(body,page,habitat,WorkshopItems.KILN)
 			button(body,"离开土炉",&"resume",true)
 		&"site_box":
 			header(body,"储箱","每次存取至多 4 份")
@@ -426,6 +419,73 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 				button(slots,"取出 %s · %d" % [Life.MATERIALS[i],work.cache[i]],StringName("station_take_"+str(i)))
 			button(body,"领取伙伴作业产物",&"station_claim")
 			button(body,"合上储箱",&"resume",true)
+
+func show_recipes(body: VBoxContainer, page: StringName, habitat: RefCounted, keys: Array) -> void:
+	var selected: String = workshop_selection.get(page,keys.front())
+	var arrangement: BoxContainer = VBoxContainer.new() if portrait else HBoxContainer.new()
+	arrangement.add_theme_constant_override("separation",14)
+	body.add_child(arrangement)
+	var list := GridContainer.new()
+	list.columns = 2
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arrangement.add_child(list)
+	for key: String in keys:
+		var item := WorkshopItems.detail(key,habitat)
+		button(list,item[0],StringName("recipe_"+key),key == selected)
+		buttons.back().icon = Palette.icon(WorkshopItems.icon(key))
+		buttons.back().expand_icon = true
+		buttons.back().add_theme_constant_override("icon_max_width",19)
+	var plate := PanelContainer.new()
+	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plate.add_theme_stylebox_override("panel",card(Color("#101f24"),Color("#615741"),9))
+	arrangement.add_child(plate)
+	var detail := VBoxContainer.new()
+	plate.add_child(detail)
+	var data := WorkshopItems.detail(selected,habitat)
+	var heading := HBoxContainer.new()
+	detail.add_child(heading)
+	WorkshopItems.preview(heading,selected)
+	var overview := VBoxContainer.new()
+	overview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(overview)
+	text(overview,data[0],24,MINT,true)
+	text(overview,data[1],15,SUBTLE)
+	text(overview,data[2],14,SUBTLE)
+	var materials := text(detail,"",15,MINT)
+	var quantity: SpinBox
+	var stock := WorkshopItems.stock(habitat)
+	var commit := StringName("station_"+selected if page == &"site_kiln" else "station_make_"+selected)
+	if selected in ["seal","meal"]:
+		quantity = SpinBox.new()
+		var row := HBoxContainer.new()
+		detail.add_child(row)
+		text(row,"数量",15,SUBTLE)
+		quantity.min_value = 1
+		quantity.max_value = 5
+		quantity.value = workshop_quantity
+		row.add_child(quantity)
+	else:
+		workshop_quantity = 1
+	button(detail,"出炉" if selected == "collect" else ("封炉" if selected in ["char","iron"] else "开始制作"),commit,true)
+	var submit: Button = buttons.back()
+	var refresh_materials := func(amount: float) -> void:
+		workshop_quantity = int(amount)
+		var requirements: Array[String] = []
+		var sufficient := true
+		for material in data[3]:
+			var needed: int = int(data[3][material])*int(amount)
+			var owned: int = int(stock[material])
+			requirements.append("%s %d/%d" % [material,owned,needed])
+			sufficient = sufficient and owned >= needed
+		var problem: String = habitat.production_problem(selected,int(amount))
+		materials.text = "　".join(requirements)
+		if not problem.is_empty() and sufficient:
+			materials.text += ("\n" if not materials.text.is_empty() else "")+problem
+		materials.modulate = Color.WHITE if sufficient else Color("#f8a17f")
+		submit.disabled = not sufficient or not problem.is_empty()
+	if is_instance_valid(quantity):
+		quantity.value_changed.connect(refresh_materials)
+	refresh_materials.call(workshop_quantity)
 
 func craft_button(body: Container, key: String, recipe: Dictionary, life: Life) -> void:
 	var needs: Array[String] = []

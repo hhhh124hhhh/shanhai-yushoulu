@@ -24,6 +24,7 @@ func run() -> void:
 	expect(hud.health.is_visible_in_tree() and hud.party.is_visible_in_tree(),"combat raises health and partner")
 	hud.update_context(5.0,false,true,false,false)
 	expect(hud.survival.is_visible_in_tree() and not hud.health.is_visible_in_tree(),"weather or injury raises only survival context")
+	hud.status.text = "R  下鞍"
 	hud.update_context(0.1,false,false,true,false)
 	expect(hud.party.is_visible_in_tree() and hud.status.is_visible_in_tree(),"mount gives priority to partner and dismount")
 	hud.reveal()
