@@ -5,7 +5,7 @@ const LENGTH := 24.0
 const SCALE := [146.83,164.81,196.00,220.00,261.63,293.66,329.63,392.00]
 const MELODY := [0,3,4,2,1,2,5,3,0,2,4,6,5,3,2,1,0,4,7,5,3,2,4,1]
 
-static func play(parent: Node) -> void:
+static func make_stream() -> AudioStreamWAV:
 	var data := PackedByteArray()
 	var samples := int(RATE*LENGTH)
 	data.resize(samples*2)
@@ -29,10 +29,4 @@ static func play(parent: Node) -> void:
 	loop.format = AudioStreamWAV.FORMAT_16_BITS
 	loop.mix_rate = RATE
 	loop.data = data
-	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	loop.loop_end = samples
-	var player := AudioStreamPlayer.new()
-	parent.add_child(player)
-	player.stream = loop
-	player.volume_db = -7
-	player.play()
+	return loop

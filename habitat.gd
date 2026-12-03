@@ -536,6 +536,8 @@ func cancel_task(message := "") -> void:
 	if not message.is_empty():
 		host.notify(message)
 
+	if action in ["production", "craft", "forge"]:
+		host.audio_workshop_time = 12.0
 func production_beat() -> void:
 	var progress := clampf(1.0-float(task.time)/float(task.duration),0,1)
 	if is_instance_valid(production_marker):
@@ -543,7 +545,7 @@ func production_beat() -> void:
 	if progress >= 0.51 and not task.struck:
 		task.struck = true
 		var hot: bool = task.pose in ["cook","kiln","hammer"]
-		host.play_sound("hit_stone" if task.pose == "hammer" else ("fire" if hot else "ward_catch"),task.at)
+		host.play_sound("forge_strike" if task.pose == "hammer" else ("fire" if hot else "ward_catch"),task.at)
 		host.effect(task.at-Vector3.UP*0.45,WorkshopItems.BRASS if hot else WorkshopItems.MINT,1.0,0.45)
 		for i in 5:
 			var drift := Vector3(cos(i*TAU/5),0.75+0.2*(i%2),sin(i*TAU/5))*0.52
@@ -593,7 +595,8 @@ func finish_task() -> void:
 				result = host.frontier.action(key) if key in WorkshopItems.KILN else make(key,amount)
 				if key not in ["char","iron"]:
 					show_product(product,at)
-					host.play_sound("ward_catch",at)
+					if not host.game_audio.play_accent("crafted"):
+						host.play_sound("ward_catch",at)
 				host.playtest.emit("production_commit",{"recipe":key,"quantity":amount})
 		"build":
 			result = host.frontier.action("build") if payload == "kiln" else host.life.pitch(host)
@@ -642,7 +645,7 @@ func harvest(spot: Dictionary) -> String:
 	host.life.energy = maxf(0,host.life.energy-(4.0 if kind in ["tree","rock"] else 1.0))
 	known[kind] = int(known.get(kind,0))+1
 	counts.harvested += 1
-	host.play_sound("staff_rock" if kind == "rock" else "staff_hit",spot.at)
+	host.play_sound("mine_rock" if kind == "rock" else ("chop_tree" if kind == "tree" else "foot"),spot.at)
 	host.effect(spot.at+Vector3.UP*0.48,Color("#ddc58f"),0.68,0.45)
 	host.playtest.emit("valley_harvest",{"site":spot.id,"material":item,"amount":amount,"partner":helper})
 	var receipt := "%s ×%d%s" % [item,amount," · 松脂 ×1" if kind == "tree" else ""]

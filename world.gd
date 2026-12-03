@@ -11,7 +11,8 @@ const DuelDemo = preload("res://duel_showcase.gd")
 const PartnerDemo = preload("res://partner_showcase.gd")
 const GuardianDemo = preload("res://guardian_showcase.gd")
 const CombatDemo = preload("res://combat_showcase.gd")
-const Score = preload("res://score.gd")
+const AudioTopography = preload("res://valley_topography.gd")
+const AudioDirector = preload("res://soundscape.gd")
 const Routes = preload("res://valley_routes.gd")
 const Journey = preload("res://valley_journey.gd")
 const Interactions = preload("res://valley_interactions.gd")
@@ -133,6 +134,9 @@ var capture_on := false
 var voices: Array[AudioStreamPlayer3D] = []
 var voice_index := 0
 var tones := {}
+@onready var game_audio: AudioDirector = get_node("/root/GameAudio")
+var audio_title_family := false
+var audio_workshop_time := 0.0
 var presentation_yaw := 0.0
 var camera_shoulder := 0.0
 var combat_view := false
@@ -309,7 +313,6 @@ func _ready() -> void:
 			add_child(voice)
 			voices.append(voice)
 		prepare_audio()
-		Score.play(self)
 	if (not demo_mode or menu_capture) and not practice:
 		has_saved = load_game()
 	if life != null:
@@ -559,9 +562,57 @@ func _process(_delta: float) -> void:
 		title_scene.tick(self,_delta)
 	if not playtest.ai_run.is_empty():
 		playtest.observe_ai(self)
+	if not game_audio.music.is_empty() and is_instance_valid(player):
+		update_soundscape(_delta)
 
 func _physics_process(delta: float) -> void:
 	var recorded_direction := life_showcase.update(self,delta) if life_showcase != null else Vector3.ZERO
+func update_soundscape(delta: float) -> void:
+	audio_workshop_time = maxf(0.0, audio_workshop_time - delta)
+	var at := player.position
+	var page := pages.current
+	var darkness := life.night() if life != null else dusk
+	var wet := life != null and life.weather() == 2
+	var lake_distance := Vector2(at.x, at.z).distance_to(AudioTopography.TARN)
+	var water := 1.0 - smoothstep(5.0, 21.0, lake_distance)
+	var animal := target.position if is_instance_valid(target) else Vector3.INF
+	var cue := audio_cue(page, darkness, wet)
+	game_audio.tick(delta, cue, darkness, wet, water, at,
+		paused or cue in ["ritual", "boss", "battle", "danger", "chapter"], animal)
+
+func audio_cue(page: StringName, darkness: float, wet: bool) -> String:
+	if audio_title_family or page == &"title":
+		return "title"
+	if finale_time > 0.0 or page == &"complete":
+		return "chapter"
+	if page == &"failure":
+		return ""
+	if contract != null and contract.active():
+		return "ritual"
+	if not paused and combat.guardian.nearby():
+		return "boss"
+	if not paused and is_instance_valid(target) and target.hp > 0.0:
+		var distance := target.position.distance_to(player.position)
+		if distance < 13.0:
+			if target.move_age >= 0.0 or target.windup > 0.0 or target.hp < Beast.HEALTH[target.kind]:
+				return "battle"
+			if target.wild_engaged or distance < 5.0:
+				return "danger"
+	if audio_workshop_time > 0.0 or page in [&"craft", &"site_bench", &"site_kiln", &"workshop"]:
+		return "workshop"
+	if paused and page not in [&"life", &"site_fire", &"site_bed"]:
+		return game_audio.current
+	if mounted:
+		return "ride"
+	if player.position.distance_to(L.START) < 11.0 or player.position.distance_to(Journey.CAMP) < 12.0:
+		return "camp"
+	if wet:
+		return "rain"
+	# Hysteresis avoids a dawn/dusk cue flip at the edge of the visual blend.
+	if darkness > (0.36 if game_audio.current == "night" else 0.64):
+		return "night"
+	return "heights" if region_at_player() in [2, 4, 6] else "valley"
+
 	if menu_capture:
 		advance_menu_capture(delta)
 	if not is_instance_valid(player) or paused:
@@ -1336,7 +1387,8 @@ func resolve_contract(bonded: Beast, jade: bool, chance: float, answered: bool) 
 	playtest.emit("bond",{"target":bonded.id,"species":species,"first_of_species":not party.has(species),"tokens":tokens})
 	effect(point,Color("#ffce82"),3.3,0.77)
 	effect(point,Beast.COLORS[species],2.2,1.05)
-	play_sound("bond",point)
+	if not game_audio.play_accent("bonded"):
+		play_sound("bond",point)
 	if party.has(species):
 		gain_xp(species,2)
 	else:
@@ -1722,6 +1774,8 @@ func gain_xp(species: int, amount: int) -> void:
 		record.level += 1
 	playtest.emit("growth",{"species":species,"xp_added":amount,"xp":record.xp,"level":record.level,"level_before":before,"bond":record.bond})
 
+	if record.level > before:
+		game_audio.play_accent("growth")
 func dodge() -> void:
 	if dodge_cd > 0 or boarding() or combat.guardian.hero_stun > 0.0:
 		playtest.emit("dodge_result",{"status":"blocked","reason":"cooldown" if dodge_cd > 0 else ("boarding" if boarding() else "stunned")})
@@ -1744,7 +1798,7 @@ func dodge() -> void:
 	effect(L.grounded(player.position),Color("#caf4de"),1.7,0.32)
 	if playtest.enabled:
 		playtest.emit("dodge_result",{"status":"started","direction":PlaytestLog.point(dodge_dir),"invuln_s":invuln})
-	play_sound("step")
+	play_sound("dodge")
 
 func notify(message: String, seconds := 2.6) -> void:
 	playtest.emit("feedback",{"message":message,"seconds":seconds})
@@ -2001,6 +2055,8 @@ func open_page(name: StringName) -> void:
 	var notes: Array[String] = []
 	if journey != null:
 		for index in journey.trail_notes:
+	if name == &"title":
+		audio_title_family = true
 			notes.append(Journey.TRACE_NAMES[index])
 	pages.display(name,{
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
@@ -2008,6 +2064,8 @@ func open_page(name: StringName) -> void:
 		"opening_hidden":opening != null and opening.hidden,
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
 		"revisit":revisit_lines(),
+		if pages.current != &"complete":
+			game_audio.play_accent("chapter")
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes, "finale":seals.has(6),
 		"roster":roster_data() if name == &"roster" else {},
 		"life":life if name in [&"life",&"trail",&"equipment",&"construction",&"craft",&"site_bench",&"site_fire",&"site_bed",&"site_kiln",&"site_box"] else null, "world_life":life != null,
@@ -2060,6 +2118,7 @@ func page_action(action: StringName) -> void:
 	match action:
 		&"opening_hints":
 			toggle_opening_hints()
+	game_audio.play_ui("ui", tones.get("grip"))
 			open_page(&"pause")
 		&"life", &"trail", &"equipment", &"craft", &"construction": open_page(action)
 		&"create_cancel": cancel_creator()
@@ -2133,6 +2192,7 @@ func resume_play() -> void:
 	playtest_resume_pending = false
 	playtest.emit("play_resume",{"from":str(pages.current)})
 	pages.dismiss()
+	audio_title_family = false
 	paused = false
 	hud.view.visible = not cinematic
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
@@ -2661,12 +2721,30 @@ func prepare_audio() -> void:
 func play_sound(key: String, at := Vector3.INF) -> void:
 	if voices.is_empty():
 		return
-	var voice := voices[voice_index]
-	voice_index = (voice_index+1)%voices.size()
+	var replacement := str({"staff_hit": "strike", "staff_rock": "mine", "hurt_light": "hurt",
+		"dodge": "dodge", "chop_tree": "wood", "mine_rock": "mine", "forge_strike": "forge"}.get(key, ""))
+	var stream: AudioStream = game_audio.load_audio("effects/" + replacement) if not replacement.is_empty() else null
+	if stream == null:
+		var original := str({"dodge": "step", "chop_tree": "staff_hit", "mine_rock": "staff_rock",
+			"forge_strike": "hit_stone"}.get(key, key))
+		stream = tones.get(original)
+	if stream == null:
+		return
+	var foley := key in ["foot", "hoof", "saddle", "vault_land", "fire", "step", "chop_tree", "mine_rock", "forge_strike"]
+	# Separate short foley from combat so steps cannot cut off impact transients.
+	var first := 0 if foley else 3
+	var count := 3 if foley else 5
+	var selected := first + posmod(voice_index, count)
+	for offset in range(count):
+		var index := first + posmod(voice_index + offset, count)
+		if not voices[index].playing:
+			selected = index
+			break
+	voice_index += 1
+	var voice := voices[selected]
 	voice.global_position = player.position if at == Vector3.INF else at
-	# A five-value rotation is a pattern the ear locks onto within two seconds;
-	# a wider random spread is what keeps repeated footfalls from turning into a
-	# machine gun.
-	voice.pitch_scale = randf_range(0.93,1.07)
-	voice.stream = tones[key]
+	voice.bus = &"Foley" if foley else &"Combat"
+	voice.volume_db = -5.0 if foley else -3.5
+	voice.pitch_scale = game_audio.rng.randf_range(0.93, 1.07)
+	voice.stream = stream
 	voice.play()

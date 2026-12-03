@@ -155,6 +155,7 @@ func ambient(at: Vector3, wind: bool) -> void:
 	stream.loop_end = COUNT
 	var audio := AudioStreamPlayer3D.new()
 	audio.stream = stream
+	audio.bus = &"Environment"
 	audio.position = Land.grounded(at)+Vector3.UP*0.85
 	audio.unit_size = 3.6 if wind else 2.4
 	audio.max_distance = 17.0 if wind else 9.0

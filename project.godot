@@ -8,6 +8,7 @@ config/features=PackedStringArray("4.3", "GL Compatibility")
 
 [autoload]
 Playtest="*res://playtest_log.gd"
+GameAudio="*res://soundscape.gd"
 
 [display]
 window/size/viewport_width=1280
