@@ -1,0 +1,86 @@
+name: Shanhai Godot regression
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/godot-regression.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shanhai-regression-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  godot-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GODOT_SILENCE_ROOT_WARNING: '1'
+    steps:
+      - name: Check out project
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Godot 4.7.2
+        shell: bash
+        run: |
+          archive=Godot_v4.7.2-stable_linux.x86_64.zip
+          curl --fail --location --retry 3 --max-time 120 \
+            "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/$archive" \
+            --output "$RUNNER_TEMP/$archive"
+          (
+            cd "$RUNNER_TEMP"
+            printf '%s  %s\n' cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4 "$archive" | sha256sum --check --strict
+            unzip -q "$archive" -d godot-4.7.2
+            install -m 0755 godot-4.7.2/Godot_v4.7.2-stable_linux.x86_64 godot-4.7.2/godot
+          )
+          echo "$RUNNER_TEMP/godot-4.7.2" >> "$GITHUB_PATH"
+
+      - name: Import and start the shipped project
+        shell: bash
+        run: |
+          godot --version
+          profile=$(mktemp -d "$RUNNER_TEMP/shanhai-import.XXXXXX")
+          export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+          timeout 120s godot --headless --path . --import
+          timeout 60s godot --headless --path . --quit-after 120
+
+      - name: Run demo and gameplay checks
+        shell: bash
+        run: |
+          tests=(
+            check_opening
+            check_tutorial_pace
+            check_player_interactions
+            check_pages
+            check_workshop_ritual
+            check_context_hud
+            check_release_polish
+          )
+          result=0
+          {
+            echo '### Godot headless regression'
+            echo
+            echo '| Test | Result |'
+            echo '| --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for test in "${tests[@]}"; do
+            profile=$(mktemp -d "$RUNNER_TEMP/shanhai-test.XXXXXX")
+            echo "::group::$test"
+            if XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+              timeout 120s godot --headless --fixed-fps 60 --path . --script "res://scripts/$test.gd"; then
+              echo "| `$test` | PASS |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              code=$?
+              echo "| `$test` | FAIL (exit $code) |" >> "$GITHUB_STEP_SUMMARY"
+              result=1
+            fi
+            echo '::endgroup::'
+          done
+          exit "$result"
