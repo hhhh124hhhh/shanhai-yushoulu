@@ -6,6 +6,7 @@ var velocity := Vector3.ZERO
 var acceleration := Vector3.ZERO
 var turn_rate := 0.0
 var contacts := 0
+var contact_points := PackedVector3Array()
 var targets: Array[Vector3] = []
 var planted: Array[bool] = []
 var starts: Array[Vector3] = []
@@ -39,6 +40,7 @@ func sample(root: Node3D, delta: float) -> void:
 
 func place(root: Node3D, feet: Array[Vector3], offsets: Array[float], delta: float, step_length: float, lift: float, support: float, enabled: bool) -> void:
 	contacts = 0
+	contact_points.clear()
 	if not enabled:
 		targets.clear()
 		cadence = 0.0
@@ -59,14 +61,18 @@ func place(root: Node3D, feet: Array[Vector3], offsets: Array[float], delta: flo
 	cadence = move_toward(cadence,frequency,delta*13.0)
 	if intent > 0.22:
 		cycle = fposmod(cycle+delta*cadence,1.0)
+	var swing_slots := maxi(1,floori(feet.size()*0.5))
+	var swinging := planted.count(false)
 	for i in feet.size():
 		var phase := fposmod(cycle+offsets[i],1.0)
 		var under := neutral(root,feet[i])
 		var drift := (under-anchors[i]).slide(Vector3.UP).length()
 		var enters_swing := last_phase[i] < support and phase >= support
 		last_phase[i] = phase
-		if planted[i] and ((enters_swing and intent > 0.39) or drift > step_length*0.46):
+		# Preserve a supporting diagonal (or one planted human foot) in a tight turn.
+		if planted[i] and (speed > 1.45 or swinging < swing_slots) and ((enters_swing and intent > 0.39) or drift > step_length*0.46):
 			planted[i] = false
+			swinging += 1
 			swing_age[i] = 0.0
 			swing_time[i] = clampf((1.0-support)/maxf(1.15,cadence),0.105,0.29)
 			starts[i] = targets[i]
@@ -85,8 +91,10 @@ func place(root: Node3D, feet: Array[Vector3], offsets: Array[float], delta: flo
 		if u >= 1.0:
 			anchors[i] = end
 			planted[i] = true
+			swinging -= 1
 			if intent > 0.58:
 				contacts += 1
+				contact_points.append(end)
 
 func neutral(root: Node3D, at: Vector3) -> Vector3:
 	return ground(root.to_global(at),at.y*root.global_basis.y.length())

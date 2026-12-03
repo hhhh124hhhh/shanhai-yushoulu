@@ -20,6 +20,7 @@ var host: Node3D
 var weapon := "staff"
 var evidence: Dictionary = {}
 var shot_time := 0.0
+var release_time := 0.0
 var guard_age := -1.0
 var guard_holding := false
 var opening := 0.0
@@ -78,7 +79,10 @@ func weapon_name() -> String:
 	return "行木杖" if host.life.gear.has("staff") else "空手"
 
 func busy() -> bool:
-	return host.mounted or host.boarding() or host.dodge_time > 0.0 or host.combat.staff_age >= 0.0 or host.combat.guardian.hero_stun > 0.0
+	return host.mounted or host.boarding() or host.dodge_time > 0.0 or host.combat.staff_age >= 0.0 or host.combat.guardian.hero_stun > 0.0 or host.hero_recovery > 0.0
+
+func shot_bracing() -> bool:
+	return release_time > 0.0
 
 func stop_guard() -> void:
 	guard_holding = false
@@ -247,6 +251,7 @@ func shoot() -> void:
 	var stone := Form.oval(host,origin,Vector3.ONE*0.085,(Color("#a8c3ca") if iron_ammo else Color("#dbcba3")))
 	shots.append({"at":origin,"velocity":velocity,"gravity":gravity,"remain":range_max/24.0+0.12,"node":stone,"iron":iron_ammo})
 	shot_time = 0.53 if host.life.weather() >= 2 else 0.43
+	release_time = 0.15
 	if iron_ammo:
 		host.frontier.sharp -= 1
 	else:
@@ -263,6 +268,7 @@ func body_center(beast: Beast) -> Vector3:
 
 func tick(delta: float) -> void:
 	shot_time = maxf(0.0,shot_time-delta)
+	release_time = maxf(0.0,release_time-delta)
 	opening = maxf(0.0,opening-delta)
 	if guard_holding:
 		if busy() or host.life.energy <= 1.0:
@@ -357,6 +363,7 @@ func reset_transient() -> void:
 	stop_guard()
 	opening = 0.0
 	shot_time = 0.0
+	release_time = 0.0
 	for shot in shots:
 		shot.node.queue_free()
 	shots.clear()

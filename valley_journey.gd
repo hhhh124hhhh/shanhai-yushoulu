@@ -159,7 +159,8 @@ func ambient(at: Vector3, wind: bool) -> void:
 	audio.position = Land.grounded(at)+Vector3.UP*0.85
 	audio.unit_size = 3.6 if wind else 2.4
 	audio.max_distance = 17.0 if wind else 9.0
-	audio.volume_db = -7.0 if wind else -4.0
+	audio.volume_db = -15.0 if wind else -12.0
+	audio.max_db = audio.volume_db
 	deck_root.add_child(audio)
 	audio.play()
 
@@ -190,17 +191,19 @@ func station_gate() -> void:
 	var host := deck_root.get_parent()
 	var at := Land.ground(0,12)
 	var gate := F.pivot(deck_root,at)
-	Art.place(gate,"gate_span")
-	Art.place(gate,"post_roof",Vector3.UP*2.47,Vector3(1.30,0.63,0.61))
+	var span := 1.13
+	var headroom := 0.52
+	Art.place(gate,"gate_span",Vector3.UP*headroom,Vector3(span,1,1))
+	Art.place(gate,"post_roof",Vector3.UP*(2.47+headroom),Vector3(1.30*span,0.63,0.61))
 	for side in [-1.0,1.0]:
-		var pier := Land.ground(side*2.25,12)-at
-		var height := (4.18-pier.y)/4.18
+		var pier := Land.ground(side*2.25*span,12)-at
+		var height := (4.18+headroom-pier.y)/4.18
 		Art.place(gate,"gate_pier",pier,Vector3(1,height,1))
-		Art.place(gate,"lantern",Vector3(side*1.87,3.49,0))
+		Art.place(gate,"lantern",Vector3(side*1.87*span,3.49+headroom,0))
 		host.register_obstacle(at+pier,0.36)
 		host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(0.25,2.17*height,0.26)),at+pier+Vector3.UP*2.09*height),false,true)
-	host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(2.90,0.39,0.34)),at+Vector3.UP*4.13),false,true)
-	host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.10,0.55,1.05)),at+Vector3.UP*4.96),false,true)
+	host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(2.90*span,0.39,0.34)),at+Vector3.UP*(4.13+headroom)),false,true)
+	host.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.10*span,0.55,1.05)),at+Vector3.UP*(4.96+headroom)),false,true)
 
 func arch(raw: Vector3, width: float, height: float, wood: Color, light: Color) -> void:
 	var arch_root := F.pivot(deck_root,Land.grounded(raw))

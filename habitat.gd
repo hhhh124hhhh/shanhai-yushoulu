@@ -397,7 +397,8 @@ func tick(delta: float) -> void:
 		elif task.action == "production":
 			production_beat()
 	if host.contract == null or not host.contract.active():
-		host.player.show_labor(String(task.get("pose","")),float(task.get("time",0.0)))
+		var progress := production_progress() if task.get("action","") == "production" else -1.0
+		host.player.show_labor(String(task.get("pose","")),float(task.get("time",0.0)),progress)
 	focus_clock -= delta
 	if focus_clock <= 0:
 		focus_clock = 0.33
@@ -511,9 +512,11 @@ func cancel_task(message := "") -> void:
 	if not message.is_empty():
 		host.notify(message)
 
+func production_progress() -> float:
+	return clampf(1.0-float(task.time)/float(task.duration),0.0,1.0)
+
 func production_beat() -> void:
-	var progress := clampf(1.0-float(task.time)/float(task.duration),0,1)
-	if progress >= 0.51 and not task.struck:
+	if production_progress() >= 0.51 and not task.struck:
 		task.struck = true
 		var hot: bool = task.pose in ["cook","kiln","hammer"]
 		host.play_sound("forge_strike" if task.pose == "hammer" else ("fire" if hot else "ward_catch"),task.at)

@@ -3,11 +3,14 @@ extends Node3D
 const F = preload("res://forms.gd")
 const Motion = preload("res://combat_motion.gd")
 const Steps = preload("res://ground_steps.gd")
+const Rig = preload("res://traveler_rig.gd")
 const STAFF_LENGTH := 1.43
 const STAFF_WINDUP := 0.18
 const STAFF_CONTACT_END := 0.33
 const STAFF_DURATION := 0.62
 var upper: Node3D
+var head_control: Node3D
+var rig: Rig
 var arms: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var scarf: Node3D
@@ -24,7 +27,8 @@ var knees: Array[Node3D] = []
 var forearms: Array[Node3D] = []
 var saddle_kind := 0
 
-enum StaffStyle { SWING, VAULT, RIPOSTE }
+enum StaffStyle { SWING, VAULT, RIPOSTE, RETURN, OVERHEAD, COUNTER }
+const STAFF_RATE := [1.0,1.0,1.0,1.17,0.73,1.25]
 var staff_style := StaffStyle.SWING
 var dodge_weight := 0.0
 var mount_weight := 0.0
@@ -43,7 +47,6 @@ var face_mesh: MeshInstance3D
 var hair_mesh: MeshInstance3D
 var hat: Node3D
 var eyes: Array[MeshInstance3D] = []
-var sleeves: Array[MeshInstance3D] = []
 var cloak: MeshInstance3D
 var eyes_base: Array[Vector3] = []
 var staff_tip: MeshInstance3D
@@ -52,6 +55,7 @@ var pike_pose := 0.0
 var labor_tools := {}
 var labor_pose := ""
 var labor_time := 0.0
+var work_progress := -1.0
 
 func build() -> void:
 	var ink := Color("#172e42")
@@ -60,55 +64,55 @@ func build() -> void:
 	var red := Color("#d14a39")
 	var face := Color("#d99a74")
 	upper = F.pivot(self,Vector3.ZERO)
-	F.oval(upper,Vector3(0,1.17,0),Vector3(0.29,0.43,0.20),ink)
-	sleeves.append(F.beam(upper,Vector3(0,0.72,0),Vector3(0,1.23,0),0.42,0.28,blue,9))
-	F.beam(upper,Vector3(0,1.10,0),Vector3(0,1.16,0),0.32,0.31,silk)
-	face_mesh = F.oval(upper,Vector3(0,1.65,-0.03),Vector3(0.20,0.24,0.17),face)
-	hair_mesh = F.oval(upper,Vector3(0,1.78,0.03),Vector3(0.21,0.18,0.19),ink)
-	hat = F.pivot(upper,Vector3.ZERO)
+	F.beam(upper,Vector3(0,0.972,0.010),Vector3(0,1.035,0.010),0.263,0.246,Color("#74503d"),12).scale.z = 0.70
+	F.oval(upper,Vector3(0.025,1.003,-0.177),Vector3(0.069,0.043,0.022),silk)
+	head_control = F.pivot(upper,Vector3(0,1.50,0))
+	face_mesh = F.oval(head_control,Vector3(0,0.15,-0.03),Vector3(0.172,0.216,0.158),face)
+	hair_mesh = F.oval(head_control,Vector3(0,0.28,0.03),Vector3(0.184,0.156,0.169),ink)
+	hat = F.pivot(head_control,Vector3.ZERO)
 	cloak = F.oval(upper,Vector3(0,1.06,0.25),Vector3(0.35,0.48,0.10),Color("#736247"))
 	cloak.hide()
 	for side in [-1.0,1.0]:
-		var eye := F.oval(upper,Vector3(side*0.074,1.67,-0.181),Vector3(0.028,0.012,0.020),ink)
+		var eye := F.oval(head_control,Vector3(side*0.066,0.169,-0.172),Vector3(0.024,0.009,0.012),ink)
 		eye.hide()
 		eyes.append(eye)
 		eyes_base.append(eye.scale)
-	F.beam(hat,Vector3(0,1.76,0),Vector3(0,1.95,0),0.43,0.14,Color("#c99669"),12)
-	F.beam(hat,Vector3(0,1.75,0),Vector3(0,1.78,0),0.46,0.42,silk,12)
+	F.beam(hat,Vector3(0,0.278,0),Vector3(0,0.455,0),0.367,0.12,Color("#bc8961"),16)
+	F.beam(hat,Vector3(0,0.258,0),Vector3(0,0.286,0),0.391,0.367,silk,16)
 	for row in range(4):
-		var radius := 0.40-row*0.064
-		var y := 1.792+row*0.035
+		var radius := 0.353-row*0.051
+		var y := 0.292+row*0.035
 		var weave: Array[Vector3] = []
 		for k in range(17):
 			var a := TAU*k/16
 			weave.append(Vector3(sin(a)*radius,y,cos(a)*radius))
 		F.arc(hat,weave,0.0065,Color("#80563e"))
-	F.oval(upper,Vector3(0,1.46,0),Vector3(0.28,0.13,0.25),red)
-	scarf = F.pivot(upper,Vector3(0.16,1.49,0.19))
-	F.arc(scarf,[Vector3.ZERO,Vector3(0.10,-0.04,0.31),Vector3(0.18,0.01,0.65),Vector3(0.10,0.12,0.98)],0.12,red)
-	F.oval(upper,Vector3(0.01,1.17,0.19),Vector3(0.23,0.26,0.15),Color("#906046"))
+	F.oval(upper,Vector3(0,1.452,0),Vector3(0.177,0.084,0.141),red)
+	scarf = F.pivot(upper,Vector3(0.118,1.47,0.119))
+	F.arc(scarf,[Vector3.ZERO,Vector3(0.065,-0.085,0.245),Vector3(0.118,-0.14,0.42),Vector3(0.143,-0.21,0.57)],0.073,red)
+	F.oval(upper,Vector3(0.01,1.18,0.185),Vector3(0.181,0.211,0.098),Color("#906046"))
 	staff = F.pivot(upper,Vector3(0.0,1.2,0.24))
 	F.beam(staff,Vector3.DOWN*0.42,Vector3.UP*STAFF_LENGTH,0.036,0.044,Color("#ad7d54"))
+	F.beam(staff,Vector3.DOWN*0.30,Vector3.UP*0.105,0.044,0.041,Color("#594b3a"),12)
+	for wrap in [-0.255,-0.178,-0.101,-0.024,0.053]:
+		F.beam(staff,Vector3.UP*(wrap-0.010),Vector3.UP*(wrap+0.010),0.047,0.046,Color("#ae8054"),12)
 	staff_tip = F.oval(staff,Vector3.UP*(STAFF_LENGTH-0.04),Vector3(0.074,0.115,0.073),Color("#99ded0"))
 	F.beam(staff,Vector3.UP*1.20,Vector3.UP*1.33,0.054,0.054,silk)
 	for side in [-1.0,1.0]:
-		F.arc(upper,[Vector3(0,1.39,-0.15),Vector3(side*0.16,1.22,-0.22),Vector3(side*0.24,0.91,-0.25)],0.024,silk)
-		F.oval(upper,Vector3(side*0.28,0.96,0.025),Vector3(0.091,0.15,0.13),Color("#926345"))
+		F.arc(upper,[Vector3(side*0.115,1.417,-0.084),Vector3(side*0.145,1.275,-0.157),Vector3(side*0.18,1.024,-0.149)],0.014,silk)
+		F.oval(upper,Vector3(side*0.242,0.971,0.052),Vector3(0.071,0.108,0.093),Color("#926345"))
 		var arm := F.pivot(upper,Vector3(side*0.28,1.42,0))
-		sleeves.append(F.oval(arm,Vector3(0,-0.135,0),Vector3(0.114,0.196,0.115),blue))
 		var elbow := F.pivot(upper,arm.position+Vector3.DOWN*0.285)
-		sleeves.append(F.oval(elbow,Vector3(0,-0.112,0),Vector3(0.09,0.156,0.084),blue))
-		F.oval(elbow,Vector3(0,-0.221,0),Vector3(0.086,0.048,0.083),silk)
-		F.oval(elbow,Vector3(0,-0.282,0),Vector3(0.069,0.075,0.071),face)
 		forearms.append(elbow)
 		arms.append(arm)
 		var leg := F.pivot(upper,Vector3(side*0.15,0.79,0))
-		F.oval(leg,Vector3(0,-0.22,0),Vector3(0.12,0.31,0.12),ink)
 		var knee := F.pivot(leg,Vector3(0,-0.36,0))
-		F.oval(knee,Vector3(0,-0.16,-0.038),Vector3(0.106,0.23,0.115),ink)
-		F.oval(knee,Vector3(0,-0.35,-0.080),Vector3(0.103,0.091,0.17),Color("#2a222b"))
 		knees.append(knee)
 		legs.append(leg)
+	rig = Rig.new()
+	add_child(rig)
+	rig.build(upper,head_control,arms,forearms,legs,knees)
+	rig.coat.albedo_color = blue.lightened(0.09)
 
 func build_field_kit() -> void:
 	pike_head = F.pivot(staff,Vector3.UP*(STAFF_LENGTH-0.05))
@@ -139,9 +143,10 @@ func build_labor_tools() -> void:
 		tool.hide()
 		labor_tools[kind] = tool
 
-func show_labor(pose: String, time: float) -> void:
+func show_labor(pose: String, time: float, progress := -1.0) -> void:
 	labor_pose = pose
 	labor_time = time
+	work_progress = progress
 	for kind in labor_tools:
 		labor_tools[kind].visible = pose == kind
 
@@ -156,20 +161,18 @@ func customize(profile: Dictionary, equipped: bool, reinforced: bool, warm: bool
 	var width: float = [1.0,0.93,1.13][profile.body]
 	var height: float = [1.0,1.085,0.945][profile.body]
 	upper.scale = Vector3(width,height,1.0)
-	face_mesh.scale = Vector3(0.20,0.24,0.17)*[Vector3.ONE,Vector3(0.89,1.10,1),Vector3(1.10,0.95,1)][profile.face]
-	hair_mesh.scale = Vector3(0.21,0.18,0.19)*[Vector3.ONE,Vector3(0.94,1.30,1),Vector3(1.0,0.76,1)][profile.hair]
-	hair_mesh.position.y = 1.82 if profile.hair == 1 else 1.78
+	face_mesh.scale = Vector3(0.172,0.216,0.158)*[Vector3.ONE,Vector3(0.89,1.10,1),Vector3(1.10,0.95,1)][profile.face]
+	hair_mesh.scale = Vector3(0.184,0.156,0.169)*[Vector3.ONE,Vector3(0.94,1.30,1),Vector3(1.0,0.76,1)][profile.hair]
+	hair_mesh.position.y = 0.32 if profile.hair == 1 else 0.28
 	hat.visible = profile.hair == 0
 	paint(face_mesh,skin)
 	for i in range(eyes.size()):
 		eyes[i].show()
 		eyes[i].scale.y = eyes_base[i].y*[1.0,1.85,0.85][profile.eyes]
 		eyes[i].rotation.z = (-0.30 if i == 0 else 0.30) if profile.eyes == 2 else 0.0
-		eyes[i].position.z = -0.183
-	for sleeve in sleeves:
-		paint(sleeve,coat)
-	for elbow in forearms:
-		paint(elbow.get_child(2),skin)
+		eyes[i].position.z = -0.172
+	rig.coat.albedo_color = coat.lightened(0.09)
+	rig.skin_tone.albedo_color = skin
 	staff.visible = equipped
 	cloak.visible = warm
 	paint(staff_tip,Color("#ebba76") if reinforced else Color("#99ded0"))
@@ -223,6 +226,12 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	upper.position.z += brake_pose.x*0.31*locomotion
 	upper.rotation.x += (brake_pose.x+cushion*0.18)*locomotion
 	upper.rotation.z += (brake_pose.z+clampf(-steps.turn_rate*speed*0.010,-0.14,0.14))*locomotion
+	var pivot_load := smoothstep(0.8,4.0,absf(steps.turn_rate))*(1.0-smoothstep(0.5,2.5,speed))*locomotion
+	upper.position.y -= pivot_load*0.075
+	upper.rotation.z -= signf(steps.turn_rate)*pivot_load*0.075
+	var head_turn := clampf(-steps.turn_rate*0.056,-0.26,0.26)*locomotion
+	var gaze := Vector3(-upper.rotation.x*0.48+recoil*0.12,head_turn-upper.rotation.y*0.42,-upper.rotation.z*0.50)
+	head_control.rotation = head_control.rotation.lerp(gaze,1.0-exp(-delta*19.0))
 	if attack >= 0.0:
 		var load := sin(PI*clampf(attack/STAFF_WINDUP,0.0,1.0))*(1.0-seated*0.84)
 		var settle := sin(PI*recover)*(1.0-seated*0.84)
@@ -232,6 +241,13 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	if not labor_pose.is_empty() and labor_pose not in ["tree","rock"]:
 		upper.position.y -= 0.14 if labor_pose == "craft" else 0.31
 		upper.rotation.x += 0.28 if labor_pose != "bed" else 0.52
+	var work_contact := 0.0
+	var work_raise := 0.0
+	if work_progress >= 0.0:
+		work_contact = smoothstep(0.31,0.51,work_progress)*(1.0-smoothstep(0.51,0.83,work_progress))
+		work_raise = smoothstep(0.0,0.30,work_progress)*(1.0-smoothstep(0.30,0.51,work_progress))
+		upper.rotation.x += 0.25*work_contact-0.12*work_raise
+		upper.position.y -= 0.09*work_contact
 	scarf.rotation.x = sin(gait*0.6)*0.25-stride*0.37
 	scarf.rotation.y = sin(gait*0.4)*0.18-roll*2.1
 	# The strip used to stick straight out at shoulder height and read as a
@@ -247,6 +263,27 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	var grip := Vector3(0.51,1.27,0.10).lerp(Vector3(0.31,1.25,-0.36),sweep)
 	var support := Vector3(-0.47,1.21,0.12)
 	match staff_style:
+		StaffStyle.RETURN:
+			var reverse := lerpf(1.30,-1.25,sweep)
+			stick_direction = Vector3(-sin(reverse),lerpf(-0.05,0.22,sweep),-cos(reverse)).normalized()
+			grip = Vector3(0.28,1.24,-0.30).lerp(Vector3(0.53,1.22,0.03),sweep)
+			upper.rotation.y = -upper.rotation.y*0.79
+			upper.rotation.z += moving_attack*lerpf(0.15,-0.12,sweep)
+		StaffStyle.OVERHEAD:
+			var chop := lerpf(-0.47,2.17,sweep)
+			stick_direction = Vector3(0.075,cos(chop),-sin(chop)).normalized()
+			grip = Vector3(0.34,1.67,0.04).lerp(Vector3(0.21,1.18,-0.62),sweep)
+			support = grip-stick_direction*0.27
+			upper.rotation.y = -moving_attack*0.21
+			upper.rotation.x += moving_attack*lerpf(-0.24,0.41,sweep)
+			upper.position += Vector3(0.0,-0.12,-0.15)*moving_attack*sweep
+		StaffStyle.COUNTER:
+			var extension := smoothstep(0.0,0.67,sweep)
+			stick_direction = Vector3(0.015,0.045,-1.0).normalized()
+			grip = Vector3(0.31,1.22,0.08).lerp(Vector3(0.17,1.26,-0.60),extension)
+			support = grip-stick_direction*0.28
+			upper.rotation.y = moving_attack*0.18
+			upper.position.z -= extension*moving_attack*0.16
 		StaffStyle.VAULT:
 			upper.rotation.x += moving_attack*lerpf(-0.19,0.23,sweep)
 			upper.rotation.z -= moving_attack*0.18
@@ -274,6 +311,20 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	staff.position = Vector3(0.32,1.00,0.09).lerp(grip,in_hand)
 	var rest_direction := Vector3(0.52,0.83,0.11).normalized()
 	staff.quaternion = Quaternion(Vector3.UP,rest_direction).slerp(Quaternion(Vector3.UP,stick_direction),in_hand)
+	for index in range(2):
+		arms[index].position = Vector3(-0.28 if index == 0 else 0.28,1.42,0)
+	if seated < 0.12 and attack < 0.0 and pike_pose <= 0.0:
+		var brace := guard_weight*(1.0-dodge_weight)
+		staff.position = staff.position.lerp(Vector3(0.25,1.21,-0.26),brace)
+		var across := Quaternion(Vector3.UP,Vector3(-0.95,0.29,0.09).normalized())
+		staff.quaternion = staff.quaternion.slerp(across,brace)
+		staff.position = staff.position.lerp(Vector3(0.26,1.09,-0.12),dodge_weight*0.65)
+		staff.quaternion = staff.quaternion.slerp(across,dodge_weight*0.50)
+	if seated < 0.12 and staff.visible and labor_pose.is_empty():
+		staff.position = reach_grip(1,staff.position,0.095)
+		var cross_grip := staff.position+staff.quaternion*Vector3.DOWN*0.25
+		if staff_style in [StaffStyle.RIPOSTE,StaffStyle.OVERHEAD,StaffStyle.COUNTER] or pike_pose > 0.0:
+			support = cross_grip
 	for i in range(2):
 		var side := -1.0 if i == 0 else 1.0
 		var step := sin(gait+PI*i)*stride
@@ -286,15 +337,22 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		if i == 1:
 			hand = staff.position
 		else:
-			hand = hand.lerp(support,moving_attack*(0.86 if staff_style == StaffStyle.RIPOSTE else 0.65))
+			var two_handed := staff_style in [StaffStyle.RIPOSTE,StaffStyle.OVERHEAD,StaffStyle.COUNTER]
+			hand = hand.lerp(support,moving_attack*(0.94 if two_handed else 0.65))
 		if seated < 0.1 and attack < 0.0:
 			if i == 0 and guard_weight > 0.0:
-				hand = hand.lerp(Vector3(-0.14,1.31,-0.54),guard_weight)
+				hand = hand.lerp(Vector3(-0.16,1.32,-0.39),guard_weight)
 			if i == 1 and sling_weight > 0.0:
 				hand = hand.lerp(Vector3(0.48,1.49,-0.68),sling_weight)
 		if not labor_pose.is_empty():
 			var swing := sin(clampf(labor_time*1.40,0.0,1.0)*PI)
-			if labor_pose in ["tree","rock","hammer"]:
+			if work_progress >= 0.0:
+				var working := sin(work_progress*TAU)*0.06
+				var hammer := labor_pose == "hammer" and i == 1
+				var lift := 0.64 if hammer else 0.20
+				hand = Vector3(side*0.26+working,1.03+work_raise*lift-work_contact*0.13,
+					-0.43+work_raise*0.16-work_contact*0.22)
+			elif labor_pose in ["tree","rock","hammer"]:
 				hand = Vector3(side*0.32,1.07+swing*0.67,-0.39+swing*0.26)
 			elif labor_pose == "bond":
 				var claim := smoothstep(1.2,0.18,labor_time)
@@ -302,10 +360,23 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 			else:
 				var working := sin(labor_time*(13.0 if labor_pose == "cook" else 8.0))
 				hand = Vector3(side*0.24+working*0.07,0.94+working*0.065,-0.41-swing*0.10)
+		if i == 0 and seated < 0.12 and (moving_attack > 0.02 or guard_weight > 0.02):
+			hand = reach_grip(i,hand,0.080)
 		point_arm(i,hand,side)
 		if saddle_kind == 0 and seated > 0.1:
 			stirrup_pose(i,side,seated)
 	grounded_feet(delta,seated,plant)
+	var rib_load := Vector3(-brake_pose.x*0.20,clampf(-steps.turn_rate*0.012,-0.10,0.10),-brake_pose.z*0.44)*locomotion
+	rib_load += Vector3(0.12*sweep,-roll*0.28,roll*0.31)*moving_attack
+	var sole_weight := (1.0-smoothstep(0.05,0.26,seated))*(1.0-smoothstep(0.12,0.58,dodge_weight))*0.82
+	rig.apply_pose(rib_load,steps.planted,sole_weight)
+
+func reach_grip(index: int, target: Vector3, slide: float) -> Vector3:
+	var arm := arms[index]
+	var reach := target-arm.position
+	var excess := clampf(reach.length()-0.558,0.0,slide)
+	arm.position += reach.normalized()*excess
+	return arm.position+(target-arm.position).limit_length(0.558)
 
 func grounded_feet(delta: float, seated: float, attack_plant: float) -> void:
 	var grounded := seated < 0.18 and mount_weight < 0.24 and dodge_weight < 0.62

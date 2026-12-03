@@ -505,7 +505,7 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 	panel_of(party).visible = health.visible or party.visible or camera_help.visible
 	resources_strip.visible = revealed or state in [&"camp",&"bond"]
 	route_panel.visible = show_route and state != &"bond" and (goal_display.visible or waypoint.visible or lesson_active)
-	landmark.visible = (revealed or tracking or landmark_time > 0.0) and state != &"bond" and not area.text.is_empty()
+	landmark.visible = (revealed or tracking or landmark_time > 0.0) and state not in [&"bond",&"combat"] and not area.text.is_empty()
 	landmark.modulate.a = 1.0 if revealed or tracking else minf(smoothstep(0.0,0.88,landmark_time),smoothstep(0.0,0.40,4.4-landmark_time+maxf(delta,0.11)))
 	if status.text.is_empty() and revealed:
 		status.text = journey_summary

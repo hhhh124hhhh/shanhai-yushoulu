@@ -184,20 +184,26 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var lookout: Node3D = null
 	var near_actors: Array[Node3D] = []
 	var wild_fox_points := {}
-	var near_first_fox: Node3D
 	var fox_lift := 0.0
+	var guardian_room := false
+	var hostile_count := 0
+	var active_threat: Node3D = null
 	var bodies: Array[Vector4] = []
 	for actor in world.beasts:
 		var distance_sq: float = actor.position.distance_squared_to(hero)
 		if actor.id == 8 and not world.victory and distance_sq < 400.0:
 			lookout = actor
+			guardian_room = distance_sq < 113.0 and actor.hp > 0.0
 		if distance_sq <= 100.0:
+			if actor.hp > 0.0 and (actor.id == 8 or actor.wild_engaged or actor.move_age >= 0.0):
+				hostile_count += 1
+				if actor.windup > 0.0 and (active_threat == null or actor.windup < active_threat.get("windup")):
+					active_threat = actor
 			var radius := float(Space.BODY_RADIUS[actor.kind])+0.26
 			var torso: Vector3 = actor.position+Vector3.UP*(0.72+radius*0.38)
 			bodies.append(Vector4(torso.x,torso.y,torso.z,radius))
 			if actor.kind == 0 and distance_sq < 55.0:
 				if actor.id == 0 and world.opening != null and distance_sq < 21.0:
-					near_first_fox = actor
 					fox_lift = 1.0-smoothstep(2.0,4.55,sqrt(distance_sq))
 				var samples := partner_samples(actor,true)
 				wild_fox_points[actor] = samples
@@ -207,6 +213,11 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 				var axis: Vector3 = actor.global_basis.z.slide(Vector3.UP).normalized()
 				var flank := torso+axis*0.77
 				bodies.append(Vector4(flank.x,flank.y,flank.z,radius*0.74))
+			if actor.kind != 0 and distance_sq < 55.0:
+				var points := partner_samples(actor)
+				var detail := float(Space.HEAD_RADIUS[actor.kind])+0.19
+				for point in points:
+					bodies.append(Vector4(point.x,point.y,point.z,detail))
 			if actor.id != 8:
 				near_actors.append(actor)
 	if lookout != null:
@@ -216,12 +227,28 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 		boss = enemy.position+Vector3.UP*1.15
 	encounter_mix = lerpf(encounter_mix,1.0 if fight else 0.0,weight(delta,4.7,instant))
 	var heading := Vector3.FORWARD.rotated(Vector3.UP,world.yaw)
+	var group_fight := hostile_count > 1
+	var group_tell := group_fight and active_threat != null
+	var threat_head := chest
+	var threat_ground := chest
+	var threat_weight := 0.0
+	if group_tell:
+		var species: int = active_threat.get("kind")
+		threat_head = active_threat.position-active_threat.global_basis.z*float(Space.HEAD_REACH[species])+Vector3.UP*float(Space.HEAD_HEIGHT[species])
+		threat_ground = Vector3(active_threat.get("move_end"))+Vector3.UP*0.25
+		threat_weight = smoothstep(-0.32,0.66,heading.dot((threat_head-chest).normalized()))
 	var separation := boss-chest
+	var attack_space := chest
+	if guardian_room and lookout.windup > 0.0:
+		attack_space = lookout.move_end+Vector3.UP*0.32
 	var attention := smoothstep(-0.02,0.65,heading.dot(separation.normalized()))
 	var anticipating := (lookout != null or fight and is_instance_valid(world.target)) and attention > 0.12
 	var lead: Vector3 = world.player.steps.velocity.limit_length(5.0)*lerpf(0.07,0.105,ride)
 	var desired_aim := chest+Vector3.UP*lerpf(0.38,0.17,encounter_mix)+lead*(1.0-encounter_mix*0.55)
 	desired_aim += separation.limit_length(7.3)*((0.29 if lookout != null else 0.10)*encounter_mix*attention)
+	if group_tell:
+		# Shift composition within the requested view. Rear threats never steal the orbit.
+		desired_aim += (threat_head-boss).slide(Vector3.UP).limit_length(4.7)*0.18*threat_weight
 	aim = aim.lerp(desired_aim,weight(delta,14.0,instant))
 	var region_lift := 0.0
 	for zone in ZONES:
@@ -234,13 +261,24 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var ally_points := partner_samples(ally) if is_instance_valid(ally) and ally.position.distance_squared_to(hero) < 110.0 else PackedVector3Array()
 	var desired := aim
 	var best := INF
-	var best_angle := 0.0
+	var best_angle := shoulder
 	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift+0.78*fox_lift
 	var camera_orbit := orbit*lerpf(1.0,1.27,ride)
-	for angle: float in ANGLES:
+	var angles := [shoulder]
+	angles.append_array(ANGLES)
+	var nominal_eye := aim+camera_orbit.rotated(Vector3.UP,world.yaw)+Vector3.UP*lift_amount
+	var live_focus := active_threat != null and heading.dot((active_threat.position-chest).normalized()) > -0.15
+	var obstacle_focus := boss
+	if live_focus:
+		var kind: int = active_threat.get("kind")
+		obstacle_focus = active_threat.position-active_threat.global_basis.z*float(Space.HEAD_REACH[kind])+Vector3.UP*float(Space.HEAD_HEIGHT[kind])
+	var confined: bool = fight and (subject_clearance(world,chest,face,nominal_eye) < 0.88 or (live_focus and world.camera_clearance(obstacle_focus,nominal_eye) < 0.83))
+	if confined:
+		angles.append_array([-1.32,1.32,-1.58,1.58])
+	for angle: float in angles:
 		if best < 0.18:
 			break
-		for lift: float in [0.0,1.10]:
+		for lift: float in [0.0,1.10,2.25]:
 			if best < 0.18:
 				break
 			var eye := aim+camera_orbit.rotated(Vector3.UP,world.yaw+angle)+Vector3.UP*(lift_amount+lift)
@@ -248,22 +286,30 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			var terrain := minf(terrain_clearance(chest,eye),terrain_clearance(aim,eye))
 			eye = chest.lerp(eye,terrain)
 			var cost := (1.0-terrain)*6.0+absf(angle)*0.62+absf(angle-shoulder)*0.60+lift*0.35
-			var visible: float = world.camera_clearance(chest,eye)
-			cost += (1.0-visible)*3.4
-			if visible == 1.0 and world.camera_eye_inside(eye):
-				cost += 4.0
+			var visible := subject_clearance(world,chest,face,eye)
+			cost += (1.0-visible)*9.0
+			if confined:
+				var framing_side := (eye-chest).cross(Vector3.UP).normalized()*0.24
+				var margin := minf(world.camera_clearance(chest,eye+framing_side),world.camera_clearance(chest,eye-framing_side))
+				cost += (1.0-margin)*3.6
+				if live_focus:
+					cost += obstacle_tell_cost(world,obstacle_focus,eye)*4.2
+				elif anticipating:
+					cost += (1.0-world.camera_clearance(boss,eye))*1.55*attention
+			if world.camera_eye_inside(eye):
+				cost += 12.0
 			if anticipating:
 				var guard_weight := 1.45 if fight else 2.15
 				cost += (1.0-world.camera_clearance(boss,eye,false))*guard_weight*attention
-			for body in bodies:
-				var at := Vector3(body.x,body.y,body.z)
-				cost += obstruction(at,chest,eye,body.w)*2.4
-				cost += obstruction(at,face,eye,body.w*0.81)*1.5
-				cost += maxf(0.0,body.w+1.0-eye.distance_to(at))*1.3
+			cost += actor_obstruction(chest,face,eye,bodies,ally_points)
+			if guardian_room or group_fight:
+				cost += close_figure_cost(aim,eye,bodies,ally_points,ride)*(2.1 if group_fight else 1.0)
+			if group_tell and visible > 0.98:
+				cost += guardian_frame_cost(world,threat_head,threat_ground,eye,bodies,ally_points)*threat_weight*0.34
+			elif guardian_room:
+				if lookout.windup > 0.0 and visible > 0.99:
+					cost += guardian_frame_cost(world,boss,attack_space,eye,bodies,ally_points)*attention*0.21
 			for part in ally_points:
-				cost += obstruction(part,chest,eye,0.68)*1.15
-				cost += obstruction(part,face,eye,0.55)*0.88
-				cost += maxf(0.0,3.1-eye.distance_to(part))*2.8
 				if fight and attention > 0.0:
 					cost += obstruction(part,boss,eye,0.50)*0.69*attention
 			if cost < best:
@@ -272,12 +318,31 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 				desired = eye
 	shoulder = lerpf(shoulder,best_angle,weight(delta,7.0,instant))
 	var settled: Vector3 = world.camera.position.lerp(desired,weight(delta,12.5 if best > 1.2 else 8.0,instant))
-	var clear := minf(terrain_clearance(chest,settled),world.camera_clearance(chest,settled))
-	if clear < 0.82:
-		var bridge := settled.lerp(desired,0.66)
-		if minf(terrain_clearance(chest,bridge),world.camera_clearance(chest,bridge)) > 0.96:
-			settled = bridge
-			clear = 1.0
+	var clear := subject_clearance(world,chest,face,settled)
+	var desired_clear := subject_clearance(world,chest,face,desired)
+	if clear < 0.99 or settled.distance_squared_to(desired) > 0.36:
+		var settled_cost := (1.0-clear)*9.0+actor_obstruction(chest,face,settled,bodies,ally_points)
+		var desired_cost := (1.0-desired_clear)*9.0+actor_obstruction(chest,face,desired,bodies,ally_points)
+		if confined and live_focus:
+			settled_cost += obstacle_tell_cost(world,obstacle_focus,settled)*4.2
+			desired_cost += obstacle_tell_cost(world,obstacle_focus,desired)*4.2
+		if guardian_room or group_fight:
+			var figure_weight := 2.1 if group_fight else 1.0
+			settled_cost += close_figure_cost(aim,settled,bodies,ally_points,ride)*figure_weight
+			desired_cost += close_figure_cost(aim,desired,bodies,ally_points,ride)*figure_weight
+		if settled_cost > desired_cost+0.75:
+			for portion: float in [0.33,0.66,1.0]:
+				var bridge := settled.lerp(desired,portion)
+				var bridge_clear := subject_clearance(world,chest,face,bridge)
+				var bridge_cost := (1.0-bridge_clear)*9.0+actor_obstruction(chest,face,bridge,bodies,ally_points)
+				if confined and live_focus:
+					bridge_cost += obstacle_tell_cost(world,obstacle_focus,bridge)*4.2
+				if guardian_room or group_fight:
+					bridge_cost += close_figure_cost(aim,bridge,bodies,ally_points,ride)*(2.1 if group_fight else 1.0)
+				if bridge_cost <= desired_cost+0.45 and not world.camera_eye_inside(bridge):
+					settled = bridge
+					clear = bridge_clear
+					break
 	settled = chest.lerp(settled,clear)
 	settled.y = maxf(settled.y,Land.elevation(settled.x,settled.z)+0.42)
 	var occupied: bool = world.camera_eye_inside(settled)
@@ -292,18 +357,18 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			candidates.append(chest+around+Vector3.UP*2.10)
 			candidates.append(chest+around*0.81+Vector3.UP*3.28)
 		var safest := settled
-		var longest := -1.0 if occupied else settled.distance_squared_to(chest)
+		var safest_cost := INF
 		for endpoint in candidates:
-			var limit := minf(terrain_clearance(chest,endpoint),world.camera_clearance(chest,endpoint))
+			var limit := subject_clearance(world,chest,face,endpoint)
 			endpoint = chest.lerp(endpoint,limit)
 			if endpoint.y <= Land.elevation(endpoint.x,endpoint.z)+0.39 or world.camera_eye_inside(endpoint):
 				continue
-			var length := endpoint.distance_squared_to(chest)
-			if length > longest:
+			var distance := endpoint.distance_to(chest)
+			var cost := maxf(0.0,3.8-distance)*4.0+actor_obstruction(chest,face,endpoint,bodies,ally_points)
+			cost += endpoint.distance_to(desired)*0.24
+			if cost < safest_cost:
 				safest = endpoint
-				longest = length
-			if longest >= 8.41:
-				break
+				safest_cost = cost
 		settled = safest
 	var hits := {}
 	select_props(chest,settled,hits)
@@ -318,10 +383,6 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	for actor in wild_fox_points:
 		var mesh: MeshInstance3D = actor.fox.get_node("CandleFoxSkinnedMesh")
 		var depth := wild_cut_depth(wild_fox_points[actor],chest,face,settled)
-		if actor == near_first_fox and (fight or is_instance_valid(world.target) or (world.contract != null and world.contract.active())):
-			# Clip the foreground to the hero's plane. Even between animation samples,
-			# the fox remains opaque on the far side, where it cannot hide the traveler.
-			depth = maxf(depth,(chest-settled).dot((aim-settled).normalized())+0.34)
 		if depth > 0.0 and not wild_fox_fade.has(mesh):
 			var material := ShaderMaterial.new()
 			material.shader = FOX_CUT
@@ -367,6 +428,57 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 		cut_frames += int(not fading.is_empty() or fox_blend > 0.01)
 	return settled
 
+func obstacle_tell_cost(world: Node3D, head: Vector3, eye: Vector3) -> float:
+	var angle := (aim-eye).normalized().dot((head-eye).normalized())
+	return (1.0-world.camera_clearance(head,eye))*0.78+(1.0-smoothstep(0.72,0.89,angle))*0.52
+
+func subject_clearance(world: Node3D, chest: Vector3, face: Vector3, eye: Vector3) -> float:
+	return minf(terrain_clearance(chest,eye),
+		minf(world.camera_clearance(chest,eye),world.camera_clearance(face,eye)))
+
+func actor_obstruction(chest: Vector3, face: Vector3, eye: Vector3,
+		bodies: Array[Vector4], ally_points: PackedVector3Array) -> float:
+	var cost := 0.0
+	for body in bodies:
+		var at := Vector3(body.x,body.y,body.z)
+		cost += obstruction(at,chest,eye,body.w)*2.4
+		cost += obstruction(at,face,eye,body.w*0.81)*1.5
+		cost += maxf(0.0,body.w+1.0-eye.distance_to(at))*1.3
+	for part in ally_points:
+		cost += obstruction(part,chest,eye,0.68)*1.15
+		cost += obstruction(part,face,eye,0.55)*0.88
+		cost += maxf(0.0,3.1-eye.distance_to(part))*2.8
+	return cost
+
+func close_figure_cost(subject: Vector3, eye: Vector3, bodies: Array[Vector4],
+		ally_points: PackedVector3Array, ride: float) -> float:
+	var viewing := (subject-eye).normalized()
+	var largest := 0.0
+	for body in bodies:
+		var offset := Vector3(body.x,body.y,body.z)-eye
+		var depth := offset.dot(viewing)
+		if depth < -body.w or offset.slide(viewing).length() > depth*0.77+body.w:
+			continue
+		largest = maxf(largest,body.w/maxf(0.12,depth))
+	for point in ally_points:
+		var offset := point-eye
+		var depth := offset.dot(viewing)
+		if depth > -0.5 and offset.slide(viewing).length() < depth*0.80+0.5:
+			largest = maxf(largest,lerpf(0.72,0.51,ride)/maxf(0.12,depth))
+	return smoothstep(0.26,0.63,largest)*5.1
+
+func guardian_frame_cost(world: Node3D, head: Vector3, strike: Vector3, eye: Vector3,
+		bodies: Array[Vector4], ally_points: PackedVector3Array) -> float:
+	var cost: float = (1.0-world.camera_clearance(head,eye,false))*3.4
+	for body in bodies:
+		var at := Vector3(body.x,body.y,body.z)
+		cost += obstruction(at,head,eye,body.w*0.85)*0.85
+		cost += obstruction(at,strike,eye,body.w*0.75)*0.32
+		cost += maxf(0.0,body.w*2.2-eye.distance_to(at))*0.9
+	for point in ally_points:
+		cost += obstruction(point,head,eye,0.48)*0.6
+	return cost
+
 func wild_cut_depth(points: PackedVector3Array, chest: Vector3, face: Vector3, eye: Vector3) -> float:
 	var direction := (aim-eye).normalized()
 	var hero_depth := (chest-eye).dot(direction)
@@ -411,7 +523,10 @@ func partner_samples(ally: Node3D, full_tails := false) -> PackedVector3Array:
 			points.append(ally.head.to_global(Vector3(-0.60,0.91,0.25)))
 			points.append(ally.head.to_global(Vector3(0.60,0.91,0.25)))
 		for tail in ally.tails:
-			points.append(tail.to_global(Vector3(0,0,0.62)))
+			var tip: Vector3 = tail.get_meta(&"silhouette_tip",Vector3(0,0,0.62))
+			points.append(tail.to_global(tip))
+			if ally.kind == 2:
+				points.append(tail.to_global(tip*0.58))
 	return points
 
 func cut_partner(ally: Node3D, points: PackedVector3Array, chest: Vector3, face: Vector3, boss: Vector3, eye: Vector3,

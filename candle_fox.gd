@@ -226,7 +226,7 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 	position.y = sin(phase*3.0)*0.019+sin(gait*2.0)*stride*0.046-crouch*0.27+flight*0.40-compression*0.24-0.075-stride*0.065
 	position.z = 0.17*crouch+drive*0.19-0.095*flight
 	rotation = Vector3(slope+crouch*0.19-lunge*0.13+drive*0.42+compression*0.17,0,bank+hit*0.16)
-	set_bone_pose_rotation(neck, Quaternion(Vector3.RIGHT,0.09*sin(phase*2.8)-crouch*0.27+lunge*0.20-vigilance*0.095))
+	set_bone_pose_rotation(neck, Quaternion(Vector3.RIGHT,0.09*sin(phase*2.8)-crouch*0.27+lunge*0.20-vigilance*0.095-compression*0.13))
 	set_bone_pose_rotation(skull, Quaternion(Vector3.UP,0.08*sin(phase*1.7)+attention*(1.0-crouch*0.76)) * Quaternion(Vector3.RIGHT,0.06*sin(phase*3.2)+crouch*0.14))
 	for i in range(leg_joints.size()):
 		var pair := leg_joints[i]
@@ -238,8 +238,8 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 		var pair := tail_joints[i]
 		var wave := phase*3.1+i*0.56
 		set_bone_pose_rotation(pair.x, Quaternion.from_euler(Vector3(sin(wave)*0.09+stride*0.15+streaming*0.35,cos(wave*0.8)*0.12-bank*0.9+streaming*(i-4)*0.09,sin(wave)*0.075)))
-		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18+streaming*0.24,cos(wave-0.7)*0.12,0.0)))
-		set_bone_pose_rotation(pair.z, Quaternion(Vector3.RIGHT,sin(wave-1.5)*0.23))
+		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18+streaming*0.24-compression*0.18,cos(wave-0.7)*0.12,0.0)))
+		set_bone_pose_rotation(pair.z, Quaternion(Vector3.RIGHT,sin(wave-1.5)*0.23-compression*0.12))
 
 func plant_on_ground(stepper: Steps, root: Node3D, delta: float, flight: float, attack: float) -> void:
 	var speed := stepper.velocity.length()

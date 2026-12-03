@@ -181,9 +181,16 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 		goal = partner.position
 		for candidate in [floor_pos+offset-trail,floor_pos-offset-trail,floor_pos-forward*(3.1+width),floor_pos+offset+forward*1.25,floor_pos-offset+forward*1.25]:
 			var spot := Land.grounded(candidate)
-			if absf(spot.y-floor_pos.y) > 1.38 or not world.body_fits(spot,partner.rotation.y,partner.kind,combat.blockers(spot,partner)):
+			var path := (spot-partner.position).slide(Vector3.UP)
+			var facing: float = world.heading(path) if path.length_squared() > 0.25 else partner.rotation.y
+			var blockers: Array[Vector3] = combat.blockers(spot,partner)
+			if absf(spot.y-floor_pos.y) > 1.38 or not world.body_fits(spot,facing,partner.kind,blockers):
 				continue
-			var cost := Space.flat(spot-partner.position).length()*0.26
+			var cost := path.length()*0.26
+			var approach := partner.position+path.limit_length(2.1)
+			var reachable: Vector3 = combat.body_move(partner.position,approach,partner.rotation.y,partner.kind,
+				combat.blockers(partner.position,partner))
+			cost += Space.flat(reachable-approach).length()*1.8
 			if world.framing != null:
 				cost += world.framing.obstruction(spot+Vector3.UP*1.25,floor_pos+Vector3.UP*1.25,camera_eye,width+0.65)*6.0
 			cost += smoothstep(0.0,1.0,1.0-camera_eye.distance_to(spot)/4.0)*2.4
@@ -272,6 +279,13 @@ func best_ground(partner: Beast, enemy: Beast, floor_pos: Vector3, draw: Vector3
 				floor_pos.slide(Vector3.UP),enemy.position.slide(Vector3.UP))
 			cost += 3.0 if crosses_lane[0].distance_to(crosses_lane[1]) < 0.85 and not in_player_line else 0.0
 			cost += 5.4 if Space.lane_contact(candidate,floor_pos,enemy.position,0.85,0.60) else 0.0
+			if world.framing != null:
+				var eye: Vector3 = world.camera.position
+				var camera_cost: float = world.framing.obstruction(candidate+Vector3.UP*1.28,floor_pos+Vector3.UP*1.25,eye,1.36)
+				cost += camera_cost*1.7
+			var path := (candidate-partner.position).slide(Vector3.UP).limit_length(2.15)
+			var first_step: Vector3 = combat.body_move(partner.position,partner.position+path,predicted_yaw,partner.kind,combat.blockers(partner.position,partner))
+			cost += Space.flat(first_step-partner.position-path).length()*0.55
 		if cost < min_cost:
 			min_cost = cost
 			best = candidate

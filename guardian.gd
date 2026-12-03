@@ -178,11 +178,12 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		var probe: Vector3 = combat.body_move(enemy.position,enemy.position+direction*0.42,enemy.rotation.y,enemy.kind,combat.blockers(enemy.position,enemy))
 		if Space.flat(probe-enemy.position).dot(Space.flat(direction)) > 0.20:
 			next = -1
-	if next >= 0 and enemy.cooldown <= 0.0 and (tracking_fox or world.dodge_time < 0.12):
+	if next >= 0 and enemy.cooldown <= 0.0 and (tracking_fox or world.dodge_time < 0.12) and (world.habitat == null or combat.wild.slot_open(enemy,floor_pos,combat.wild.rivals(enemy,floor_pos))):
 		planned_tells[next] += 1
 		if first_commit < 0.0:
 			first_commit = world.t
 		begin(enemy,aim,next,tracking_fox)
+		combat.wild.note_commit(enemy)
 		var radius := float(Space.BODY_RADIUS[0]) if tracking_fox else Space.WALK_RADIUS
 		if not covers(enemy,focus,radius,true):
 			out_of_coverage += 1
@@ -190,7 +191,8 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 	var facing_error := angle_difference(enemy.rotation.y,desired)
 	var course := direction
 	var gait := 4.6 if enemy.hp <= 82.0 else 3.85
-	if gap < 3.05 or (gap < 5.2 and absf(facing_error) > 0.52):
+	var mount_room: float = combat.mount_approach_room(enemy.position)*0.30 if not tracking_fox else 0.0
+	if gap < 3.05+mount_room or (gap < 5.2 and absf(facing_error) > 0.52):
 		observe_maneuver(enemy,"orbit")
 		# The head proxy needs space to turn. Keep an arc instead of pushing into the nearest body.
 		if absf(facing_error) > 0.22 and maneuver_hold <= 0.0:
@@ -199,7 +201,7 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		course = (-direction*0.68+direction.rotated(Vector3.UP,plan_side*PI*0.5)).normalized()
 		gait = 3.1
 		maneuver_time += delta
-	elif next >= 0 or (gap < 4.15 and absf(facing_error) < 0.35):
+	elif next >= 0 or (gap < 4.15+mount_room and absf(facing_error) < 0.35):
 		observe_maneuver(enemy,"hold")
 		enemy.moving = 0.0
 		return
@@ -276,22 +278,26 @@ func move_tactically(enemy: Beast, course: Vector3, gait: float, delta: float) -
 	if escape_time > 0.0:
 		combat.move_beast(enemy,enemy.position+escape_direction*gait*delta,delta)
 		return
-	var before := enemy.position
-	combat.move_beast(enemy,before+course*gait*delta,delta)
-	if enemy.moving > gait*0.30:
-		return
-	for side: float in [plan_side,-plan_side]:
-		var slip := course.rotated(Vector3.UP,side*1.05)
-		combat.move_beast(enemy,enemy.position+slip*gait*delta*0.82,delta)
-		if enemy.moving > gait*0.24:
-			plan_side = side
-			break
-	if Space.flat(enemy.position-before).length() >= gait*delta*0.25:
+	var origin := enemy.position
+	var step := gait*delta
+	var blockers: Array[Vector3] = combat.blockers(origin,enemy)
+	var route := course
+	var desired: Vector3 = combat.body_move(origin,origin+course*step,enemy.rotation.y,enemy.kind,blockers)
+	var travel := Space.flat(desired-origin).length()
+	if travel < step*0.55:
+		for side: float in [plan_side,-plan_side]:
+			var slip := course.rotated(Vector3.UP,side*1.05)
+			var end: Vector3 = combat.body_move(origin,origin+slip*step*0.82,enemy.rotation.y,enemy.kind,blockers)
+			var distance := Space.flat(end-origin).length()
+			if distance > travel+step*0.10:
+				travel = distance
+				route = slip*0.82
+				plan_side = side
+	if travel >= step*0.25:
+		combat.move_beast(enemy,origin+route*step,delta)
 		return
 	# Opposing slides can cancel each other at a column or another body.
 	# Commit briefly to the clearest retreat so turning can resume.
-	var origin := enemy.position
-	var blockers: Array[Vector3] = combat.blockers(origin,enemy)
 	var candidates := [enemy.global_basis.z.normalized(),-course,course.rotated(Vector3.UP,2.05),course.rotated(Vector3.UP,-2.05)]
 	var best_distance := gait*delta*0.25
 	for direction: Vector3 in candidates:
@@ -368,6 +374,10 @@ func begin(enemy: Beast, floor_pos: Vector3, next: int, hunting_fox := false) ->
 		enemy.move_end = Land.grounded(enemy.position+facing*(5.1 if attack == 0 else reach))
 	else:
 		enemy.move_end = attack_end(enemy.position,facing,floor_pos,attack)
+		if attack == 0:
+			var approach: Vector3 = combat.body_move(enemy.position,enemy.move_end,enemy.rotation.y,enemy.kind,combat.scenery(enemy.position))
+			var reach := clampf((approach-enemy.position).dot(facing),0.0,(enemy.move_end-enemy.position).dot(facing))
+			enemy.move_end = Land.grounded(enemy.position+facing*reach)
 	enemy.windup = CUE[attack] if controlled_drill else DUEL_CUE[attack]
 	enemy.guard_style = attack
 	var hero_floor := Land.grounded(world.player.position)

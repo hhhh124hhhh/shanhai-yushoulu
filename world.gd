@@ -77,6 +77,7 @@ var player: Traveler
 var hud: Hud
 var pages: Pages
 var camera: Camera3D
+var field_listener: AudioListener3D
 var landmark_signs: Array[Node3D] = []
 var showcase: Demo
 var combat: Combat
@@ -114,6 +115,7 @@ var skill_cd := 0.0
 var dodge_cd := 0.0
 var dodge_time := 0.0
 var dodge_dir := Vector3.ZERO
+var hero_recovery := 0.0
 var invuln := 0.0
 var mount_stall := 0.0
 var mount_idle := 0.0
@@ -308,9 +310,13 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	if DisplayServer.get_name() != "headless":
+		field_listener = AudioListener3D.new()
+		add_child(field_listener)
+		field_listener.make_current()
 		for i in range(8):
 			var voice := AudioStreamPlayer3D.new()
-			voice.unit_size = 11.0
+			voice.unit_size = 3.8
+			voice.max_distance = 28.0
 			voice.volume_db = -2.0
 			add_child(voice)
 			voices.append(voice)
@@ -568,6 +574,9 @@ func _process(_delta: float) -> void:
 		playtest.observe_ai(self)
 
 func update_soundscape(delta: float) -> void:
+	if field_listener != null:
+		field_listener.position = player.position+Vector3.UP*1.48
+		field_listener.rotation.y = yaw
 	audio_workshop_time = maxf(0.0, audio_workshop_time - delta)
 	var at := player.position
 	var page := pages.current
@@ -648,6 +657,7 @@ func _physics_process(delta: float) -> void:
 	skill_cd = maxf(0,skill_cd-delta)
 	dodge_cd = maxf(0,dodge_cd-delta)
 	dodge_time = maxf(0,dodge_time-delta)
+	hero_recovery = maxf(0.0,hero_recovery-delta)
 	invuln = maxf(0,invuln-delta)
 	combat.guardian.tick(delta)
 	recoil = move_toward(recoil,0.0,delta*4.0)
@@ -680,6 +690,8 @@ func _physics_process(delta: float) -> void:
 		direction *= 0.17
 	if tactics != null and tactics.guard_holding:
 		speed *= 0.55
+	if tactics != null and not mounted and tactics.shot_bracing():
+		speed *= 0.50
 	if mounted:
 		speed = [11.4,14.6,10.2,12.0,8.4,11.0][active] if sprint else [8.0,9.7,7.4,8.4,6.2,7.8][active]
 	if environment_art != null and not duel:
@@ -702,15 +714,23 @@ func _physics_process(delta: float) -> void:
 		speed = 11.8 if rushing else 0.0
 	if combat.guardian.hero_stun > 0.0:
 		speed *= 0.17
+	if hero_recovery > 0.0 and not mounted:
+		speed *= 0.36
 	var traction := 13.0
 	if duel:
 		traction = 18.0 if dodge_time > 0.0 else (8.0 if direction.dot(velocity) < 0.0 else 10.5)
+	elif not mounted and dodge_time <= 0.0:
+		if direction.length_squared() < 0.01:
+			traction = 22.0
+		elif direction.dot(velocity) < -0.25:
+			traction = 17.0
 	velocity = velocity.lerp(direction*speed,1.0-exp(-delta*traction))
-	if direction.length_squared() > 0.01 and not locked and (frontier == null or frontier.strike_time <= 0.0):
+	var facing_held := tactics != null and (tactics.guard_holding or tactics.shot_bracing()) and not mounted and dodge_time <= 0.0
+	if direction.length_squared() > 0.01 and not locked and not facing_held and (frontier == null or frontier.strike_time <= 0.0):
 		player.rotation.y = lerp_angle(player.rotation.y,heading(direction),1.0-exp(-delta*13.0))
 	var floor_pos := L.grounded(companion.position if mounted else player.position)
 	var old_floor := floor_pos
-	var next := floor_pos+(velocity+knock)*delta
+	var next := floor_pos+(velocity+knock+combat.staff_step())*delta
 	next.x = clampf(next.x,-53,53)
 	next.z = clampf(next.z,-238,38)
 	if boarding():
@@ -760,7 +780,9 @@ func _physics_process(delta: float) -> void:
 		# footfalls a second. The old 0.135 s gate was shorter than one stride and
 		# let every one of them through.
 		footstep_time = 0.15 if mounted else 0.19
-		play_sound("hoof" if mounted else "foot",floor_pos)
+		var contacts: PackedVector3Array = companion.stepper.contact_points if mounted else player.steps.contact_points
+		var contact := contacts[0] if not contacts.is_empty() else floor_pos
+		play_sound("hoof" if mounted else "foot",contact)
 	update_wild(delta,floor_pos)
 	if contract != null and contract.active():
 		contract.tick(delta)
@@ -1071,7 +1093,8 @@ func screen_obstruction(point: Vector3, start: Vector3, end: Vector3, radius: fl
 func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: bool) -> void:
 	var clear := companion_clear_time > 0.0 and not mounted
 	companion_clear_time = maxf(0.0,companion_clear_time-delta)
-	companion.tail_focus = lerpf(companion.tail_focus,1.0 if clear or rushing else 0.0,1.0-exp(-delta*10.0))
+	var combat_tail := 0.62 if companion.kind == 0 and combat.guardian.nearby() else 0.0
+	companion.tail_focus = lerpf(companion.tail_focus,1.0 if clear or rushing else combat_tail,1.0-exp(-delta*10.0))
 	if mounted:
 		var angular_change := angle_difference(presentation_yaw,player.rotation.y)
 		companion.position = floor_pos
@@ -1213,6 +1236,8 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 		update_beast_pose(beast,delta)
 
 func strike() -> void:
+	if hero_recovery > 0.0:
+		return
 	if habitat != null and not habitat.task.is_empty():
 		return
 	if frontier != null and frontier.strike_time > 0.0:
@@ -1228,7 +1253,7 @@ func strike() -> void:
 	if life != null and not mounted and not life.gear.has("staff"):
 		notify("空手 · C 采集枝木和砾石，I 打开行囊制杖。")
 		return
-	combat.start_staff(not demo_mode)
+	combat.start_staff(not demo_mode,Input.is_physical_key_pressed(KEY_SHIFT))
 
 func skill() -> void:
 	if journey != null and journey.break_stone(self):
@@ -1305,6 +1330,10 @@ func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move :
 	recoil = float([0.61,0.40,1.0,0.52,0.75,0.46][species])*impact_scale
 	knock = from*float([3.2,2.0,5.2,3.6,4.2,2.8][species])*impact_scale
 	if impact_scale == 1.0:
+		if not mounted and attacker not in [-1,8,21] and amount >= 5.0:
+			hero_recovery = 0.19
+			combat.cancel_staff()
+			attack_cd = 0.0
 		play_sound("hurt_stone" if species == 2 else "hurt_light")
 	var hit_seq := 0
 	if playtest.enabled:
@@ -1779,17 +1808,20 @@ func gain_xp(species: int, amount: int) -> void:
 	playtest.emit("growth",{"species":species,"xp_added":amount,"xp":record.xp,"level":record.level,"level_before":before,"bond":record.bond})
 
 func dodge() -> void:
-	if dodge_cd > 0 or boarding() or combat.guardian.hero_stun > 0.0:
+	if dodge_cd > 0 or boarding() or combat.guardian.hero_stun > 0.0 or hero_recovery > 0.10:
 		playtest.emit("dodge_result",{"status":"blocked","reason":"cooldown" if dodge_cd > 0 else ("boarding" if boarding() else "stunned")})
 		return
 	var duel := combat.guardian.nearby() and not mounted
 	if combat.staff_age >= 0.0 and not mounted:
-		if duel and combat.staff_age < Traveler.STAFF_CONTACT_END+0.13:
+		var heavy := player.staff_style == Traveler.StaffStyle.OVERHEAD
+		if (duel and combat.staff_age < Traveler.STAFF_CONTACT_END+0.13) or (heavy and combat.staff_age >= 0.10 and combat.staff_age < Traveler.STAFF_CONTACT_END+0.05):
 			combat.guardian.denied_cancel += 1
 			playtest.emit("dodge_result",{"status":"blocked","reason":"staff_commitment"})
 			return
 		combat.cancel_staff()
 	dodge_cd = 0.91 if duel else 0.85
+	if tactics != null:
+		tactics.stop_guard()
 	dodge_time = 0.28 if duel else 0.23
 	invuln = maxf(invuln,0.205 if duel else 0.35)
 	dodge_dir = velocity.normalized() if velocity.length() > 0.8 else Vector3.FORWARD.rotated(Vector3.UP,player.rotation.y)
@@ -1904,6 +1936,17 @@ func update_hud(delta := 0.0) -> void:
 	var close_target := is_instance_valid(target) and L.grounded(player.position).distance_to(target.position) < 5.0
 	var focus := Interactions.choose(self)
 	var verb: StringName = focus.get("verb",&"")
+	var ritual := contract != null and contract.active()
+	var danger := tactical_camera() or is_instance_valid(imminent_threat) or (life != null and life.threatened(self))
+	var combat_focus := imminent_threat if is_instance_valid(imminent_threat) else target
+	# Keep local input prompts available between attacks. A live warning takes
+	# the target card while the player actually needs to react.
+	var focused_action: bool = verb in [&"shrine",&"trace",&"bond"]
+	var seal_requirement: bool = journey != null and journey.near_stone(player.position)
+	var progression_prompt := focused_action or seal_requirement
+	var combat_priority: bool = danger and not ritual and is_instance_valid(combat_focus) and (not progression_prompt or is_instance_valid(imminent_threat))
+	if combat_priority:
+		verb = &"combat"
 	if verb == &"shrine":
 		var index: int = focus.index
 		var hint := "已燃  ·  E 补给并存档" if seals.has(index) else "E 点亮驿火并存档"
@@ -1916,16 +1959,16 @@ func update_hud(delta := 0.0) -> void:
 		hud.show_target(L.REGIONS[index],hint,-1)
 	elif verb == &"trace":
 		hud.show_target(Journey.TRACE_NAMES[focus.index],"E  察看兽迹",-1)
-	elif journey != null and journey.near_stone(player.position):
+	elif not combat_priority and journey != null and journey.near_stone(player.position):
 		hud.show_target("封铃石隙",journey.stone_hint(self),-1)
-	elif not close_target and Routes.near_ember_gap(player.position):
+	elif not combat_priority and not close_target and Routes.near_ember_gap(player.position):
 		hud.show_target("余烬窄径","尾火可引路" if mounted and active == 0 else "烛尾狐骑乘可穿行 · 步道向东",-1)
-	elif not close_target and Routes.in_crosswind(player.position):
+	elif not combat_priority and not close_target and Routes.in_crosswind(player.position):
 		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
-	elif is_instance_valid(target):
-		var focus_beast := imminent_threat if verb != &"bond" and is_instance_valid(imminent_threat) else target
+	elif combat_priority or is_instance_valid(target):
+		var focus_beast := combat_focus if combat_priority else target
 		var ratio: float = focus_beast.hp/Beast.HEALTH[focus_beast.kind]
-		var hint := "J 投石 · B 换行杖" if tactics != null and tactics.weapon == "sling" and not mounted else "左键 / J 杖击"
+		var hint := "J 投石 · B 换行杖" if tactics != null and tactics.weapon == "sling" and not mounted else "J 杖击 · Shift＋J 重击"
 		var title: String = Beast.NAMES[focus_beast.kind]
 		if focus_beast.ember_mark > 0.0:
 			hint = "J  杖击引爆余烬"
@@ -1951,11 +1994,12 @@ func update_hud(delta := 0.0) -> void:
 		hud.show_target("","",-1)
 	if habitat != null:
 		var strained := life.energy < 42.0 or life.satiety < 38.0 or life.wound >= 16.0 or life.night() > 0.72
-		var danger := tactical_camera() or life.threatened(self) or is_instance_valid(imminent_threat)
 		hud.set_state(hud_state(verb,danger))
 		hud.update_context(delta,danger,strained,mounted,studies.tracked >= 0)
-		if contract != null and contract.active():
+		if ritual:
 			hud.position_prompt(camera,contract.circle.global_position+Vector3.UP*1.86,contract.hint_key,contract.hint_caption,true)
+		elif danger:
+			hud.world_prompt.hide()
 		else:
 			habitat.update_prompt(focus)
 	else:
@@ -2762,7 +2806,11 @@ func play_sound(key: String, at := Vector3.INF) -> void:
 	var voice := voices[selected]
 	voice.global_position = player.position if at == Vector3.INF else at
 	voice.bus = &"Foley" if foley else &"Combat"
-	voice.volume_db = -5.0 if foley else -3.5
+	voice.unit_size = 2.6 if foley else 4.6
+	voice.max_distance = 16.0 if foley else 30.0
+	voice.volume_db = -11.0 if key in ["foot", "hoof"] else (-8.0 if foley else -5.0)
+	# Nearby sources keep their authored level when the listener is at the traveler.
+	voice.max_db = voice.volume_db
 	voice.pitch_scale = game_audio.rng.randf_range(0.93, 1.07)
 	voice.stream = stream
 	voice.play()

@@ -3,6 +3,12 @@ extends Node3D
 const F = preload("res://forms.gd")
 const Fox = preload("res://candle_fox.gd")
 const Steps = preload("res://ground_steps.gd")
+const STEP_LENGTH := [0.0,2.34,2.30,2.72,1.65,2.22]
+const STEP_LIFT := [0.0,0.34,0.25,0.32,0.15,0.23]
+const STEP_SUPPORT := [0.0,0.61,0.67,0.58,0.79,0.70]
+const BO_STEPS: Array[float] = [0.04,0.57,0.23,0.76]
+const SHELL_STEPS: Array[float] = [0.04,0.55,0.32,0.82]
+const BAI_STEPS: Array[float] = [0.03,0.55,0.43,0.12]
 var framing_meshes: Array[Node] = []
 const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰", "丹鬃驳", "鉴渊旋龟", "建木白泽"]
 const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩", "中曲 · 食虎", "怪水 · 玄甲", "东望 · 通晓"]
@@ -142,7 +148,9 @@ func build(species: int, companion := false) -> void:
 		# A wide centred cone read as a party hat once the accent turned cinnabar.
 		# A narrower horn raked forward keeps the single-horn silhouette.
 		F.arc(head,[Vector3(0,0.24,-0.50),Vector3(0,0.57,-0.72),Vector3(0,0.84,-0.90)],0.10,gold)
-	elif kind in [3,5]:
+	elif kind == 3:
+		F.arc(head,[Vector3(0,0.24,-0.46),Vector3(0,0.54,-0.61),Vector3(0,0.79,-0.72)],0.16,gold)
+	elif kind == 5:
 		F.arc(head,[Vector3(0,0.25,-0.46),Vector3(0,0.63,-0.48),Vector3(0,0.97,-0.23)],0.21,gold)
 	if kind in [2,3,5]:
 		for i in range(5):
@@ -160,9 +168,20 @@ func build(species: int, companion := false) -> void:
 		var spread := i-(tail_count-1)*0.5
 		var tail := F.pivot(rig,Vector3(spread*0.065,tall+0.07,0.77))
 		tail.rotation.y = -spread*0.18
-		var length: float = [2.45,0.78,2.4,1.45,1.05,2.1][kind]-absf(spread)*0.13
+		var length: float = [2.45,0.78,1.94,1.45,1.05,2.1][kind]-absf(spread)*0.13
 		var lift := 0.65+0.20*(1+cos(i*1.8))
-		var tip := Vector3(0,lift+0.66,length)
+		if kind == 2:
+			tail.rotation.y = -spread*0.115
+			lift = 0.26+0.27*(1.0-absf(spread)*0.32)
+		elif kind == 5 and not companion:
+			# Fold the fan along the spine so the outer tails can follow a sidestep.
+			tail.rotation.y = -spread*0.13
+			length = 1.62-absf(spread)*0.17
+			lift = 0.42+0.15*(1.0-absf(spread))
+		var compact_tail := kind == 2 or (kind == 5 and not companion)
+		var tip := Vector3(0,lift+(0.37 if compact_tail else 0.66),length)
+		if compact_tail:
+			tail.set_meta(&"silhouette_tip",tip)
 		F.arc(tail,[Vector3.ZERO,Vector3(0,0.02,length*0.28),Vector3(0,lift*0.45,length*0.60),Vector3(0,lift,length*0.86),tip],0.27 if kind == 0 else 0.21,fur)
 		F.oval(tail, tip+Vector3(0,-0.22,-0.15),Vector3(0.114,0.32,0.14),gold).rotation.x = 0.58
 		tails.append(tail)
@@ -279,11 +298,30 @@ func animate(delta: float) -> void:
 					rig.rotation.x -= anticipation*0.43
 					rig.rotation.y += follow_through*0.52
 					head.rotation.x += anticipation*0.48
+					if move_from.distance_squared_to(move_end) > 0.05:
+						rig.position.z -= follow_through*0.22
+						rig.rotation.x += follow_through*0.20
 				5:
 					rig.position.y -= anticipation*0.39
 					rig.rotation.x -= anticipation*0.28
 					head.rotation.x += anticipation*0.40-follow_through*0.24
 	var body_load := sin(PI*clampf(transient_load,0.0,1.0)*0.78)
+	var poise := 1.0-maxf(anticipation,follow_through)
+	var breath := sin(phase*(2.15 if kind == 4 else 2.85))*(0.016 if kind == 4 else 0.029)
+	rig.position.y += breath*poise*(1.0-stride)
+	match kind:
+		1:
+			head.rotation.x -= anticipation*0.23
+			rig.position.z += anticipation*0.13-follow_through*0.06
+		3:
+			rig.position.z += anticipation*0.18-follow_through*0.22
+			rig.rotation.x += poise*drive*0.23
+		4:
+			rig.position.y -= body_load*0.07
+			head.rotation.x += breath*1.9
+		5:
+			head.rotation.x -= anticipation*0.18
+			rig.position.z += anticipation*0.20-follow_through*0.11
 	rig.position.y += flight*0.53-body_load*(0.17 if deer else 0.27)-absf(drive)*0.14-0.095-stride*(0.052 if deer else 0.085)
 	rig.position.z += drive*0.18+(anticipation*0.14 if guard_style == 2 else 0.0)
 	rig.rotation.x += drive*0.30+body_load*0.15
@@ -308,6 +346,11 @@ func animate(delta: float) -> void:
 			knees[i].rotation.x -= flight*(0.39 if fore else 0.23)
 		elif guard_style == 1:
 			legs[i].rotation.x = (anticipation-follow_through)*(-0.33 if i < 2 else 0.26)
+		elif wild_committed and kind in [3,4,5]:
+			# The ring and beam brace through the forefeet while the charge pushes off the hind legs.
+			var push := anticipation if kind == 3 else follow_through
+			legs[i].rotation.x += push*(-0.24 if fore else 0.23)
+			knees[i].rotation.x += push*(0.32 if fore else -0.11)
 	place_feet(delta,maxf(anticipation,follow_through))
 	for i in range(tails.size()):
 		tails[i].rotation.x = sin(phase*3.2+i*0.55)*0.15-stride*0.20-anticipation*0.27
@@ -321,8 +364,11 @@ func animate(delta: float) -> void:
 
 func place_feet(delta: float, attack_pose: float) -> void:
 	var timing := DEER_STEPS if kind == 1 else ZHENG_STEPS
-	var support := 0.61 if kind == 1 else 0.67
-	stepper.place(self,foot_neutral,timing,delta,2.34 if kind == 1 else 2.30,0.34 if kind == 1 else 0.25,support,flight < 0.66)
+	match kind:
+		3: timing = BO_STEPS
+		4: timing = SHELL_STEPS
+		5: timing = BAI_STEPS
+	stepper.place(self,foot_neutral,timing,delta,STEP_LENGTH[kind],STEP_LIFT[kind],STEP_SUPPORT[kind],flight < 0.66)
 	var influence := (1.0-smoothstep(0.09,0.65,flight))*lerpf(0.98,0.60,attack_pose)
 	influence = maxf(influence,transient_load*0.85)
 	for i in stepper.targets.size():

@@ -4,17 +4,23 @@ const Score = preload("res://score.gd")
 const BUS_LAYOUT = preload("res://audio_bus_layout.tres")
 const SILENT_DB := -80.0
 const CUE_DB := {
-	"title": -3.0, "valley": -10.0, "heights": -10.0, "night": -12.0,
-	"rain": -13.0, "ride": -8.0, "camp": -10.0, "danger": -10.0,
-	"battle": -5.0, "boss": -4.0, "ritual": -7.0, "chapter": -6.0, "workshop": -5.0
+	"title": -6.0, "valley": -11.0, "heights": -11.0, "night": -14.0,
+	"rain": -14.0, "ride": -12.0, "camp": -11.0, "danger": -14.0,
+	"battle": -9.0, "boss": -8.0, "ritual": -10.0, "chapter": -8.0, "workshop": -15.0
 }
 const HOLDS := {"boss": 5.0, "battle": 3.6, "danger": 2.5}
 const INTENSITY := {"danger": 1, "battle": 2, "boss": 3}
 const INTERMITTENT := ["valley", "heights", "night", "rain", "camp", "workshop"]
 const GAPS := {"valley": 25.0, "heights": 20.0, "night": 32.0, "rain": 31.0, "camp": 18.0, "workshop": 30.0}
-const BED_DB := {"wind": -19.0, "rain": -12.0, "water": -12.0, "night": -20.0}
+const BED_DB := {"wind": -23.0, "rain": -18.0, "water": -18.0, "night": -23.0}
 const BED_LAYERS := ["wind", "rain", "water", "night"]
 const BIRD_FILES := ["bird_1", "bird_2", "bird_3"]
+const TRACKS := {
+	"music": [&"Music"],
+	"environment": [&"Environment"],
+	"action": [&"Foley", &"Combat"],
+	"interface": [&"UI", &"Accents"],
+}
 
 var music: Array[AudioStreamPlayer] = []
 var beds: Dictionary = {}
@@ -42,9 +48,25 @@ var original_score: AudioStreamWAV
 
 func _ready() -> void:
 	AudioServer.set_bus_layout(BUS_LAYOUT)
+	var seed_arg := ""
+	var excluded: PackedStringArray = []
+	var solo := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--mute-audio="):
+			excluded = arg.trim_prefix("--mute-audio=").split(",",false)
+		elif arg.begins_with("--solo-audio="):
+			solo = arg.trim_prefix("--solo-audio=")
+		elif arg.begins_with("--audio-seed="):
+			seed_arg = arg.trim_prefix("--audio-seed=")
+	for track in TRACKS:
+		var muted: bool = track in excluded or (TRACKS.has(solo) and track != solo)
+		for bus in TRACKS[track]:
+			AudioServer.set_bus_mute(AudioServer.get_bus_index(bus),muted)
 	if DisplayServer.get_name() == "headless":
 		return
 	rng.randomize()
+	if seed_arg.is_valid_int():
+		rng.seed = seed_arg.to_int()
 	for i in range(2):
 		music.append(make_player(&"Music"))
 	for bed: String in BED_LAYERS:
@@ -57,9 +79,10 @@ func _ready() -> void:
 	for i in range(2):
 		var call := AudioStreamPlayer3D.new()
 		call.bus = &"Environment"
-		call.unit_size = 8.0
-		call.max_distance = 38.0
-		call.volume_db = -9.0
+		call.unit_size = 4.5
+		call.max_distance = 27.0
+		call.volume_db = -13.0
+		call.max_db = call.volume_db
 		add_child(call)
 		calls.append(call)
 	ui = make_player(&"UI")
@@ -118,30 +141,37 @@ func tick(delta: float, wanted: String, darkness: float, rain: bool, water: floa
 	if call_timer <= 0.0:
 		call_timer = rng.randf_range(10.0, 24.0)
 		if not quiet and not rain and darkness < 0.5 and current in INTERMITTENT:
-			play_call(BIRD_FILES[rng.randi_range(0, BIRD_FILES.size() - 1)],
-				origin + Vector3(rng.randf_range(-11, 11), 3, rng.randf_range(-11, 11)))
-			if animal != Vector3.INF and rng.randf() < 0.56:
+			if animal.is_finite() and animal.distance_squared_to(origin) <= 22.0*22.0 and rng.randf() < 0.42:
 				play_call("beast", animal)
+			else:
+				var direction := Vector3.FORWARD.rotated(Vector3.UP,rng.randf_range(0.0,TAU))
+				play_call(BIRD_FILES[rng.randi_range(0, BIRD_FILES.size() - 1)],
+					origin + direction*rng.randf_range(7.0,13.0) + Vector3.UP*3.0)
 
 func switch_to(cue: String) -> void:
+	if current in ["camp","workshop"] and cue in ["camp","workshop"]:
+		current = cue
+		return
 	var outgoing := music[active_slot]
+	var outgoing_asset := "camp" if current == "workshop" else current
 	if current in INTERMITTENT:
 		if outgoing.playing:
-			positions[current] = outgoing.get_playback_position()
+			positions[outgoing_asset] = outgoing.get_playback_position()
 		else:
-			positions.erase(current)
+			positions.erase(outgoing_asset)
 	fade_from = db_to_linear(outgoing.volume_db)
 	active_slot = 1 - active_slot
 	var incoming := music[active_slot]
 	incoming.stop()
 	incoming.stream = null
 	incoming.volume_db = SILENT_DB
-	var stream := load_audio("music/" + cue, cue not in INTERMITTENT and cue != "chapter")
-	if cue == "workshop" or (cue == "camp" and stream == null):
+	var asset := "camp" if cue == "workshop" else cue
+	var stream := load_audio("music/" + asset, cue not in INTERMITTENT and cue != "chapter")
+	if asset == "camp" and stream == null:
 		stream = original_score
 	if stream != null:
 		incoming.stream = stream
-		var resume := float(positions.get(cue, 0.0)) if cue in INTERMITTENT else 0.0
+		var resume := float(positions.get(asset, 0.0)) if cue in INTERMITTENT else 0.0
 		incoming.play(minf(resume, maxf(0.0, stream.get_length() - 1.0)))
 	current = cue
 	gap = 0.0
@@ -170,7 +200,8 @@ func update_music(delta: float) -> void:
 			incoming.play()
 			phrase_fade = 0.0
 			positions.erase(current)
-	incoming.volume_db = maxf(SILENT_DB, target + linear_to_db(maxf(0.0001, phrase_fade)))
+	target = maxf(SILENT_DB,target + linear_to_db(maxf(0.0001,phrase_fade)))
+	incoming.volume_db = move_toward(incoming.volume_db,target,delta*120.0) if fade >= 1.0 else target
 	phrase_fade = minf(1.0, phrase_fade + delta / 1.5)
 
 func move_gain(player: AudioStreamPlayer, target: float, step: float) -> void:
@@ -196,7 +227,7 @@ func play_ui(key: String, fallback: AudioStream = null) -> void:
 		stream = fallback
 	if stream != null:
 		ui.stream = stream
-		ui.volume_db = -7.0
+		ui.volume_db = -11.0
 		ui.play()
 
 func play_accent(key: String) -> bool:

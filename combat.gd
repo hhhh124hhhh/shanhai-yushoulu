@@ -36,6 +36,9 @@ var guardian: Guardian
 var brain: PartnerBrain
 var staff_age := -1.0
 var staff_buffer := 0.0
+var buffered_heavy := false
+var chain_window := 0.0
+var alternate_swing := false
 var staff_yaw := 0.0
 var staff_hit := false
 var staff_whoosh := false
@@ -98,6 +101,16 @@ func player_move(from: Vector3, to: Vector3, mounted: bool) -> Vector3:
 		return Space.move(from,to,Space.WALK_RADIUS,obstacles)
 	return body_move(from,to,world.companion.rotation.y,world.active,obstacles)
 
+func mount_approach_room(from: Vector3) -> float:
+	if not world.mounted or not is_instance_valid(world.companion):
+		return 0.0
+	var ally: Beast = world.companion
+	var toward := Space.flat(from-ally.position).normalized()
+	var reach := float(Space.BODY_RADIUS[ally.kind])
+	for part in Space.body(ally.position,ally.rotation.y,ally.kind):
+		reach = maxf(reach,Space.flat(part-ally.position).dot(toward)+part.y)
+	return clampf(reach-Space.WALK_RADIUS,0.0,1.15)
+
 func foot_clearance(at: Vector3) -> float:
 	var clearance := INF
 	for shape in blockers(at,null,false):
@@ -119,8 +132,43 @@ func body_move(from: Vector3, to: Vector3, yaw: float, kind: int, obstacles: Arr
 			for part in frame:
 				for obstacle in obstacles:
 					combined.append(Vector3(obstacle.x-part.x,obstacle.y+part.y,obstacle.z-part.z))
-			return Space.move(from,to,0.0,combined)
-	return result
+			result = Space.move(from,to,0.0,combined)
+			break
+	if kind < 2 or Space.flat(result-from).length_squared() < 0.000001 or not terrain_step_blocks(from,result,yaw,kind):
+		return result
+	# A collision slide can bend the route. Validate interpolated poses against
+	# both footing and obstacle discs before shortening the step.
+	var low := 0.0
+	var high := 1.0
+	for i in 5:
+		var fraction := (low+high)*0.5
+		var probe := from.lerp(result,fraction)
+		var valid := not terrain_step_blocks(from,probe,yaw,kind)
+		if valid:
+			for part in frame:
+				if not Space.clear(probe+Vector3(part.x,0,part.z),part.y-0.001,obstacles):
+					valid = false
+					break
+		if not valid:
+			high = fraction
+		else:
+			low = fraction
+	return from.lerp(result,low)
+
+func terrain_step_blocks(from: Vector3, to: Vector3, yaw: float, kind: int) -> bool:
+	var base := Land.elevation(from.x,from.z)
+	var floor := Land.elevation(to.x,to.z)
+	if absf(floor-base) > 0.52+Space.flat(to-from).length()*0.52:
+		return true
+	var axis := Vector3.FORWARD.rotated(Vector3.UP,yaw)*float(Space.BODY_HALF_LENGTH[kind])*0.73
+	for offset in [axis,-axis]:
+		var origin: Vector3 = from+offset
+		var end: Vector3 = to+offset
+		var old_slope := absf(Land.elevation(origin.x,origin.z)-base)
+		var slope := absf(Land.elevation(end.x,end.z)-floor)
+		if slope > maxf(0.84+float(Space.BODY_RADIUS[kind])*0.22,old_slope+0.04):
+			return true
+	return false
 
 func move_beast(beast: Beast, goal: Vector3, delta: float) -> void:
 	var before := beast.position
@@ -141,17 +189,24 @@ func body_release(at: Vector3, yaw: float, kind: int, stone: Array[Vector3]) -> 
 func turn(beast: Beast, angle: float, delta: float, limit := 0.0) -> void:
 	var yaw := rotate_toward(beast.rotation.y,angle,limit*delta) if limit > 0.0 else lerp_angle(beast.rotation.y,angle,1.0-exp(-delta*11.0))
 	var obstacles := blockers(beast.position,beast)
-	var samples := Space.body(beast.position,yaw,beast.kind)
-	for sphere in samples:
-		if not Space.clear(sphere,sphere.y,obstacles):
+	for candidate: float in [yaw,lerp_angle(beast.rotation.y,yaw,0.42)]:
+		var clear := true
+		for sphere in Space.body(beast.position,candidate,beast.kind):
+			if not Space.clear(sphere,sphere.y,obstacles):
+				clear = false
+				break
+		if clear:
+			beast.rotation.y = candidate
 			return
-	beast.rotation.y = yaw
 
 func cancel_staff() -> void:
 	if staff_age >= 0.0:
 		playtest.emit("staff_result",{"status":"cancelled","age":staff_age})
 	staff_age = -1.0
 	staff_buffer = 0.0
+	buffered_heavy = false
+	chain_window = 0.0
+	alternate_swing = false
 	recovery_hold = 0.0
 
 # Aiming is a promise made at the moment of commitment: take the beast the blade
@@ -175,7 +230,7 @@ func aim_yaw() -> float:
 		return world.player.rotation.y
 	return world.heading((pick.position-world.player.position).slide(Vector3.UP))
 
-func start_staff(allow_buffer := false) -> void:
+func start_staff(allow_buffer := false, heavy := false) -> void:
 	if guardian.hero_stun > 0.0:
 		playtest.emit("staff_result",{"status":"blocked","reason":"stunned"})
 		return
@@ -183,21 +238,31 @@ func start_staff(allow_buffer := false) -> void:
 		playtest.emit("staff_result",{"status":"blocked","reason":"boarding_or_mounted_art"})
 		return
 	if world.attack_cd > 0.0 or staff_age >= 0.0 or world.dodge_time > 0.01:
-		var release: bool = staff_age >= Traveler.STAFF_DURATION-0.11 or (staff_age < 0.0 and world.attack_cd <= 0.10)
-		if allow_buffer and release and world.dodge_time <= 0.105:
-			staff_buffer = 0.115
+		var release: bool = staff_age >= Traveler.STAFF_CONTACT_END or (staff_age < 0.0 and world.attack_cd <= 0.10)
+		if allow_buffer and (release or world.dodge_time > 0.0) and world.dodge_time <= 0.105:
+			staff_buffer = 0.46 if staff_age >= 0.0 else 0.16
+			buffered_heavy = heavy
 			playtest.emit("staff_result",{"status":"buffered"})
 		else:
 			playtest.emit("staff_result",{"status":"blocked","reason":"commitment_or_cooldown"})
 		return
 	staff_buffer = 0.0
-	world.attack_cd = Traveler.STAFF_DURATION+0.025
+	buffered_heavy = false
 	staff_age = 0.0
 	world.player.staff_style = Traveler.StaffStyle.SWING
 	if guardian.landed_vault and guardian.vault > 0.0 and world.active == 0:
 		world.player.staff_style = Traveler.StaffStyle.VAULT
 	elif guardian.riposte > 0.0 and world.active == 1:
 		world.player.staff_style = Traveler.StaffStyle.RIPOSTE
+	elif not world.mounted and not guardian.nearby():
+		if world.tactics != null and is_instance_valid(world.target) and world.tactics.has_opening(world.target.id):
+			world.player.staff_style = Traveler.StaffStyle.COUNTER
+		elif heavy:
+			world.player.staff_style = Traveler.StaffStyle.OVERHEAD
+		elif alternate_swing and chain_window > 0.0:
+			world.player.staff_style = Traveler.StaffStyle.RETURN
+	world.attack_cd = Traveler.STAFF_DURATION/float(Traveler.STAFF_RATE[world.player.staff_style])+0.025
+	chain_window = 0.0
 	staff_yaw = aim_yaw()
 	staff_hit = false
 	staff_whoosh = false
@@ -208,23 +273,35 @@ func start_staff(allow_buffer := false) -> void:
 
 func staff_pose(delta: float) -> float:
 	whiff_notice = maxf(0.0,whiff_notice-delta)
+	chain_window = maxf(0.0,chain_window-delta)
 	if staff_buffer > 0.0:
 		staff_buffer = maxf(0.0,staff_buffer-delta)
-		if staff_buffer > 0.0 and staff_age < 0.0:
-			start_staff()
+		if staff_buffer > 0.0 and staff_age < 0.0 and world.attack_cd <= 0.0 and world.dodge_time <= 0.01:
+			start_staff(false,buffered_heavy)
 	if staff_age < 0.0:
 		return -1.0
 	if recovery_hold > 0.0:
 		recovery_hold = maxf(0.0,recovery_hold-delta)
 		return staff_age
-	staff_age += delta
+	staff_age += delta*float(Traveler.STAFF_RATE[world.player.staff_style])
 	if staff_age >= Traveler.STAFF_DURATION:
 		if not staff_hit:
 			staff_whiffs += 1
 			playtest.emit("staff_result",{"status":"whiff"})
 			report_whiff()
+		alternate_swing = world.player.staff_style == Traveler.StaffStyle.SWING
+		chain_window = 0.24
 		staff_age = -1.0
 	return staff_age
+
+func staff_step() -> Vector3:
+	if world.mounted or staff_age < 0.0 or recovery_hold > 0.0:
+		return Vector3.ZERO
+	var style: int = world.player.staff_style
+	if style not in [Traveler.StaffStyle.RETURN,Traveler.StaffStyle.OVERHEAD,Traveler.StaffStyle.COUNTER]:
+		return Vector3.ZERO
+	var transfer := smoothstep(0.10,0.22,staff_age)*(1.0-smoothstep(0.23,0.35,staff_age))
+	return Vector3.FORWARD.rotated(Vector3.UP,staff_yaw)*transfer*(2.9 if style == Traveler.StaffStyle.COUNTER else 1.7)
 
 # A miss used to be completely silent, which reads as a broken button rather than
 # a swing that went past. The ladder writes its own line and its own toasts, so
@@ -321,7 +398,13 @@ func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3,
 	if nearest.id == 8:
 		world.damage(nearest,special.x,direction,special.y)
 	else:
-		world.damage(nearest,(24.0 if world.mounted else 21.0)+(5.0 if world.active == 3 else 0.0)+(13.0 if marked else 0.0),direction,1.0 if marked else 0.52)
+		var overhead: bool = world.player.staff_style == Traveler.StaffStyle.OVERHEAD
+		var braced: bool = nearest.windup > 0.0
+		var force := 1.0 if marked else (0.85 if overhead and not braced else 0.52)
+		if overhead:
+			recovery_hold = Motion.STOP[1]
+			world.player.impact_weight = maxf(world.player.impact_weight,0.25)
+		world.damage(nearest,(24.0 if world.mounted else 21.0)+(5.0 if world.active == 3 else 0.0)+(13.0 if marked else 0.0)+(4.0 if overhead else 0.0),direction,force)
 	if marked and special.y < 1.0:
 		world.notify("击破余烬 · 追击",1.2)
 
@@ -437,7 +520,7 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		turn(beast,world.heading(path),delta*0.36)
 	move_beast(beast,beast.position+path.normalized()*minf(path.length()*1.2,1.2)*delta,delta)
 
-func start_move(beast: Beast, goal: Vector3, victim: Beast = null, autonomous := false, committed := false) -> void:
+func start_move(beast: Beast, goal: Vector3, victim: Beast = null, autonomous := false, committed := false, group_attack := false) -> void:
 	beast.wild_committed = committed
 	var direction := -beast.global_basis.z.slide(Vector3.UP).normalized() if committed else (goal-beast.position).slide(Vector3.UP).normalized()
 	if direction.length_squared() < 0.01:
@@ -458,13 +541,14 @@ func start_move(beast: Beast, goal: Vector3, victim: Beast = null, autonomous :=
 	beast.move_from = beast.position
 	beast.move_end = Land.grounded(beast.position+direction*float(REACH[beast.kind]))
 	if committed and beast.kind == 4:
-		beast.move_end = beast.move_from
+		# The shell drives the ring through its forefeet while the body stays planted.
+		beast.move_end = Land.grounded(beast.move_from+direction*0.64) if group_attack else beast.move_from
 	beast.move_target = victim
 	beast.autonomous_move = autonomous
 	beast.moving = 0.0
 	if not beast.owned:
 		if committed and beast.kind == 4:
-			vfx.ground_rim(beast.position,WIDTH[4],Color("#64cba8"),beast.windup,true,beast)
+			vfx.ground_rim(beast.move_end,WIDTH[4],Color("#64cba8"),beast.windup,true,beast)
 		else:
 			vfx.tell(beast.kind,beast.move_from,beast.move_end,WIDTH[beast.kind],beast.windup,beast)
 	if playtest.enabled:
@@ -526,7 +610,7 @@ func motion_contact(beast: Beast, at: Vector3, radius: float) -> bool:
 				var muzzle := beast.position+facing*1.49
 				return Space.lane_contact(at,beast.move_from+facing*0.34,muzzle,WIDTH[3],radius)
 			4:
-				return Space.flat(at-beast.position).length_squared() <= pow(float(WIDTH[4])+radius,2)
+				return Space.flat(at-beast.move_end).length_squared() <= pow(float(WIDTH[4])+radius,2)
 			5:
 				return Space.lane_contact(at,beast.move_from+facing*0.92,beast.move_end,WIDTH[5],radius)
 	match beast.kind:
@@ -550,10 +634,12 @@ func contact(beast: Beast, floor_pos: Vector3) -> void:
 			vfx.stone_slam(sound_at,WIDTH[2])
 		3:
 			if beast.wild_committed:
-				vfx.fox_rush(beast.move_from,beast.position+direction*1.42)
+				sound_at = beast.position+direction*1.49
+				vfx.fox_rush(beast.move_from,sound_at)
 		4:
 			if beast.wild_committed:
-				vfx.ground_rim(beast.position,WIDTH[4],Color("#7ce1bf"),0.28)
+				sound_at = beast.move_end
+				vfx.ground_rim(sound_at,WIDTH[4],Color("#7ce1bf"),0.28)
 		5:
 			if beast.wild_committed:
 				world.projectile(beast.move_from+Vector3.UP*1.3,beast.move_end+Vector3.UP*1.0,Color("#f2d58f"),0.20)
