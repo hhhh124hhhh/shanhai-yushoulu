@@ -36,14 +36,14 @@ func test_shrines() -> void:
 	if not check(blocked,"create isolated write-failure condition"):
 		return
 	await key(KEY_E)
-	if not check(game.hud.toast.is_visible_in_tree() and game.hud.toast.text.contains("存档失败") and disk() == initial and game.hp == 100 and game.tokens == 6,
+	if not check(game.hud.toast_panel.is_visible_in_tree() and game.hud.toast.text.contains("存档失败") and disk() == initial and game.hp == 100 and game.tokens == 6,
 			"E reports failed persistence, preserves old file, and still applies resupply"):
 		DirAccess.remove_absolute(SAVE+".tmp")
 		return
 	DirAccess.remove_absolute(SAVE+".tmp")
 	await key(KEY_E)
 	var data := disk()
-	if not check(data.hp == 100 and data.tokens == 6 and data.checkpoint == 0 and data.position != initial.position and game.hud.toast.is_visible_in_tree() and game.hud.toast.text.contains("续程已保存"),"E retries and persists resupply and new position with a visible receipt"):
+	if not check(data.hp == 100 and data.tokens == 6 and data.checkpoint == 0 and data.position != initial.position and game.hud.toast_panel.is_visible_in_tree() and game.hud.toast.text.contains("续程已保存"),"E retries and persists resupply and new position with a visible receipt"):
 		return
 	await walk_near(L.SHRINES[0],0.25,60)
 	if not check(range_to(L.SHRINES[0]) >= 3.69,"WASD cannot enter first torch base"):
@@ -106,19 +106,19 @@ func test_stone_and_riding() -> void:
 	await key(KEY_Q)
 	# The V0.7 context HUD folds the ride hint into "F1 状态" until revealed.
 	await key(KEY_F1)
-	if not game.hud.status.text.contains("R  上鞍"):
+	if not game.hud.ride_hints.text.contains("R 上鞍"):
 		await key(KEY_R)
 		if not check(not game.boarding() and game.hud.toast.text.length() > 0,"R explains why the initial landing spot is unavailable"):
 			return
 		for i in range(40):
-			if game.hud.status.text.contains("R  上鞍"):
+			if game.hud.ride_hints.text.contains("R 上鞍"):
 				break
 			var side: Vector3 = game.companion.global_basis.x
 			var spot: Vector3 = game.companion.position+side*2.1
 			if i >= 20:
 				spot = game.companion.position-side*2.1
 			await steer(spot-game.player.position,8)
-	if not check(game.active == 2 and game.hud.status.text.contains("R  上鞍"),"clear side position advertises R"):
+	if not check(game.active == 2 and game.hud.ride_hints.text.contains("R 上鞍"),"clear side position advertises R"):
 		print("RIDE DIAGNOSTIC companion=",game.companion.position," reason=",game.boarding_plan(true))
 		return
 	await key(KEY_R)
@@ -127,7 +127,7 @@ func test_stone_and_riding() -> void:
 		return
 	await walk_near(center,4.4,55)
 	await key(KEY_F)
-	if not check(game.journey.opened_stone and game.hud.toast.is_visible_in_tree() and game.hud.toast.text.contains("已开启"),"mounted F opens stone barrier with a visible receipt"):
+	if not check(game.journey.opened_stone and game.hud.toast_panel.is_visible_in_tree() and game.hud.toast.text.contains("已开启"),"mounted F opens stone barrier with a visible receipt"):
 		return
 	await key(KEY_R)
 	await ticks(44)

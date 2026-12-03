@@ -87,10 +87,10 @@ func revive() -> void:
 
 func board() -> bool:
 	# V0.7 folds the ride hint into "F1 状态" until F1 reveals the HUD.
-	if not game.hud.status.text.contains("R  上鞍"):
+	if not game.hud.ride_hints.text.contains("R 上鞍"):
 		await key(KEY_F1)
 	for i in range(36):
-		if game.hud.status.text.contains("R  上鞍"):
+		if game.hud.ride_hints.text.contains("R 上鞍"):
 			await key(KEY_R)
 			await ticks(64)
 			return game.mounted
@@ -173,7 +173,7 @@ func practice(reactive: bool) -> void:
 		offscreen += int(not game.camera.is_position_in_frustum(head))
 		occluded += int(game.camera_clearance(chest,game.camera.position) < 0.99)
 		camera_samples += 1
-		var text_now: String = game.hud.tip.text+game.hud.status.text+game.hud.toast.text+game.hud.target.text
+		var text_now: String = game.hud.tip.text+game.hud.ride_hints.text+game.hud.status.text+game.hud.toast.text+game.hud.target.text
 		var tell := ""
 		for clue in tells:
 			if text_now.contains(clue):

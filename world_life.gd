@@ -162,6 +162,11 @@ func build(world: Node3D) -> void:
 	for index in range(sites.size()):
 		for material in range(MATERIALS.size()):
 			var offset: Vector3 = offsets[material]
+			if world.opening != null and index == 0:
+				if material == 0:
+					offset = Vector3(-3.5,0,-2.4)
+				elif material == 1:
+					offset = Vector3(2.55,0,-5.2)
 			if index == 0 and material >= 2:
 				offset = Vector3(3.1,0,1.9) if material == 2 else Vector3(-0.3,0,5.4)
 			var at := Land.grounded(sites[index]+offset)
@@ -181,17 +186,7 @@ func build(world: Node3D) -> void:
 						var tip := Vector3((stem-2)*0.12,0.33+sin(stem*2.0)*0.09,sin(stem*3.0)*0.16)
 						Form.beam(marker,Vector3(0,0.02,0),tip,0.028,0.015,Color("#647a50"))
 						Form.oval(marker,tip,Vector3(0.085,0.065,0.08),color)
-			var label := Label3D.new()
-			label.text = MATERIALS[material]+" · C"
-			label.font = world.pages.sound_font
-			label.font_size = 32
-			label.pixel_size = 0.008
-			label.position.y = 0.60
-			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			label.modulate = color.lightened(0.45)
-			label.hide()
-			marker.add_child(label)
-			nodes.append({"id":"%d-%d" % [index,material],"at":at,"kind":material,"marker":marker,"label":label})
+			nodes.append({"id":"%d-%d" % [index,material],"at":at,"kind":material,"marker":marker})
 	lamp = OmniLight3D.new()
 	lamp.light_color = Color("#ffca87")
 	lamp.omni_range = 11.0
@@ -271,10 +266,8 @@ func update_world(world: Node3D) -> void:
 		precipitation.initial_velocity_max = 4.0 if wet == 3 else 11.0
 		precipitation_mesh.size = Vector3(0.04,0.04,0.04) if wet == 3 else Vector3(0.012,0.31,0.012)
 	precipitation.position = world.player.position+Vector3(0,5.5,0)
-	var near := nearby_resource(world.player.position)
 	for spot in nodes:
 		spot.marker.visible = available(spot)
-		spot.label.visible = world.habitat == null and not near.is_empty() and spot.id == near.id and not world.cinematic
 	lamp.visible = daylight_lamp
 	lamp.position = world.player.position+Vector3(0,1.55,0)
 	fire.visible = camp.size() == 2

@@ -59,10 +59,10 @@ func run() -> void:
 	expect(game.bond_moment.layer == null and game.bond_moment.node == null,"the presentation beat frees its nodes")
 
 	var signs := 0
-	for node in game.find_children("*","Label3D",true,false):
-		if node.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF:
+	for mark in game.landmark_signs:
+		if mark is Marker3D and mark.has_meta(&"route_sign") and mark.has_meta(&"caption"):
 			signs += 1
-	expect(signs >= 7,"region signs fade out when the camera is close (found %d)" % signs)
+	expect(signs >= 7,"region signs are registered as projected anchors (found %d)" % signs)
 
 	var deer: Node3D = game.spawn_wild(202,1,Land.ground(-6.0,-40.0))
 	var gap_before: float = deer.position.distance_to(Land.grounded(game.player.position))

@@ -47,8 +47,6 @@ var resin := 0
 var shale := 0
 var quartz := 0
 var task: Dictionary = {}
-var production_marker: Label3D
-var kiln_marker: Label3D
 var residents: Dictionary = {}
 var site_focus: Dictionary = {}
 var station_focus: Dictionary = {}
@@ -360,9 +358,17 @@ func update_prompt(focus: Dictionary) -> void:
 	var can_show: bool = not host.mounted and not host.cinematic and not host.paused and not host.hud.promo
 	if not can_show:
 		host.hud.world_prompt.hide()
+	elif task.get("action","") == "production":
+		var progress := clampf(1.0-float(task.time)/float(task.duration),0,1)
+		host.hud.position_prompt(host.camera,task.at+Vector3.UP*0.39,"Esc","%s  %d%% · 取消" % [task.name,roundi(progress*100)],true)
 	elif not station_focus.is_empty():
 		var position: Vector3 = station_focus.node.global_position if station_focus.has("node") else station_focus.at
-		host.hud.position_prompt(host.camera,position+Vector3.UP*0.90,"E",LABELS[station_focus.kind])
+		var title: String = LABELS[station_focus.kind]
+		var work: Frontier = host.frontier
+		if station_focus.kind == "kiln" and not work.job.is_empty() and work.at_workshop():
+			var progress := work.batch_progress()
+			title = "出炉" if progress >= 1.0 else "土炉 · %s %d%%" % ["制炭" if work.job == "char" else "炼铁",floori(progress*100)]
+		host.hud.position_prompt(host.camera,position+Vector3.UP*0.90,"E",title)
 	elif focus.get("verb",&"") == &"trace":
 		var trace: Vector3 = host.Journey.TRACES[focus.index]
 		host.hud.position_prompt(host.camera,Land.grounded(trace)+Vector3.UP*1.0,"E","察看兽迹")
@@ -382,7 +388,6 @@ func update_prompt(focus: Dictionary) -> void:
 
 func tick(delta: float) -> void:
 	work_departure = maxf(0.0,work_departure-delta)
-	update_kiln_marker()
 	if not task.is_empty():
 		task.time -= delta
 		if host.life.blocked(host) or host.hp < float(task.get("hp",host.hp)) or host.player.position.distance_to(stay) > 1.6:
@@ -398,25 +403,6 @@ func tick(delta: float) -> void:
 		focus_clock = 0.33
 		refresh()
 		update_focus()
-
-func update_kiln_marker() -> void:
-	var work: Frontier = host.frontier
-	var visible_here: bool = work.workshop.size() == 2 and not work.job.is_empty() and work.at_workshop() and not host.cinematic
-	if not visible_here:
-		if is_instance_valid(kiln_marker):
-			kiln_marker.hide()
-		return
-	if not is_instance_valid(kiln_marker):
-		kiln_marker = Label3D.new()
-		kiln_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		kiln_marker.pixel_size = 0.0032
-		kiln_marker.font_size = 32
-		kiln_marker.modulate = WorkshopItems.BRASS
-		host.add_child(kiln_marker)
-	kiln_marker.position = work.anchored()+Vector3.UP*1.37
-	var progress := work.batch_progress()
-	kiln_marker.text = "E  出炉" if progress >= 1.0 else "%s  %d%%" % ["制炭" if work.job == "char" else "炼铁",floori(progress*100)]
-	kiln_marker.show()
 
 func interact() -> bool:
 	if host.mounted or host.boarding():
@@ -516,32 +502,17 @@ func start_production(key: String, quantity := 1) -> bool:
 		if facing.length_squared() > 0.04:
 			host.player.rotation.y = host.heading(facing)
 	task.merge({"duration":task.time,"amount":quantity,"name":WorkshopItems.detail(key,self)[0],"at":at+Vector3.UP*0.9,"struck":false})
-	production_marker = Label3D.new()
-	production_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	production_marker.pixel_size = 0.0034
-	production_marker.font_size = 36
-	production_marker.modulate = WorkshopItems.BRASS
-	production_marker.no_depth_test = true
-	host.add_child(production_marker)
-	production_marker.global_position = task.at+Vector3.UP*0.45
 	host.play_sound("grip",at)
 	return true
 
 func cancel_task(message := "") -> void:
 	task.clear()
-	if is_instance_valid(production_marker):
-		production_marker.queue_free()
-		production_marker = null
 	host.player.show_labor("",0)
 	if not message.is_empty():
 		host.notify(message)
 
-	if action in ["production", "craft", "forge"]:
-		host.audio_workshop_time = 12.0
 func production_beat() -> void:
 	var progress := clampf(1.0-float(task.time)/float(task.duration),0,1)
-	if is_instance_valid(production_marker):
-		production_marker.text = "%s   %d%%  ·  Esc 取消" % [task.name,roundi(progress*100)]
 	if progress >= 0.51 and not task.struck:
 		task.struck = true
 		var hot: bool = task.pose in ["cook","kiln","hammer"]
@@ -565,6 +536,8 @@ func start_task(action: String, payload: Variant, seconds: float, pose: String) 
 		return
 	stay = host.player.position
 	task = {"action":action,"payload":payload,"time":seconds,"pose":pose,"hp":host.hp}
+	if action in ["production", "craft", "forge"]:
+		host.audio_workshop_time = 12.0
 	if host.tactics != null:
 		host.tactics.stop_guard()
 	if action == "gather":

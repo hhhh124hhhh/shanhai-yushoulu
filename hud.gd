@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Palette = preload("res://ui/shanhai_skin.gd")
+const KeyHints = preload("res://ui/key_hints.gd")
 const Ornament = preload("res://ui/shanhai_ornament.gd")
 const INK := Palette.INK
 const CREAM := Palette.PAPER
@@ -22,7 +23,7 @@ var landmark_time := 0.0
 var partner_mark: TextureRect
 var condition_icons: Array[Label] = []
 var weather_mark: TextureRect
-var survival_detail: Label
+var survival_detail: KeyHints
 var season_detail := &""
 var world_prompt: PanelContainer
 var prompt_key: Label
@@ -31,20 +32,26 @@ var prompt_caption: Label
 var view: Control
 var objective: Label
 var waypoint: Label
-var lesson_controls: Label
-var lesson_key: Label
+var lesson_controls: KeyHints
 var lesson_progress: ProgressBar
 var area: Label
 var resources: Label
 var survival: Label
 var field_reticle: Label
 var target: Label
-var tip: Label
+var tip: KeyHints
+var ride_hints: KeyHints
+var condition_panel: Control
+var right_stack: VBoxContainer
+var target_panel: PanelContainer
+var landmark_marks := {}
 var party: Label
 var toast: Label
 var toast_panel: PanelContainer
+var toast_hints: KeyHints
+var journey_summary := ""
 var status: Label
-var camera_help: Label
+var camera_help: KeyHints
 var health: ProgressBar
 var target_hp: ProgressBar
 var portrait := false
@@ -56,7 +63,6 @@ var location_time := 0.0
 var previous_area := ""
 var previous_objective := ""
 var lesson_active := false
-var target_tint := MINT
 
 func style(color: Color, border: Color, radius: int) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
@@ -134,13 +140,7 @@ func build(is_portrait: bool) -> void:
 	goal_display.custom_minimum_size.x = 230 if portrait else 212
 	objective = label(view,19)
 	objective.hide()
-	var controls := row(header)
-	lesson_key = make_key(controls)
-	lesson_key.get_parent().size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lesson_controls = label(controls,13,Palette.MUTED)
-	lesson_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lesson_controls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lesson_controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lesson_controls = hints(header,13)
 	lesson_controls.hide()
 	var direction := row(header)
 	route_icon = Palette.emblem(&"pin",15)
@@ -167,20 +167,22 @@ func build(is_portrait: bool) -> void:
 	crew.add_child(Palette.emblem(&"traveler",25))
 	party = label(crew,15,GOLD)
 	party.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	party.custom_minimum_size.x = 168 if portrait else 149
-	party.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	party.custom_minimum_size.x = 133 if portrait else 149
+	party.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	partner_mark = Palette.emblem(&"beast",22)
 	crew.add_child(partner_mark)
 	partner_mark.hide()
 	health = bar(bottom,Color("#e49a79"),130)
-	camera_help = label(bottom,12,Palette.MUTED)
-	camera_help.text = "G 同行   V 指令   F5 存档"
+	camera_help = hints(bottom,12)
+	camera_help.set_hint("G 同行 · V 指令 · F5 存档")
 	var center := block(Vector4(0.5,1,0.5,1),Vector4(-171,-156,171,-156),Backdrop.CENTER)
+	target_panel = panel_of(center)
+	target_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	target = label(center,19)
 	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	target_hp = bar(center,Color("#e7a766"),300)
-	tip = label(center,15,MINT)
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip = hints(center,14)
+	tip.alignment = FlowContainer.ALIGNMENT_CENTER
 	var notice := block(Vector4(0.5,0,0.5,0),Vector4(-196,228 if portrait else 108,196,228 if portrait else 108),Backdrop.CENTER)
 	toast_panel = notice.get_parent().get_parent() as PanelContainer
 	toast = label(notice,18)
@@ -189,14 +191,21 @@ func build(is_portrait: bool) -> void:
 	# Long notices used to wrap past the panel and print over the target card.
 	toast.max_lines_visible = 2
 	toast.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	toast_hints = hints(notice,15)
+	toast_hints.alignment = FlowContainer.ALIGNMENT_CENTER
+	toast_hints.hide()
 	toast_panel.hide()
-	var status_stack := block(Vector4(1,1,1,1),Vector4(-264,-24,-25,-24),Backdrop.PILL)
-	var status_panel := panel_of(status_stack)
-	status_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	status_panel.hide()
-	status = label(status_stack,13,MINT)
-	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	right_stack = block(Vector4(1,1,1,1),Vector4(-240,-24,-25,-24),Backdrop.PILL)
+	panel_of(right_stack).grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel_of(right_stack).grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	status = label(right_stack,13,MINT)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ride_hints = hints(right_stack,13)
+	right_stack.add_theme_constant_override("separation",6)
+	view.resized.connect(layout_bottom)
+	panel_of(right_stack).resized.connect(layout_bottom)
+	panel_of(party).resized.connect(layout_bottom)
+	target_panel.resized.connect(layout_bottom)
 	make_world_prompt()
 
 func add_field_reticle() -> void:
@@ -248,7 +257,7 @@ func make_landmark() -> void:
 	landmark.offset_top = 17
 	landmark.offset_bottom = 65
 	ornament(landmark,true)
-	area = label(landmark,29,GOLD)
+	area = label(landmark,23,GOLD)
 	area.add_theme_font_override("font",Palette.font(true))
 	area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	area.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -265,9 +274,10 @@ func set_partner(kind: int) -> void:
 		partner_mark.texture = Palette.icon(&"deer" if kind == 1 else &"shell" if kind == 4 else &"beast")
 
 func add_survival_readout() -> void:
-	var readout := block(Vector4(1,1,1,1),Vector4(-266 if portrait else -309,-44,-24,-44),Backdrop.RIGHT)
-	panel_of(readout).grow_vertical = Control.GROW_DIRECTION_BEGIN
-	ornament(panel_of(readout))
+	var readout := VBoxContainer.new()
+	readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_stack.add_child(readout)
+	condition_panel = readout
 	var metrics := row(readout)
 	for id in [&"food",&"energy",&"wound"]:
 		metrics.add_child(Palette.emblem(id,16))
@@ -278,14 +288,11 @@ func add_survival_readout() -> void:
 	weather_mark = Palette.emblem(&"sun",17)
 	climate.add_child(weather_mark)
 	survival = label(climate,13,Palette.MUTED)
-	survival.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	survival.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	survival.custom_minimum_size.x = 149
 	survival.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	survival_detail = label(readout,12,Palette.MUTED)
-	survival_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	survival_detail = hints(readout,12)
 	survival_detail.hide()
-	if portrait:
-		target.get_parent().get_parent().get_parent().offset_top = -247
 
 func set_condition(values: Array[int], climate: String, weather: int, dark: bool, details: String) -> void:
 	if survival == null:
@@ -301,18 +308,24 @@ func set_condition(values: Array[int], climate: String, weather: int, dark: bool
 	if season_detail != emblem_id:
 		season_detail = emblem_id
 		weather_mark.texture = Palette.icon(emblem_id)
-	survival_detail.text = details
+	survival_detail.set_hint(details)
 
-func make_key(parent: Container) -> Label:
-	var cap := PanelContainer.new()
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.add_theme_stylebox_override("panel",Palette.plate(Color("#d9ae6c"),Color(GOLD,0.74),5,5,0))
-	parent.add_child(cap)
-	var key := label(cap,14,INK)
-	key.remove_theme_constant_override("outline_size")
-	key.add_theme_constant_override("outline_size",0)
-	key.remove_theme_color_override("font_shadow_color")
-	return key
+func hints(parent: Control, size: int) -> KeyHints:
+	var node := KeyHints.new()
+	node.font_size = roundi(size*(1.1 if portrait else 1.0))
+	parent.add_child(node)
+	return node
+
+func layout_bottom() -> void:
+	var side := maxf(panel_of(party).size.x,panel_of(right_stack).size.x)
+	var narrow := view.size.x < target_panel.size.x+2.0*(side+41.0)
+	var foot := 105.0
+	if narrow:
+		if panel_of(party).visible:
+			foot = maxf(foot,panel_of(party).size.y+43.0)
+		if panel_of(right_stack).visible:
+			foot = maxf(foot,panel_of(right_stack).size.y+43.0)
+	target_panel.offset_bottom = -foot
 
 func make_world_prompt() -> void:
 	world_prompt = PanelContainer.new()
@@ -320,7 +333,7 @@ func make_world_prompt() -> void:
 	world_prompt.add_theme_stylebox_override("panel",Palette.plate(Color(INK,0.87),Color(GOLD,0.86),16,10,5))
 	view.add_child(world_prompt)
 	var line := row(world_prompt)
-	prompt_key = make_key(line)
+	prompt_key = KeyHints.keycap(line,14 if not portrait else 16)
 	prompt_caption = label(line,14)
 	var pointer := Polygon2D.new()
 	pointer.color = Color(GOLD,0.80)
@@ -329,35 +342,94 @@ func make_world_prompt() -> void:
 	world_prompt.resized.connect(func() -> void: pointer.position = Vector2(world_prompt.size.x*0.5,world_prompt.size.y))
 	world_prompt.hide()
 
-func position_prompt(camera: Camera3D, at: Vector3, key: String, title: String) -> void:
-	if not is_instance_valid(camera) or promo or state == &"bond" or camera.is_position_behind(at):
-		world_prompt.hide()
-		return
-	var screen := camera.unproject_position(at)
-	var bounds := get_viewport().get_visible_rect().grow(-15.0)
-	if not bounds.has_point(screen):
+func position_prompt(camera: Camera3D, at: Vector3, key: String, title: String, ritual := false) -> void:
+	if not is_instance_valid(camera) or promo or (state == &"bond" and not ritual):
 		world_prompt.hide()
 		return
 	if prompt_key.text != key or prompt_caption.text != title:
 		prompt_key.text = key
+		prompt_key.get_parent().visible = not key.is_empty()
 		prompt_caption.text = title
 		world_prompt.reset_size()
-	var point := screen-Vector2(world_prompt.size.x*0.5,world_prompt.size.y+8.0)
-	world_prompt.position = Vector2(clampf(point.x,bounds.position.x,maxf(bounds.position.x,bounds.end.x-world_prompt.size.x)),maxf(point.y,bounds.position.y)).round()
-	world_prompt.show()
+	var screen := camera.unproject_position(at) if not camera.is_position_behind(at) else Vector2.INF
+	if ritual and not view.get_rect().grow(-20.0).has_point(screen):
+		screen = Vector2(view.size.x*0.5,view.size.y*0.68)
+	var position := clear_prompt_position(screen,world_prompt.size)
+	world_prompt.visible = position.is_finite()
+	if world_prompt.visible:
+		world_prompt.position = position
+
+func clear_prompt_position(screen: Vector2, size: Vector2) -> Vector2:
+	var bounds := view.get_rect().grow(-16.0)
+	if not bounds.grow(12.0).has_point(screen):
+		return Vector2.INF
+	var x := clampf(screen.x-size.x/2.0,bounds.position.x,bounds.end.x-size.x)
+	for y in [screen.y-size.y-12.0,screen.y+15.0,screen.y-size.y-54.0,bounds.get_center().y]:
+		for left in [x,clampf(x-size.x*0.58,bounds.position.x,bounds.end.x-size.x),clampf(x+size.x*0.58,bounds.position.x,bounds.end.x-size.x)]:
+			var rect := Rect2(Vector2(left,y).round(),size)
+			if bounds.encloses(rect) and not overlaps_hud(rect):
+				return rect.position
+	return Vector2.INF
+
+func overlaps_hud(rect: Rect2) -> bool:
+	for panel in [route_panel,landmark,resources_strip,panel_of(party),target_panel,toast_panel,panel_of(right_stack)]:
+		if panel.visible and rect.intersects(panel.get_rect().grow(7.0)):
+			return true
+	return false
+
+func place_landmark_signs(camera: Camera3D, signs: Array[Node3D]) -> void:
+	for sign in landmark_marks.keys():
+		if not is_instance_valid(sign) or not signs.has(sign):
+			landmark_marks[sign].queue_free()
+			landmark_marks.erase(sign)
+	if signs.size() != landmark_marks.size():
+		for sign in signs:
+			if landmark_marks.has(sign):
+				continue
+			var mark := label(view,14,GOLD)
+			mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			mark.add_theme_color_override("font_color",sign.get_meta(&"tint",GOLD))
+			mark.hide()
+			landmark_marks[sign] = mark
+	var placed: Array[Rect2] = []
+	for sign in signs:
+		var mark: Label = landmark_marks[sign]
+		mark.hide()
+		var at := sign.global_position
+		var distance := camera.global_position.distance_to(at)
+		if not sign.visible or promo or state in [&"combat",&"bond"] or distance > 28.0 or distance < 3.5 or camera.is_position_behind(at):
+			continue
+		mark.text = str(sign.get_meta(&"caption"))
+		if landmark.visible and mark.text == area.text:
+			continue
+		mark.reset_size()
+		var center := camera.unproject_position(at)
+		var rect := Rect2(center-mark.size*0.5,mark.size)
+		if not view.get_rect().grow(-22.0).encloses(rect) or overlaps_hud(rect) or (world_prompt.visible and rect.intersects(world_prompt.get_rect().grow(10.0))):
+			continue
+		var collides := false
+		for other in placed:
+			if rect.intersects(other.grow(8.0)):
+				collides = true
+				break
+		if not collides:
+			mark.position = rect.position.round()
+			mark.modulate.a = smoothstep(3.5,6.5,distance)*(1.0-smoothstep(18.0,28.0,distance))
+			mark.show()
+			placed.append(rect)
 
 func show_toast(message: String) -> void:
 	toast.text = message
+	var has_keys := toast_hints.pattern.search(message) != null
+	toast.visible = not has_keys
+	toast_hints.set_hint(message if has_keys else "",CREAM)
 	# The bond card owns the top strip during its beat. Mount and discovery
 	# toasts land right after a bond and used to print over the card title.
 	toast_panel.visible = not message.is_empty() and state != &"bond"
 
 func show_lesson(action: String, completed: int, total: int) -> void:
 	lesson_active = total > 0
-	lesson_key.get_parent().hide()
-	lesson_controls.get_parent().visible = lesson_active
-	lesson_controls.text = action
-	lesson_controls.visible = lesson_active and not action.is_empty()
+	lesson_controls.set_hint(action if lesson_active else "")
 	lesson_progress.visible = lesson_active and completed > 0
 	lesson_caption.visible = lesson_active
 	if lesson_active:
@@ -369,25 +441,16 @@ func show_opening(action: String) -> void:
 	lesson_active = not action.is_empty()
 	lesson_caption.visible = lesson_active
 	lesson_caption_text.text = "初入山海"
-	var key := action.get_slice(" ",0)
-	var has_key := key in ["WASD","C","I","J","Z","E","T","R"]
-	lesson_key.get_parent().visible = has_key
-	lesson_key.text = key if has_key else ""
-	lesson_controls.text = action.substr(key.length()+1) if has_key else action
-	lesson_controls.visible = lesson_active
-	lesson_controls.get_parent().visible = lesson_active
+	lesson_controls.set_hint(action)
 	lesson_progress.hide()
 
 func show_target(title: String, help: String, ratio: float, warning := false) -> void:
 	target.text = title
-	tip.text = help
 	var tint := ALERT if warning else GOLD if help.begins_with("E ") else MINT
-	if tint != target_tint:
-		target_tint = tint
-		tip.add_theme_color_override("font_color",tint)
+	tip.set_hint(help,tint)
 	target_hp.visible = ratio >= 0.0
 	target_hp.value = ratio*100
-	target.get_parent().get_parent().get_parent().visible = not title.is_empty()
+	target_panel.visible = not title.is_empty()
 
 func reveal() -> void:
 	reveal_time = 8.0
@@ -403,8 +466,10 @@ func panel_of(node: Control) -> PanelContainer:
 		ancestor = ancestor.get_parent()
 	return null
 
-func carries_prompt() -> bool:
-	return status.text.contains("R  ") or status.text.contains("鞍中")
+func set_mount_controls(skill: String, mount: String, boarding: String, progress := "") -> void:
+	ride_hints.set_hint("F "+skill+("   R "+mount if not mount.is_empty() else "") if not skill.is_empty() else "")
+	status.text = boarding
+	journey_summary = progress
 
 func update_context(delta: float, danger: bool, strained: bool, riding: bool, tracking: bool) -> void:
 	reveal_time = maxf(0.0,reveal_time-delta)
@@ -436,31 +501,33 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 	health.visible = revealed or fighting or riding or health.value < health.max_value*0.7
 	party.visible = revealed or fighting or riding or state == &"camp"
 	party.get_parent().visible = party.visible
-	camera_help.visible = revealed
+	camera_help.visible = revealed or (state == &"camp" and not lesson_active)
 	panel_of(party).visible = health.visible or party.visible or camera_help.visible
 	resources_strip.visible = revealed or state in [&"camp",&"bond"]
 	route_panel.visible = show_route and state != &"bond" and (goal_display.visible or waypoint.visible or lesson_active)
 	landmark.visible = (revealed or tracking or landmark_time > 0.0) and state != &"bond" and not area.text.is_empty()
 	landmark.modulate.a = 1.0 if revealed or tracking else minf(smoothstep(0.0,0.88,landmark_time),smoothstep(0.0,0.40,4.4-landmark_time+maxf(delta,0.11)))
-	panel_of(status).visible = state != &"bond" and (revealed or riding or carries_prompt()) and not status.text.is_empty()
-	if survival != null:
-		# Numbers about food, wound and weather are background, not a fighting interface,
-		# and the bond beat already puts a name card on the same screen.
-		panel_of(survival).visible = (revealed or fighting or strained or state == &"camp") \
-			and state != &"combat" and state != &"bond"
-		survival_detail.visible = revealed and not survival_detail.text.is_empty()
+	if status.text.is_empty() and revealed:
+		status.text = journey_summary
+	var show_mount := state != &"bond" and (revealed or riding or state == &"combat" or not status.text.is_empty() or ride_hints.previous.contains("R "))
+	ride_hints.visible = show_mount and not ride_hints.previous.is_empty()
+	status.visible = state != &"bond" and not status.text.is_empty()
+	if condition_panel != null:
+		condition_panel.visible = state != &"bond" and (revealed or state != &"combat" and (strained or state == &"camp"))
+		survival_detail.visible = revealed and not survival_detail.previous.is_empty()
+	panel_of(right_stack).visible = status.visible or ride_hints.visible or (condition_panel != null and condition_panel.visible)
+	layout_bottom()
 	if promo:
 		route_panel.hide()
 		landmark.hide()
 		resources_strip.hide()
 		world_prompt.hide()
+
 		panel_of(party).hide()
 		panel_of(toast).hide()
 		panel_of(status).hide()
 		if field_reticle != null:
 			field_reticle.hide()
-		if survival != null:
-			panel_of(survival).hide()
 	elif state == &"bond":
 		# The bond card owns the top strip during its beat. The discovery toast,
 		# the target card and the objective banner all used to print over it.
@@ -471,3 +538,15 @@ func update_context(delta: float, danger: bool, strained: bool, riding: bool, tr
 		route_panel.hide()
 		landmark.hide()
 		world_prompt.hide()
+
+func set_status_shortcuts(has_partner: bool, practice: bool, has_inventory: bool) -> void:
+	var shortcuts := "F1 状态"
+	if has_inventory:
+		shortcuts += " · I 行囊"
+	if has_partner:
+		shortcuts += " · G 同行 · V 指令"
+	elif practice:
+		shortcuts += " · Q 唤伙伴"
+	if not practice:
+		shortcuts += " · F5 存档"
+	camera_help.set_hint(shortcuts)

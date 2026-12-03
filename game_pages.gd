@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const KeyHints = preload("res://ui/key_hints.gd")
+
 signal action_requested(action: StringName)
 signal volume_changed(value: float)
 signal fullscreen_changed(enabled: bool)
@@ -177,18 +179,18 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			header(body,"操作指南","键盘与鼠标")
 			for item in GUIDE:
 				text(body,item[0],17,BRASS)
-				text(body,item[1],17,PAPER)
-			text(body,"F1 展开状态 · F2 显隐开篇提示",16,BRASS)
+				key_hints(body,item[1])
+			key_hints(body,"F1 展开状态 · F2 显隐开篇提示")
 			button(body,"专项试战 · 裂碑狰",&"practice")
 			if bool(data.get("world_life",false)):
 				text(body,"旅行与生存",17,BRASS)
-				text(body,"C 采集，I 行囊，X 进食，L 行灯。到驿火或营地休息，打开旅行手记查看足迹。",17,PAPER)
+				key_hints(body,"C 采集，I 行囊，X 进食，L 行灯。到驿火或营地休息，打开旅行手记查看足迹。")
 				if data.get("tactics") != null:
-					text(body,"B 换武器，J 杖击或投石，H 按住格挡，Z 观察。",17,PAPER)
+					key_hints(body,"B 换武器，J 杖击或投石，H 按住格挡，Z 观察。")
 				if data.get("habitat") != null:
-					text(body,"O 装备，K 建设，M 旅行手记。靠近铺盖、手作台、土炉或储箱按 E。",17,PAPER)
+					key_hints(body,"O 装备，K 建设，M 旅行手记。靠近铺盖、手作台、土炉或储箱按 E。")
 				elif data.get("frontier") != null:
-					text(body,"I → 工坊。持带枪头的行杖按 U，持藤索按 Y 切换铁弹。",17,PAPER)
+					key_hints(body,"I → 工坊。持带枪头的行杖按 U，持藤索按 Y 切换铁弹。")
 			button(body,"返回",&"back",true)
 		&"journal":
 			header(body,"异兽图鉴",String(data.get("progress","")))
@@ -365,7 +367,7 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 					button(body,("已持用 " if field.weapon == gear else "装备 ")+equipment[gear],StringName("station_equip_"+gear))
 				elif life.gear.has(gear):
 					text(body,({"bracer":"防具","cloak":"外衣"}.get(gear,"工具"))+"　"+equipment[gear],17,PAPER)
-			text(body,"B 换武 · H 防守 · U 突刺 · Y 更换藤索弹药",15,SUBTLE)
+			key_hints(body,"B 换武 · H 防守 · U 突刺 · Y 更换藤索弹药")
 			valley_nav(body)
 		&"construction":
 			header(body,"营地建设","在安全缓坡扎营，建成后靠近工位按 E。")
@@ -752,3 +754,9 @@ func button(body: Container, value: String, key: StringName, primary := false) -
 
 func card(fill: Color, edge: Color, padding: int) -> StyleBoxFlat:
 	return Palette.plate(fill,edge,7,padding+3,roundi(padding*0.73))
+
+func key_hints(parent: Control, content: String) -> void:
+	var line := KeyHints.new()
+	line.font_size = 16
+	parent.add_child(line)
+	line.set_hint(content,PAPER)

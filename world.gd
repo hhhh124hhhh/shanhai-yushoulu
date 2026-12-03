@@ -77,6 +77,7 @@ var player: Traveler
 var hud: Hud
 var pages: Pages
 var camera: Camera3D
+var landmark_signs: Array[Node3D] = []
 var showcase: Demo
 var combat: Combat
 var beasts: Array[Beast] = []
@@ -260,6 +261,7 @@ func _ready() -> void:
 	Routes.build(self)
 	if journey != null:
 		journey.build(self)
+		landmark_signs.append_array(journey.signs)
 		expedition = Expedition.new()
 		expedition.build(self)
 		environment_art = EnvironmentArt.new()
@@ -560,13 +562,11 @@ func _notification(what: int) -> void:
 func _process(_delta: float) -> void:
 	if title_scene != null:
 		title_scene.tick(self,_delta)
-	if not playtest.ai_run.is_empty():
-		playtest.observe_ai(self)
 	if not game_audio.music.is_empty() and is_instance_valid(player):
 		update_soundscape(_delta)
+	if not playtest.ai_run.is_empty():
+		playtest.observe_ai(self)
 
-func _physics_process(delta: float) -> void:
-	var recorded_direction := life_showcase.update(self,delta) if life_showcase != null else Vector3.ZERO
 func update_soundscape(delta: float) -> void:
 	audio_workshop_time = maxf(0.0, audio_workshop_time - delta)
 	var at := player.position
@@ -613,6 +613,8 @@ func audio_cue(page: StringName, darkness: float, wet: bool) -> String:
 		return "night"
 	return "heights" if region_at_player() in [2, 4, 6] else "valley"
 
+func _physics_process(delta: float) -> void:
+	var recorded_direction := life_showcase.update(self,delta) if life_showcase != null else Vector3.ZERO
 	if menu_capture:
 		advance_menu_capture(delta)
 	if not is_instance_valid(player) or paused:
@@ -1772,10 +1774,10 @@ func gain_xp(species: int, amount: int) -> void:
 	while record.xp >= record.level*3:
 		record.xp -= record.level*3
 		record.level += 1
-	playtest.emit("growth",{"species":species,"xp_added":amount,"xp":record.xp,"level":record.level,"level_before":before,"bond":record.bond})
-
 	if record.level > before:
 		game_audio.play_accent("growth")
+	playtest.emit("growth",{"species":species,"xp_added":amount,"xp":record.xp,"level":record.level,"level_before":before,"bond":record.bond})
+
 func dodge() -> void:
 	if dodge_cd > 0 or boarding() or combat.guardian.hero_stun > 0.0:
 		playtest.emit("dodge_result",{"status":"blocked","reason":"cooldown" if dodge_cd > 0 else ("boarding" if boarding() else "stunned")})
@@ -1882,16 +1884,23 @@ func update_hud(delta := 0.0) -> void:
 		hud.show_opening("")
 	hud.health.value = hp
 	hud.set_partner(active)
-	if portrait and active < 0 and not practice:
-		hud.party.text = "旅人 · 无伙伴"
-	hud.party.text = ("旅人单挑    /    Q 唤伙伴" if practice else "旅人    /    尚无异兽伙伴") if active < 0 else "%s   Lv.%d   羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
-	hud.status.text = "驿火 %d / 7" % seals.size()
+	if active < 0:
+		hud.party.text = "旅人 · 尚无异兽伙伴"
+	else:
+		hud.party.text = "%s  Lv.%d\n羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
+	var skill_caption := ""
+	var mount_caption := ""
+	var saddle_status := ""
 	if active >= 0:
-		hud.status.text = ("F  %s   %.1f 秒" % [SKILLS[active],skill_cd]) if skill_cd > 0.0 else "F  %s" % SKILLS[active]
+		skill_caption = SKILLS[active]
+		if skill_cd > 0.0:
+			skill_caption += " · %d 秒" % ceili(skill_cd)
 		if boarding():
-			hud.status.text += "   ·   上鞍中" if board_up else "   ·   下鞍中"
+			saddle_status = "正在上鞍" if board_up else "正在下鞍"
 		elif journey == null or not boarding_plan(not mounted).has("problem"):
-			hud.status.text += "     R  %s" % ("下鞍" if mounted else "上鞍")
+			mount_caption = "下鞍" if mounted else "上鞍"
+	hud.set_mount_controls(skill_caption,mount_caption,saddle_status,"驿火 %d / 7" % seals.size() if active < 0 else "")
+	hud.set_status_shortcuts(active >= 0,practice,life != null)
 	var close_target := is_instance_valid(target) and L.grounded(player.position).distance_to(target.position) < 5.0
 	var focus := Interactions.choose(self)
 	var verb: StringName = focus.get("verb",&"")
@@ -1945,11 +1954,20 @@ func update_hud(delta := 0.0) -> void:
 		var danger := tactical_camera() or life.threatened(self) or is_instance_valid(imminent_threat)
 		hud.set_state(hud_state(verb,danger))
 		hud.update_context(delta,danger,strained,mounted,studies.tracked >= 0)
-		habitat.update_prompt(focus)
+		if contract != null and contract.active():
+			hud.position_prompt(camera,contract.circle.global_position+Vector3.UP*1.86,contract.hint_key,contract.hint_caption,true)
+		else:
+			habitat.update_prompt(focus)
 	else:
 		var fighting := tactical_camera()
 		hud.set_state(&"combat" if fighting else &"travel")
 		hud.update_context(delta,fighting,false,mounted,false)
+		var stock := life.nearby_resource(player.position) if life != null else {}
+		if stock.is_empty() or fighting or mounted:
+			hud.world_prompt.hide()
+		else:
+			hud.position_prompt(camera,stock.at+Vector3.UP*0.55,"C",Life.MATERIALS[stock.kind])
+	hud.place_landmark_signs(camera,landmark_signs)
 
 # Which moment the traveler is in, so the panels can answer that instead of only
 # "a fight is happening". Order matters: the bond beat and a live threat outrank
@@ -2037,6 +2055,8 @@ func roster_action(action: StringName) -> void:
 	pages.feedback(message)
 
 func open_page(name: StringName) -> void:
+	if name == &"title":
+		audio_title_family = true
 	if name == &"title" and title_scene == null and not practice:
 		title_scene = TitleScene.new()
 		title_scene.build(self)
@@ -2044,6 +2064,8 @@ func open_page(name: StringName) -> void:
 		tactics.stop_guard()
 	playtest.emit("page",{"from":str(pages.current),"page":str(name)})
 	if name == &"complete":
+		if pages.current != &"complete":
+			game_audio.play_accent("chapter")
 		playtest.end_play("complete")
 	paused = true
 	page_elapsed = 0.0
@@ -2055,8 +2077,6 @@ func open_page(name: StringName) -> void:
 	var notes: Array[String] = []
 	if journey != null:
 		for index in journey.trail_notes:
-	if name == &"title":
-		audio_title_family = true
 			notes.append(Journey.TRACE_NAMES[index])
 	pages.display(name,{
 		"saved":has_saved, "practice":practice, "region":hud.area.text if not hud.area.text.is_empty() else L.REGIONS[checkpoint],
@@ -2064,8 +2084,6 @@ func open_page(name: StringName) -> void:
 		"opening_hidden":opening != null and opening.hidden,
 		"checkpoint":L.REGIONS[checkpoint], "progress":"已点亮 %d / 7 处驿火 · 已结契 %d / 6 种异兽" % [seals.size(),party.size()],
 		"revisit":revisit_lines(),
-		if pages.current != &"complete":
-			game_audio.play_accent("chapter")
 		"volume":master_volume, "fullscreen":fullscreen, "discovered":discovered, "traces":notes, "finale":seals.has(6),
 		"roster":roster_data() if name == &"roster" else {},
 		"life":life if name in [&"life",&"trail",&"equipment",&"construction",&"craft",&"site_bench",&"site_fire",&"site_bed",&"site_kiln",&"site_box"] else null, "world_life":life != null,
@@ -2100,6 +2118,7 @@ func revisit_lines() -> Array[String]:
 func page_action(action: StringName) -> void:
 	if preparing_camera:
 		return
+	game_audio.play_ui("ui", tones.get("grip"))
 	playtest.emit("page_action",{"action":str(action),"page":str(pages.current)})
 	if pages.current == &"roster" and String(action).begins_with("roster_"):
 		roster_action(action)
@@ -2118,7 +2137,6 @@ func page_action(action: StringName) -> void:
 	match action:
 		&"opening_hints":
 			toggle_opening_hints()
-	game_audio.play_ui("ui", tones.get("grip"))
 			open_page(&"pause")
 		&"life", &"trail", &"equipment", &"craft", &"construction": open_page(action)
 		&"create_cancel": cancel_creator()
@@ -2174,6 +2192,7 @@ func page_action(action: StringName) -> void:
 				pages.feedback("保存失败，旅程仍在运行。")
 
 func resume_play() -> void:
+	audio_title_family = false
 	if preparing_camera:
 		return
 	if title_scene != null:
@@ -2192,7 +2211,6 @@ func resume_play() -> void:
 	playtest_resume_pending = false
 	playtest.emit("play_resume",{"from":str(pages.current)})
 	pages.dismiss()
-	audio_title_family = false
 	paused = false
 	hud.view.visible = not cinematic
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
@@ -2559,8 +2577,8 @@ func ai_public_screen() -> Dictionary:
 	if not hud.view.is_visible_in_tree():
 		return view
 	view.hud = {"region":hud.area.text,"objective":hud.objective.text,"waypoint":hud.waypoint.text,
-		"resources":hud.resources.text,"party":hud.party.text,"status":hud.status.text,
-		"notice":hud.toast.text if hud.toast.is_visible_in_tree() else "",
+		"resources":hud.resources.text,"party":hud.party.text,"status":hud.ride_hints.text if hud.ride_hints.is_visible_in_tree() else hud.status.text,
+		"notice":hud.toast.text if hud.toast_panel.is_visible_in_tree() else "",
 		"target":hud.target.text if hud.target.is_visible_in_tree() else "",
 		"hint":hud.tip.text if hud.tip.is_visible_in_tree() else "",
 		"hp":hud.health.value,"hp_max":hud.health.max_value}

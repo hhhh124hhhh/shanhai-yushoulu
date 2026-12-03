@@ -32,6 +32,8 @@ var fox_mesh: MeshInstance3D
 var fox_material: ShaderMaterial
 var fox_original: Material
 var fox_blend := 0.0
+var wild_fox_fade := {}
+var wild_fox_cut_frames := 0
 var last_fox_depth := 0.0
 var shoulder := 0.0
 var zone_lift := 0.0
@@ -181,6 +183,9 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var fight: bool = world.tactical_camera() or (world.life != null and world.life.threatened(world))
 	var lookout: Node3D = null
 	var near_actors: Array[Node3D] = []
+	var wild_fox_points := {}
+	var near_first_fox: Node3D
+	var fox_lift := 0.0
 	var bodies: Array[Vector4] = []
 	for actor in world.beasts:
 		var distance_sq: float = actor.position.distance_squared_to(hero)
@@ -190,10 +195,14 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			var radius := float(Space.BODY_RADIUS[actor.kind])+0.26
 			var torso: Vector3 = actor.position+Vector3.UP*(0.72+radius*0.38)
 			bodies.append(Vector4(torso.x,torso.y,torso.z,radius))
-			if world.portrait and actor.kind == 0 and distance_sq < 42.0:
-				var flank: Vector3 = actor.global_basis.z.slide(Vector3.UP).normalized()
-				var tail: Vector3 = actor.position+flank*1.7+Vector3.UP*1.55
-				bodies.append(Vector4(tail.x,tail.y,tail.z,1.15))
+			if actor.kind == 0 and distance_sq < 55.0:
+				if actor.id == 0 and world.opening != null and distance_sq < 21.0:
+					near_first_fox = actor
+					fox_lift = 1.0-smoothstep(2.0,4.55,sqrt(distance_sq))
+				var samples := partner_samples(actor,true)
+				wild_fox_points[actor] = samples
+				for point in samples:
+					bodies.append(Vector4(point.x,point.y,point.z,0.55))
 			if distance_sq < 42.0 and actor.kind in [2,4,5]:
 				var axis: Vector3 = actor.global_basis.z.slide(Vector3.UP).normalized()
 				var flank := torso+axis*0.77
@@ -226,7 +235,7 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var desired := aim
 	var best := INF
 	var best_angle := 0.0
-	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift
+	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift+0.78*fox_lift
 	var camera_orbit := orbit*lerpf(1.0,1.27,ride)
 	for angle: float in ANGLES:
 		if best < 0.18:
@@ -305,6 +314,39 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			select_props(lookout.position+Vector3.UP*1.31,settled,hits,false)
 	var prop_hit := not hits.is_empty()
 	var ally_hit := cut_partner(ally,ally_points,chest,face,boss,settled,hits,delta,instant)
+	var wild_cut := false
+	for actor in wild_fox_points:
+		var mesh: MeshInstance3D = actor.fox.get_node("CandleFoxSkinnedMesh")
+		var depth := wild_cut_depth(wild_fox_points[actor],chest,face,settled)
+		if actor == near_first_fox and (fight or is_instance_valid(world.target) or (world.contract != null and world.contract.active())):
+			# Clip the foreground to the hero's plane. Even between animation samples,
+			# the fox remains opaque on the far side, where it cannot hide the traveler.
+			depth = maxf(depth,(chest-settled).dot((aim-settled).normalized())+0.34)
+		if depth > 0.0 and not wild_fox_fade.has(mesh):
+			var material := ShaderMaterial.new()
+			material.shader = FOX_CUT
+			wild_fox_fade[mesh] = {"original":mesh.material_override,"material":material,"blend":0.82,"depth":depth}
+			mesh.material_override = material
+		if wild_fox_fade.has(mesh) and depth > 0.0:
+			wild_fox_fade[mesh].depth = depth
+			wild_cut = true
+	for mesh in wild_fox_fade.keys():
+		if not is_instance_valid(mesh):
+			wild_fox_fade.erase(mesh)
+			continue
+		var entry: Dictionary = wild_fox_fade[mesh]
+		entry.blend = lerpf(entry.blend,1.0 if entry.depth > 0.0 else 0.0,weight(delta,31.0 if entry.depth > 0.0 else 8.0,instant))
+		var cut_depth: float = absf(entry.depth)
+		entry.depth = -cut_depth
+		if entry.blend < 0.015:
+			if mesh.material_override == entry.material:
+				mesh.material_override = entry.original
+			wild_fox_fade.erase(mesh)
+		else:
+			entry.material.set_shader_parameter("camera_cut_depth",cut_depth)
+			entry.material.set_shader_parameter("camera_cut_strength",entry.blend)
+	if wild_cut and delta > 0.0:
+		wild_fox_cut_frames += 1
 	for actor in near_actors:
 		if actor.position.distance_squared_to(settled) < 30.0 or actor.position.distance_squared_to(hero) < 49.0:
 			cut_actor_parts(actor.camera_parts(),chest,face,chest,settled,hits)
@@ -325,6 +367,19 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 		cut_frames += int(not fading.is_empty() or fox_blend > 0.01)
 	return settled
 
+func wild_cut_depth(points: PackedVector3Array, chest: Vector3, face: Vector3, eye: Vector3) -> float:
+	var direction := (aim-eye).normalized()
+	var hero_depth := (chest-eye).dot(direction)
+	var depth := 0.0
+	for point in points:
+		var projected := (point-eye).dot(direction)
+		if projected > hero_depth-0.18:
+			continue
+		var near_lens := projected > -0.30 and projected < 2.3 and (point-eye-direction*projected).length() < 0.85+maxf(projected,0.0)*0.44
+		if near_lens or obstruction(point,chest,eye,0.77) > 0.08 or obstruction(point,face,eye,0.68) > 0.08:
+			depth = maxf(depth,minf(hero_depth-0.12,projected+0.69))
+	return depth
+
 func weight(delta: float, rate: float, instant: bool) -> float:
 	return 1.0 if instant else 1.0-exp(-delta*rate)
 
@@ -335,18 +390,20 @@ func obstruction(point: Vector3, subject: Vector3, eye: Vector3, radius: float) 
 		return 0.0
 	return maxf(0.0,radius-point.distance_to(eye+ray*maxf(0.0,progress)))
 
-func partner_samples(ally: Node3D) -> PackedVector3Array:
+func partner_samples(ally: Node3D, full_tails := false) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	if ally.kind == 0:
 		var fox: Skeleton3D = ally.fox
 		points.append(fox.to_global(fox.get_bone_global_pose(fox.skull).origin))
 		points.append(fox.to_global(Vector3(0,1.32,0)))
-		for column: int in [0,2,4,6,8]:
+		for column in range(0,fox.tail_joints.size(),1 if full_tails else 2):
 			var tail: Vector3i = fox.tail_joints[column]
 			var mid := fox.get_bone_global_pose(tail.y).origin
 			var tip := fox.get_bone_global_pose(tail.z).origin
 			points.append(fox.to_global(mid))
 			points.append(fox.to_global(mid.lerp(tip,0.67)))
+			if full_tails:
+				points.append(fox.to_global(tip))
 	else:
 		points.append(ally.rig.to_global(Vector3(0,1.42,0)))
 		points.append(ally.head.global_position)
@@ -479,6 +536,7 @@ func apply_visibility(hits: Dictionary, delta: float, instant: bool) -> void:
 			state.alpha = alpha
 
 func report() -> void:
+	print("WILD FOX CAMERA cut_frames=",wild_fox_cut_frames)
 	print("CAMERA OCCUPANCY eye_inside_proxy=%d near_ground=%d tight_large_mount=%d" % [solid_eye_frames,below_ground_frames,tight_ride_frames])
 	print("JOURNEY CAMERA frames=%d compressed=%d terrain=%d props=%d ally=%d fades=%d encounter=%d min=%.3fm" % [
 		camera_frames,compressed_frames,terrain_frames,prop_frames,ally_frames,cut_frames,encounter_frames,min_distance])

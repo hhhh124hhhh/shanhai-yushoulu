@@ -37,7 +37,7 @@ var lanterns: Array[Node3D] = []
 var flags: Array[Node3D] = []
 var deck_root: Node3D
 var departure := false
-var signs: Array[Label3D] = []
+var signs: Array[Node3D] = []
 
 var playtest: PlaytestLog
 
@@ -174,10 +174,13 @@ func glow(parent: Node3D, at: Vector3, size: Vector3, color: Color, energy: floa
 	return mesh
 
 func opening_landmarks() -> void:
-	for raw in [Vector3(-3.5,0,14.5),Vector3(-5.4,0,7.1),Vector3(-8.9,0,-1.8),Vector3(-11.0,0,-9.1),Vector3(-10.1,0,-15.0)]:
+	for raw in [Vector3(-3.5,0,14.5),Vector3(-5.4,0,7.1),Vector3(-7.8,0,1.9),Vector3(-8.9,0,-6.8),Vector3(-10.1,0,-14.6)]:
 		var marker := F.pivot(deck_root,Land.grounded(raw))
 		F.beam(marker,Vector3.ZERO,Vector3.UP*1.20,0.09,0.058,TIMBER,6)
 		lamp(marker,Vector3.UP*1.18,AMBER)
+	# A pair of low stones leaves the fox clearing open and turns the path back toward the arch.
+	for raw in [Vector3(-9.0,0,-11.5),Vector3(-8.4,0,-13.1),Vector3(-7.2,0,-15.1)]:
+		F.oval(deck_root,Land.grounded(raw)+Vector3.UP*0.035,Vector3(0.42,0.12,0.28),STONE.lightened(0.20))
 	for side in [-1.0,1.0]:
 		var post := F.pivot(deck_root,Land.grounded(FORK+Vector3(4.15*side,0,-0.6)))
 		F.beam(post,Vector3.ZERO,Vector3.UP*1.38,0.22,0.15,STONE,6)
@@ -240,18 +243,10 @@ func lamp(parent: Node3D, at: Vector3, color: Color) -> void:
 	lanterns.append(pivot)
 
 func add_sign(at: Vector3, name: String, tint: Color) -> void:
-	var label := Label3D.new()
-	label.text = name
-	label.font_size = 92
-	label.pixel_size = 0.0045
-	label.modulate = tint
-	label.outline_modulate = Color("#252a29")
-	label.outline_size = 22
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_begin = 3.6
-	label.visibility_range_begin_margin = 1.4
-	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	label.position = Land.grounded(at)+Vector3.UP*2.4
+	var label := Marker3D.new()
+	label.set_meta(&"caption",name)
+	label.set_meta(&"tint",tint.lightened(0.23))
+	label.position = Land.grounded(at)+Vector3.UP*2.2
 	label.visible = false
 	deck_root.add_child(label)
 	flag(Land.grounded(at),tint)

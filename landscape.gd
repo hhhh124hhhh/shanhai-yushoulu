@@ -1079,18 +1079,12 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	light.omni_range = 7
 	light.light_energy = 0.56
 	orb.add_child(light)
-	var label := Label3D.new()
-	label.text = REGIONS[i]
-	label.font_size = 96
-	label.pixel_size = 0.0066
-	label.modulate = Color("#fff0c7")
-	label.outline_size = 20
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_begin = 16.0
-	label.visibility_range_begin_margin = 1.6
-	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	var label := Marker3D.new()
+	label.set_meta(&"caption",REGIONS[i])
+	label.set_meta(&"route_sign",true)
 	p.add_child(label)
-	label.position.y = top+1.1
+	label.position.y = top+0.89
+	root.landmark_signs.append(label)
 	if battle_roof:
 		Art.place(p,"post_roof",Vector3.UP*(top-1.08),Vector3(1.34,0.52,0.62))
 		root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.17,0.50,1.08)),at+Vector3.UP*(top+0.85)),false,true)

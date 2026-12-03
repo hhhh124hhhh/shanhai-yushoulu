@@ -18,7 +18,8 @@ var circle: Node3D
 var threads: Node3D
 var slip: Node3D
 var tablet: Node3D
-var sign: Label3D
+var hint_key := ""
+var hint_caption := ""
 var original_rotation := 0.0
 var sounded := false
 
@@ -68,14 +69,8 @@ func begin(target: Beast, fine: bool) -> void:
 			var point := direction*1.28
 			Form.beam(threads,point,point*0.77+Vector3.UP*1.06,0.022,0.012,tint,5)
 			Form.beam(threads,point*0.77+Vector3.UP*1.06,point*0.46+Vector3.UP*1.72,0.012,0.02,tint,5)
-	sign = Label3D.new()
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.no_depth_test = true
-	sign.font_size = 42
-	sign.pixel_size = 0.0035
-	sign.modulate = tint
-	circle.add_child(sign)
-	sign.position.y = 2.22
+	hint_key = ""
+	hint_caption = "落印"
 	slip = Form.pivot(host,host.player.position+Vector3.UP*1.13)
 	tablet = Items.model(slip,"jade_seal" if jade else "seal")
 	tablet.scale *= 0.28
@@ -124,12 +119,14 @@ func tick(delta: float) -> void:
 	tablet.rotation.y += delta*5.4
 	enemy.rotation.y = original_rotation+sin(age*(15.0+enemy.kind))*0.18*sin(clampf(age/DURATION,0,1)*PI)
 	if age >= ANSWER_FROM and age <= ANSWER_TO and not answered:
-		sign.text = "E  合印  ·  %d%% → %d%%" % [roundi(opening_chance*100),roundi(minf(1.0,opening_chance+0.28)*100)]
+		hint_key = "E"
+		hint_caption = "合印  ·  %d%% → %d%%" % [roundi(opening_chance*100),roundi(minf(1.0,opening_chance+0.28)*100)]
 		if not sounded:
 			sounded = true
 			host.play_sound("ward_ping",enemy.position)
 	else:
-		sign.text = "灵纹已合" if answered else ("落印" if age < ANSWER_FROM else "结纹")
+		hint_key = ""
+		hint_caption = "灵纹已合" if answered else ("落印" if age < ANSWER_FROM else "结纹")
 	if age >= DURATION:
 		var resolved := enemy
 		var boost := 0.28 if answered else 0.0

@@ -2,13 +2,13 @@
 
 《山海驭兽录》是一款以《山海经》为母源的第三人称 3D 单机驭兽冒险。旅程从驿火渡出发，经过青丘雾谷、丹穴火林与鉴湖泽台，抵达建木天门，包含七处可存档驿火与六种异兽。异兽有各自的感知、活动范围与可读攻击信号，狩猎需要观察、走位并抓住收势。V0.8 不增加新章节，集中修复异兽就位、结契反馈与文字可读性。
 
-当前版本为 V0.9.4。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。V0.9.3 的制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
+当前版本为 V0.9.5。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。V0.9.3 的制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
 
 ## 开始游玩
 
-解压 Windows 发行包，双击 `Shanhai-0.9.4.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
+解压 Windows 发行包，双击 `Shanhai-0.9.5.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
 
-V0.9.4 继续读取 V0.9.2 和 V0.9.3 的旅程存档，并写入原有文件 `journey-world-v08.json`（默认位于 `%APPDATA%\Godot\app_userdata\山海驭兽录\`）。青玉契印与挣脱记录随旅程保存。
+V0.9.5 继续读取 V0.9.2 至 V0.9.4 的旅程存档，并写入原有文件 `journey-world-v08.json`（默认位于 `%APPDATA%\Godot\app_userdata\山海驭兽录\`）。青玉契印与挣脱记录随旅程保存。
 
 | 操作 | 按键 |
 | --- | --- |
@@ -40,12 +40,12 @@ V0.9.4 继续读取 V0.9.2 和 V0.9.3 的旅程存档，并写入原有文件 `j
 
 ## 录制实机
 
-在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用；`-Game` 指向解压后的 V0.9.4 可执行文件。结束录制时在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
+在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用；`-Game` 指向解压后的 V0.9.5 可执行文件。结束录制时在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.4.exe" -Output Shanhai-gameplay.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.4.exe" -Studies -Output Shanhai-studies.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.4.exe" -MenuShowcase -Output Shanhai-showcase.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.5.exe" -Output Shanhai-gameplay.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.5.exe" -Studies -Output Shanhai-studies.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.5.exe" -MenuShowcase -Output Shanhai-showcase.mp4
 ```
 
 可选开关：`-Showcase`、`-MenuShowcase`、`-Portrait`、`-Expansion`、`-Studies`。

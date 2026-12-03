@@ -40,8 +40,8 @@ func _run() -> void:
 	else:
 		await ticks(16)
 		if DisplayServer.get_name() != "headless":
-			var lesson: Label = game.hud.lesson_controls
-			if not check(lesson.size.x >= 120.0 and lesson.size.y <= 72.0,"opening prompt fits its horizontal controls row"):
+			var lesson: Control = game.hud.lesson_controls
+			if not check(lesson.size.x >= 120.0 and lesson.size.y <= 105.0,"opening prompt fits its horizontal controls row"):
 				await report()
 				return
 	await glide(Vector3(0,0,11.1),1.25,40)
@@ -71,6 +71,8 @@ func _run() -> void:
 	if not check(await board(),"the bonded fox accepts a saddle"):
 		await report()
 		return
+	if filming:
+		await key(KEY_F1)
 	await ticks(42)
 	await glide(Vector3(-6,0,-14.5),1.15,48)
 	await glide(Vector3(-6,0,-22.5),1.1,55)
@@ -87,6 +89,7 @@ func _run() -> void:
 		var reloaded := await pick(&"continue")
 		check(reloaded and game.opening.departed and not game.opening.hidden and game.party.has(0),
 			"Continue restores the completed opening and bonded companion")
+	game.framing.report()
 	print("OPENING METRIC ",JSON.stringify({"seconds":(Engine.get_physics_frames()-frame_start)/60.0,
 		"hp":game.hp,"fox":game.party.has(0),"mounted_at_end":game.mounted,"departed":game.opening.departed}))
 	await report()
