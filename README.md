@@ -14,7 +14,7 @@
 - **实时战斗：** 结合近战、远程攻击、闪避及伙伴技能，根据不同敌人的特点选择战术。
 - **动态世界：** 通过昼夜、天气、生存状态和资源需求的变化，让探索、成长与战斗相互驱动。
 
-当前版本为 V0.9.5。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。V0.9.3 的制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
+当前版本为 V1.0。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
 
 ## 创作过程与 AI 创新
 
@@ -24,9 +24,9 @@
 
 ## 开始游玩
 
-解压 Windows 发行包，双击 `Shanhai-0.9.5.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
+从 [Releases](https://github.com/hhhh124hhhh/shanhai-yushoulu/releases/latest) 下载 Windows 发行包，解压后双击 `Shanhai.exe`。使用 Godot 4.7.1 打开 `project.godot` 并按 F5，也可以运行源码。游戏完全离线。
 
-V0.9.5 继续读取 V0.9.2 至 V0.9.4 的旅程存档，并写入原有文件 `journey-world-v08.json`（默认位于 `%APPDATA%\Godot\app_userdata\山海驭兽录\`）。青玉契印与挣脱记录随旅程保存。
+V1.0 继续读取 V0.9.2 至 V0.9.5 的旅程存档，并写入原有文件 `journey-world-v08.json`（默认位于 `%APPDATA%\Godot\app_userdata\山海驭兽录\`）。青玉契印与挣脱记录随旅程保存。
 
 | 操作 | 按键 |
 | --- | --- |
@@ -58,12 +58,12 @@ V0.9.5 继续读取 V0.9.2 至 V0.9.4 的旅程存档，并写入原有文件 `j
 
 ## 录制实机
 
-在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用；`-Game` 指向解压后的 V0.9.5 可执行文件。结束录制时在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
+在项目根目录运行下列命令。FFmpeg 须能从 PATH 调用；`-Game` 指向解压后的 `Shanhai.exe`。结束录制时在手札中选择「存档并退出」，脚本会输出可分享的 MP4。自动演示走游戏原有的动作与场景逻辑，并使用独立存档。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.5.exe" -Output Shanhai-gameplay.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.5.exe" -Studies -Output Shanhai-studies.mp4
-powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai-0.9.5.exe" -MenuShowcase -Output Shanhai-showcase.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai.exe" -Output Shanhai-gameplay.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai.exe" -Studies -Output Shanhai-studies.mp4
+powershell -ExecutionPolicy Bypass -File .\scripts\record.ps1 -Game ".\Shanhai.exe" -MenuShowcase -Output Shanhai-showcase.mp4
 ```
 
 可选开关：`-Showcase`、`-MenuShowcase`、`-Portrait`、`-Expansion`、`-Studies`。
