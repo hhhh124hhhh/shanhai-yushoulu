@@ -4,6 +4,7 @@ const F = preload("res://forms.gd")
 const Motion = preload("res://combat_motion.gd")
 const Steps = preload("res://ground_steps.gd")
 const Rig = preload("res://traveler_rig.gd")
+const Appearance = preload("res://traveler_appearance.gd")
 const STAFF_LENGTH := 1.43
 const STAFF_WINDUP := 0.18
 const STAFF_CONTACT_END := 0.33
@@ -45,6 +46,7 @@ var last_evade := 0.0
 var footfalls := 0
 var face_mesh: MeshInstance3D
 var hair_mesh: MeshInstance3D
+var hanging_hair: Array[MeshInstance3D] = []
 var hat: Node3D
 var eyes: Array[MeshInstance3D] = []
 var cloak: MeshInstance3D
@@ -69,6 +71,11 @@ func build() -> void:
 	head_control = F.pivot(upper,Vector3(0,1.50,0))
 	face_mesh = F.oval(head_control,Vector3(0,0.15,-0.03),Vector3(0.172,0.216,0.158),face)
 	hair_mesh = F.oval(head_control,Vector3(0,0.28,0.03),Vector3(0.184,0.156,0.169),ink)
+	for side: float in [-1.0,1.0]:
+		var lock := F.oval(head_control,Vector3(side*.139,.182,.058),Vector3(.060,.155,.089),ink)
+		lock.rotation.z = side*-.19
+		lock.hide()
+		hanging_hair.append(lock)
 	hat = F.pivot(head_control,Vector3.ZERO)
 	cloak = F.oval(upper,Vector3(0,1.06,0.25),Vector3(0.35,0.48,0.10),Color("#736247"))
 	cloak.hide()
@@ -114,6 +121,13 @@ func build() -> void:
 	rig.build(upper,head_control,arms,forearms,legs,knees)
 	rig.coat.albedo_color = blue.lightened(0.09)
 
+func pose_preview(clock: float) -> void:
+	upper.rotation.z = sin(clock*1.32)*.008
+	head_control.rotation.x = sin(clock*1.05)*.017
+	point_arm(0,Vector3(-.303,.886,-.045),-1.0)
+	point_arm(1,Vector3(.329,.888,-.020),1.0)
+	rig.apply_pose(Vector3.ZERO,[],0.0)
+
 func build_field_kit() -> void:
 	pike_head = F.pivot(staff,Vector3.UP*(STAFF_LENGTH-0.05))
 	F.beam(pike_head,Vector3.ZERO,Vector3.UP*0.30,0.072,0.008,Color("#9ba7a8"))
@@ -156,21 +170,33 @@ func show_field_gear(show_staff: bool, show_sling: bool, show_bracer: bool) -> v
 	bracer.visible = show_bracer
 
 func customize(profile: Dictionary, equipped: bool, reinforced: bool, warm: bool) -> void:
-	var skin: Color = [Color("#d99a74"),Color("#eabb93"),Color("#a46c56")][profile.skin]
-	var coat: Color = [Color("#397887"),Color("#955842"),Color("#486c55")][profile.coat]
-	var width: float = [1.0,0.93,1.13][profile.body]
-	var height: float = [1.0,1.085,0.945][profile.body]
+	var skin: Color = Appearance.SKIN[profile.skin]
+	var coat: Color = Appearance.COAT[profile.coat]
+	var hair: Color = Appearance.HAIR[profile.get("hair_color",0)]
+	var eyes_color: Color = Appearance.IRIS[profile.get("iris",0)]
+	var width: float = [1.0,0.93,1.13][profile.body]+float(profile.get("breadth",0.0))*.09
+	var height: float = [1.0,1.085,.945][profile.body]+float(profile.get("stature",0.0))*.075
 	upper.scale = Vector3(width,height,1.0)
-	face_mesh.scale = Vector3(0.172,0.216,0.158)*[Vector3.ONE,Vector3(0.89,1.10,1),Vector3(1.10,0.95,1)][profile.face]
-	hair_mesh.scale = Vector3(0.184,0.156,0.169)*[Vector3.ONE,Vector3(0.94,1.30,1),Vector3(1.0,0.76,1)][profile.hair]
-	hair_mesh.position.y = 0.32 if profile.hair == 1 else 0.28
+	face_mesh.scale = Appearance.face_scale(profile.face)
+	hair_mesh.scale = Appearance.hair_scale(profile.hair)
+	hair_mesh.position.y = .32 if profile.hair == 1 else .28
+	hair_mesh.position.z = .03
+	if profile.hair != 0:
+		var extra_height := maxf(0.0,face_mesh.scale.y-.216)
+		hair_mesh.position.y += extra_height*.78
+		hair_mesh.position.z -= extra_height*.58
 	hat.visible = profile.hair == 0
 	paint(face_mesh,skin)
-	for i in range(eyes.size()):
+	paint(hair_mesh,hair)
+	for lock in hanging_hair:
+		lock.visible = profile.hair == 3
+		paint(lock,hair)
+	for i in eyes.size():
 		eyes[i].show()
-		eyes[i].scale.y = eyes_base[i].y*[1.0,1.85,0.85][profile.eyes]
-		eyes[i].rotation.z = (-0.30 if i == 0 else 0.30) if profile.eyes == 2 else 0.0
-		eyes[i].position.z = -0.172
+		eyes[i].scale.y = eyes_base[i].y*[1.0,1.85,.85,.72][profile.eyes]
+		eyes[i].rotation.z = (-.30 if i == 0 else .30) if profile.eyes == 2 else 0.0
+		eyes[i].position.z = -.172
+		paint(eyes[i],eyes_color)
 	rig.coat.albedo_color = coat.lightened(0.09)
 	rig.skin_tone.albedo_color = skin
 	staff.visible = equipped

@@ -81,8 +81,9 @@ func _run() -> void:
 	if filming:
 		await ticks(155)
 	else:
-		var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
-		check(saved.opening.departed and saved.opening.greeted and saved.opening.rode,"save records the completed opening")
+		var saved = JSON.parse_string(FileAccess.get_file_as_string(game.save_path()))
+		var progress: Dictionary = saved.get("opening",{}) if saved is Dictionary else {}
+		check(progress.get("departed",false) and progress.get("greeted",false) and progress.get("rode",false),"save records the completed opening")
 		await key(KEY_TAB)
 		await pick(&"title")
 		game = current_scene

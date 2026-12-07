@@ -122,12 +122,13 @@ func mine() -> String:
 	var ally := support()
 	if not host.life.gear.has("pick") and ally != 2:
 		return "发现露天铁脉 · 在工坊页制石镐，或让狰随行裂石。"
-	if host.life.energy < 12:
-		return "开矿需要 12 体力。"
+	var energy_cost := 5 if ally == 2 else 12
+	if host.life.energy < energy_cost:
+		return "开矿需要 %d 体力。" % energy_cost
 	var amount := 4 if ally == 2 or site >= 4 else 3
 	ores += amount
 	dug[str(site)] = host.life.day()+(3 if host.life.season() == 3 and site < 4 else 2)
-	host.life.energy -= 5 if ally == 2 else 12
+	host.life.energy -= energy_cost
 	host.life.minute += 18
 	update_markers()
 	return record("开采铁矿 ×%d%s" % [amount," · 狰裂石" if ally == 2 else ""])

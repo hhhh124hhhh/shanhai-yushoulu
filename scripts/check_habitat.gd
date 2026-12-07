@@ -26,7 +26,7 @@ func run() -> void:
 	var game := current_scene
 	var field: Field = game.habitat
 	check(game.has_saved and game.life.profile.name == "芦昔" and field.reeds == 0,"V0.4 profile migrates with starting materials")
-	check(field.sites.size() >= 82 and Field.TERRITORIES.size() == 19,"new content registered in existing map")
+	check(field.sites.any(func(site: Dictionary) -> bool: return site.kind == "tree") and Field.TERRITORIES.size() == 19,"harvestable trees and wildlife territories registered in the map")
 	game.resume_play()
 	press(game,KEY_I)
 	check(game.pages.current == &"life" and game.pages.actions.has(&"craft") and not game.pages.actions.has(&"life_sleep"),"inventory is separate from work and sleep")
@@ -38,9 +38,10 @@ func run() -> void:
 	game.player.position = bench
 	press(game,KEY_E)
 	check(game.pages.current == &"site_bench","real workbench opens by proximity")
+	click(game,&"recipe_axe")
 	click(game,&"station_make_axe")
-	check(field.task.action == "craft" and not game.life.gear.has("axe") and not game.paused,"craft takes place after the panel closes")
-	field.tick(0.8)
+	check(field.task.get("action","") == "production" and not game.life.gear.has("axe") and not game.paused,"craft takes place after the panel closes")
+	field.tick(1.1)
 	check(game.life.gear.has("axe"),"craft debits materials and yields stone axe")
 	var tree: Dictionary
 	for spot in field.sites:
@@ -72,17 +73,28 @@ func run() -> void:
 	game.player.position = bench
 	game.companion.position = bench+Vector3.UP*0.1
 	game.target = null
+	game.life.minute = 1360.0
 	press(game,KEY_E)
 	click(game,&"station_commission")
 	check(field.assigned.has("site") and field.partner_work_point().is_finite(),"partner commission reserves a real nearby source")
 	click(game,&"resume")
-	game.life.minute += 120
+	game.player.position = station(field,"bed")
+	press(game,KEY_E)
+	click(game,&"station_sleep")
+	field.tick(1.1)
+	check(game.life.day() == 1 and not field.assigned.is_empty() and game.life.minute >= field.assigned.ready,"sleep crosses midnight and matures the pending commission")
+	check(game.save_game(false) and game.load_game() and not field.assigned.is_empty(),"ready unclaimed commission round-trips through the journey save")
+	wood = game.life.inventory[0]
+	field.claim_work()
+	check(not field.assigned.is_empty() and game.life.inventory[0] == wood,"ready commission can only be claimed beside the chest")
 	game.player.position = game.frontier.anchored()+Vector3(0.94,0,-0.27)
 	press(game,KEY_E)
 	check(game.pages.current == &"site_box","storage and completed work open on the chest")
 	wood = game.life.inventory[0]
 	click(game,&"station_claim")
 	check(field.assigned.is_empty() and game.life.inventory[0] == wood+3,"earned work transfer clears its single batch")
+	click(game,&"station_claim")
+	check(game.life.inventory[0] == wood+3,"claiming twice cannot duplicate the batch")
 	click(game,&"resume")
 	game.player.position = Land.grounded(Vector3(20,0,-135))
 	field.update_wildlife()

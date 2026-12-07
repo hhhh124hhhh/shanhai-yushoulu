@@ -76,7 +76,7 @@ func objective() -> String:
 
 func action() -> String:
 	match index:
-		0: return "WASD 移动 · 鼠标转镜头 · E 交互"
+		0: return "WASD 移动 · ← → 转镜头 · 右键切换鼠标环视 · E 交互"
 		1: return "C 拾取 · 枝木 %d/2 · 砾石 %d/1" % [mini(host.life.inventory[0],2),mini(host.life.inventory[1],1)]
 		2: return "I 行囊 · 野外手作"
 		3: return "Z 观察 · 近看林间尾火"

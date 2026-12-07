@@ -7,13 +7,20 @@ const WEATHER := ["晴","薄雾","山雨","飞雪"]
 const MATERIALS := ["枝木","砾石","野草","浆果"]
 const COLORS := [Color("#c3925d"),Color("#b0c5c3"),Color("#a3c986"),Color("#dc805c")]
 const OPTIONS := {
-	"face":["圆脸","长脸","方脸"],
-	"skin":["麦色","浅棕","深棕"],
-	"eyes":["细眼","圆眼","上挑"],
-	"hair":["斗笠","束发","短发"],
+	"face":["圆脸","长脸","方脸","阔颧"],
+	"skin":["麦色","浅棕","深棕","瓷暖","赤陶","乌木"],
+	"eyes":["细眼","圆眼","上挑","平眉"],
+	"hair":["斗笠","高束","短发","披发"],
 	"body":["匀称","高挑","结实"],
-	"coat":["青布衣","赭布衣","松烟衣"]
+	"coat":["青布衣","赭布衣","松烟衣"],
+	"hair_color":["墨黑","栗褐","青灰","茶棕","银白"],
+	"iris":["墨色","苔绿","黛蓝","琥珀"],
 }
+const BODY_AXES := ["stature","breadth"]
+const RETRY_SATIETY := 20.0
+const RETRY_ENERGY := 50.0
+const RETRY_WOUND := 35.0
+const RETRY_MINUTES := 75.0
 const FIELD_RECIPES := {
 	"sling":{"name":"藤索","cost":[1,0,1,0],"description":"投掷一枚砾石。远处观察蓄势，雨雪时射程变短"},
 	"bracer":{"name":"藤木护臂","cost":[1,1,2,0],"description":"H 格挡。看准正面攻击的时机，留下自己或伙伴追击的空当"}
@@ -65,7 +72,8 @@ var last_point := Vector2.INF
 var refresh := 0.0
 
 static func default_profile() -> Dictionary:
-	return {"name":"旅人","face":0,"skin":0,"eyes":0,"hair":0,"body":0,"coat":0}
+	return {"name":"旅人","face":0,"skin":0,"eyes":0,"hair":0,"body":0,"coat":0,
+		"hair_color":0,"iris":0,"stature":0.0,"breadth":0.0}
 
 static func normalize_profile(data: Dictionary) -> Dictionary:
 	var normalized := default_profile()
@@ -73,7 +81,13 @@ static func normalize_profile(data: Dictionary) -> Dictionary:
 	if normalized.name.is_empty():
 		normalized.name = "旅人"
 	for key in OPTIONS:
-		normalized[key] = clampi(int(data.get(key,0)),0,OPTIONS[key].size()-1)
+		var value = data.get(key,0)
+		if value is int or (value is float and is_finite(value)):
+			normalized[key] = int(clampf(float(value),0,OPTIONS[key].size()-1))
+	for key in BODY_AXES:
+		var value = data.get(key,0.0)
+		if value is int or (value is float and is_finite(value)):
+			normalized[key] = clampf(float(value),-1.0,1.0)
 	return normalized
 
 func pack() -> Dictionary:
@@ -320,8 +334,8 @@ func threatened(world: Node3D) -> bool:
 func tick(world: Node3D, delta: float, moving: bool, sprint: bool) -> void:
 	minute += delta*2.2
 	var cold := (night() > 0.55 and season() == 3) or weather() >= 2
-	satiety = maxf(0,satiety-delta*(0.068 if not sprint else 0.115))
-	var exertion := (0.23 if sprint else 0.05) if moving else -0.048
+	satiety = maxf(0,satiety-delta*(0.115 if sprint and moving else 0.068))
+	var exertion := (0.23 if sprint else 0.05) if moving else (-0.024 if hungry() else -0.048)
 	if cold:
 		exertion += 0.01 if gear.has("cloak") else 0.042
 	if world.frontier != null and world.mounted and world.active == 1 and moving:
@@ -330,7 +344,7 @@ func tick(world: Node3D, delta: float, moving: bool, sprint: bool) -> void:
 		exertion -= 0.036 if sprint else 0.018
 	energy = clampf(energy-delta*exertion,0,100)
 	if satiety <= 0 or wound >= 75:
-		world.hp = maxf(10,world.hp-delta*0.05) if world.hp > 10 else world.hp
+		world.hp = maxf(10,world.hp-delta*(0.8 if hungry() else 0.4)) if world.hp > 10 else world.hp
 	refresh -= delta
 	if refresh > 0:
 		return
@@ -357,6 +371,19 @@ func shelter(world: Node3D) -> bool:
 
 func blocked(world: Node3D) -> bool:
 	return world.mounted or world.boarding() or threatened(world)
+
+func hungry() -> bool:
+	return satiety <= 0.0
+
+func can_sprint() -> bool:
+	return not hungry() and energy >= 15.0
+
+func recover_at_checkpoint() -> void:
+	satiety = maxf(satiety,RETRY_SATIETY)
+	energy = maxf(energy,RETRY_ENERGY)
+	wound = minf(wound,RETRY_WOUND)
+	minute += RETRY_MINUTES
+	record("在驿火旁醒来")
 
 func make(world: Node3D, key: String, quantity := 1) -> String:
 	quantity = clampi(quantity,1,5) if key in ["meal","seal"] else 1
@@ -423,24 +450,28 @@ func pitch(world: Node3D) -> String:
 func rest(world: Node3D, sleep: bool) -> String:
 	if blocked(world) or not shelter(world):
 		return "下鞍，离开战斗，在驿火或营地旁休息。"
+	var cost := 24.0 if sleep else 5.0
+	var nourishment := clampf(satiety/cost,0.0,1.0)
+	var stamina_recovery := lerpf(0.35,1.0,nourishment)
+	satiety = maxf(0,satiety-cost)
 	if sleep:
 		var hour := fposmod(minute,1440.0)
 		var duration := maxf(360.0,fposmod(420.0-hour,1440.0)) if hour >= 1080.0 or hour < 300.0 else 360.0
 		minute += duration
-		satiety = maxf(0,satiety-24)
-		energy = minf(100,energy+75)
-		wound = maxf(0,wound-32)
-		world.hp = minf(100,world.hp+42)
+		energy = minf(100,energy+75*stamina_recovery)
+		wound = maxf(0,wound-32*nourishment)
+		world.hp = minf(100,world.hp+42*nourishment)
 	else:
 		minute += 45.0
-		satiety = maxf(0,satiety-5)
-		energy = minf(100,energy+30)
-		world.hp = minf(100,world.hp+10)
+		energy = minf(100,energy+30*stamina_recovery)
+		world.hp = minf(100,world.hp+10*nourishment)
 	if world.frontier != null and world.frontier.support() == 4:
 		wound = maxf(0,wound-16)
 		record("鉴渊旋龟守夜 · 伤势缓解")
 	record("在火边睡了一觉" if sleep else "在火边小憩")
 	update_world(world)
+	if nourishment < 1.0:
+		return "休息结束 · 饱足不足，恢复减少 · X 进食"
 	return "睡醒了 · 体力和伤势有所恢复" if sleep else "小憩结束 · 恢复体力"
 
 func mark(world: Node3D, note: String) -> String:

@@ -28,10 +28,10 @@ func run() -> void:
 	var before: int = game.tokens
 	game.open_page(&"craft")
 	game.page_action(&"recipe_seal")
-	var spin: Array[Node] = game.pages.view.find_children("*","SpinBox",true,false)
-	expect(spin.size() == 1,"wood seals expose an actual quantity input")
-	if not spin.is_empty():
-		spin[0].value = 2
+	var quantity: Node = game.pages.view.find_child("QuantityStepper",true,false)
+	expect(is_instance_valid(quantity),"wood seals expose an actual quantity input")
+	if is_instance_valid(quantity):
+		quantity.value = 2
 	expect(game.pages.actions.has(&"station_make_seal") and not game.pages.actions[&"station_make_seal"].disabled,"valid field recipe is available")
 	await capture("01-field-recipe",95)
 	game.page_action(&"station_make_seal")

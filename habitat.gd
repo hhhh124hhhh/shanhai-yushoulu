@@ -727,6 +727,8 @@ func partner_work_point() -> Vector3:
 	return Land.ground(float(assigned.at[0]),float(assigned.at[1]))
 
 func claim_work() -> String:
+	if not host.frontier.at_workshop() or host.life.blocked(host):
+		return "在储箱旁下鞍，离开战斗后领取。"
 	if assigned.is_empty() or host.life.minute < float(assigned.ready):
 		return "目前没有可领取的协作产物。"
 	var kind: String = assigned.kind

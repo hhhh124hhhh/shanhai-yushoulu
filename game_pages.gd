@@ -8,7 +8,7 @@ signal fullscreen_changed(enabled: bool)
 
 const Life = preload("res://world_life.gd")
 const Field = preload("res://field_tactics.gd")
-const Traveler = preload("res://traveler.gd")
+const Creator = preload("res://ui/traveler_creator.gd")
 const TrailMap = preload("res://world_trail.gd")
 const Palette = preload("res://ui/shanhai_skin.gd")
 const Ornament = preload("res://ui/shanhai_ornament.gd")
@@ -18,7 +18,7 @@ const SUBTLE := Palette.MUTED
 const INK := Palette.INK
 const MINT := Palette.JADE
 const GUIDE := [
-	["行走与环视","WASD 移动，Shift 疾行。方向键或右键转镜头。"],
+	["行走与环视","WASD 移动，Shift 疾行。← → 转镜头。右键锁定鼠标后移动鼠标环视，再按右键释放。"],
 	["杖击与闪避","J 或左键杖击，Space 闪避。看清起手与落点。"],
 	["结契与骑乘","E 使用契印或驿火，R 从异兽侧面上下鞍。"],
 	["伙伴与手札","G 同行手札，Q 快速换伴，V 切换指令。F 伙伴技，T 喂灵果，F5 存档。"],
@@ -39,14 +39,16 @@ var portrait := false
 var current: StringName
 var anim: Tween
 var profile_values: Dictionary = {}
-var creator_options: Dictionary = {}
+var creator: Creator
 var name_field: LineEdit
 var mark_field: LineEdit
-var preview: Node3D
 
 const WorkshopItems = preload("res://workshop_items.gd")
+const QuantityStepper = preload("res://ui/quantity_stepper.gd")
 var workshop_selection := {}
 var workshop_quantity := 1
+var recipe_grid: GridContainer
+var roster_controls: GridContainer
 
 func build(is_portrait: bool) -> void:
 	layer = 10
@@ -65,9 +67,16 @@ func build(is_portrait: bool) -> void:
 	view.hide()
 
 func display(page: StringName, data: Dictionary = {}) -> void:
+	var same_page := current == page and is_instance_valid(anchor)
+	var previous_scroll := scroll.scroll_vertical if same_page else 0
+	var focused_action: StringName
+	if same_page:
+		focused_action = actions.find_key(view.get_viewport().gui_get_focus_owner()) if actions.values().has(view.get_viewport().gui_get_focus_owner()) else &""
 	current = page
 	actions.clear()
 	buttons.clear()
+	recipe_grid = null
+	roster_controls = null
 	if is_instance_valid(anchor):
 		view.remove_child(anchor)
 		anchor.queue_free()
@@ -157,6 +166,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			if practice:
 				button(body,"重试守兽战",&"practice",true)
 			else:
+				if data.get("world_life",false):
+					text(body,"回到最近驿火，生命回满，契印补至至少 3 枚。饱足与体力至少回到 %d 和 %d，伤势降至至多 %d，经过 %d 分钟。" % [Life.RETRY_SATIETY,Life.RETRY_ENERGY,Life.RETRY_WOUND,Life.RETRY_MINUTES],15,SUBTLE)
 				button(body,"从驿火重试",&"retry",true)
 				button(body,"重开游戏",&"new")
 			button(body,"返回标题",&"title")
@@ -173,7 +184,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			button(body,"返回标题",&"title")
 		&"confirm":
 			header(body,"重开游戏","新旅程将替换当前存档，角色与异兽进度将从头开始。")
-			button(body,"取消，返回",&"back",true)
+			button(body,"取消，返回",&"back")
 			button(body,"确认开始新旅程",&"restart")
 		&"guide":
 			header(body,"操作指南","键盘与鼠标")
@@ -205,15 +216,22 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			show_roster(body,data.get("roster",{}))
 		&"settings":
 			header(body,"设置","音量与显示")
-			text(body,"主音量",18,PAPER)
+			var volume_readout := HBoxContainer.new()
+			body.add_child(volume_readout)
+			text(volume_readout,"主音量",18,PAPER).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var percent := text(volume_readout,"",17,BRASS)
+			percent.autowrap_mode = TextServer.AUTOWRAP_OFF
+			percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			var volume := HSlider.new()
 			volume.max_value = 100.0
 			volume.step = 1.0
 			volume.value = float(data.get("volume",100.0))
 			volume.custom_minimum_size.y = 28
-			volume.add_theme_stylebox_override("slider",card(Color("#213638"),Color("#587573"),8))
-			volume.add_theme_stylebox_override("grabber_area",card(Color("#a77848"),Color("#a77848"),8))
-			volume.value_changed.connect(func(value: float) -> void: volume_changed.emit(value))
+			percent.text = "%d%%" % roundi(volume.value)
+			volume.tooltip_text = "主音量"
+			volume.value_changed.connect(func(value: float) -> void:
+				percent.text = "%d%%" % roundi(value)
+				volume_changed.emit(value))
 			body.add_child(volume)
 			var fullscreen := CheckButton.new()
 			fullscreen.text = "全屏显示"
@@ -222,7 +240,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			fullscreen.add_theme_font_size_override("font_size",18)
 			fullscreen.toggled.connect(func(enabled: bool) -> void: fullscreen_changed.emit(enabled))
 			body.add_child(fullscreen)
-			button(body,"返回",&"back",true)
+			button(body,"返回",&"back")
 	feedback_label = text(body,"",14,BRASS)
 	feedback_label.hide()
 	view.show()
@@ -233,9 +251,21 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	panel.modulate.a = 0.0
 	anim = create_tween()
 	anim.tween_property(panel,"modulate:a",1.0,0.17)
-	if not buttons.is_empty():
+	if actions.has(focused_action) and not actions[focused_action].disabled:
+		actions[focused_action].grab_focus()
+	elif page == &"settings":
+		body.find_children("*","HSlider",true,false)[0].grab_focus()
+	elif page == &"create":
+		name_field.grab_focus()
+	elif not buttons.is_empty():
 		var first := int(data.roster.selected) if page == &"roster" else 0
-		buttons[first].grab_focus()
+		for offset in buttons.size():
+			var candidate := buttons[(first+offset)%buttons.size()]
+			if not candidate.disabled:
+				candidate.grab_focus()
+				break
+	if same_page:
+		scroll.set_deferred("scroll_vertical",previous_scroll)
 
 func fit_page() -> void:
 	if not is_instance_valid(scroll) or not is_instance_valid(anchor) or not is_instance_valid(menu_body):
@@ -243,79 +273,61 @@ func fit_page() -> void:
 	var available := view.size
 	if available.x <= 0.0 or available.y <= 0.0:
 		available = get_viewport().get_visible_rect().size
+	if current == &"create" and is_instance_valid(creator):
+		creator.vertical = portrait or available.x < 850.0
+		creator.frame.custom_minimum_size = Vector2(300,328) if creator.vertical else Vector2(430,clampf(available.y-266.0,300.0,655.0))
+		var width := minf(1230.0,available.x-(47.0 if portrait else 108.0))
+		scroll.custom_minimum_size = Vector2(maxf(335.0,width),minf(menu_body.get_combined_minimum_size().y,maxf(220.0,available.y-101.0)))
+		return
 	var narrow := portrait or available.x < 740.0
-	var desired := 450.0 if current == &"title" else (468.0 if narrow else 634.0)
+	var compact := current in [&"settings",&"confirm",&"pause",&"site_bed"]
+	var desired := 450.0 if current == &"title" or compact else (468.0 if narrow else 634.0)
 	scroll.custom_minimum_size.x = maxf(240.0,minf(desired,available.x-(70.0 if narrow else 132.0)))
+	if is_instance_valid(recipe_grid):
+		recipe_grid.columns = 2 if scroll.custom_minimum_size.x < 420.0 else 4
+	if is_instance_valid(roster_controls):
+		roster_controls.columns = 1 if scroll.custom_minimum_size.x < 400.0 else 2
 	scroll.custom_minimum_size.y = minf(menu_body.get_combined_minimum_size().y,maxf(160.0,available.y-108.0))
 
 func show_creator(body: VBoxContainer, profile: Dictionary) -> void:
-	profile_values = profile.duplicate()
-	creator_options.clear()
-	header(body,"创建旅人","从驿火渡启程")
-	name_field = field(body,"旅人姓名",12)
-	name_field.text = String(profile_values.name)
-	var middle := HBoxContainer.new()
-	middle.add_theme_constant_override("separation",14)
-	body.add_child(middle)
-	var options := VBoxContainer.new()
-	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.add_child(options)
-	var labels := {"face":"脸型","skin":"肤色","eyes":"眉眼","hair":"发式","body":"体型","coat":"衣装"}
-	for key in Life.OPTIONS:
-		var row := HBoxContainer.new()
-		options.add_child(row)
-		var caption := text(row,labels[key],15,BRASS)
-		caption.custom_minimum_size.x = 40
-		var choices := OptionButton.new()
-		choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		choices.add_theme_font_override("font",sound_font)
-		choices.add_theme_font_size_override("font_size",16)
-		choices.get_popup().add_theme_font_override("font",sound_font)
-		for option in Life.OPTIONS[key]:
-			choices.add_item(option)
-		choices.selected = int(profile_values[key])
-		creator_options[key] = choices
-		choices.item_selected.connect(creator_choice.bind(key))
-		row.add_child(choices)
-	var frame := SubViewportContainer.new()
-	frame.custom_minimum_size = Vector2(155 if portrait else 195,220)
-	frame.stretch = true
-	middle.add_child(frame)
-	var viewport := SubViewport.new()
-	viewport.own_world_3d = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	viewport.transparent_bg = true
-	frame.add_child(viewport)
-	preview = Traveler.new()
-	viewport.add_child(preview)
-	preview.build()
-	preview.customize(profile_values,false,false,false)
-	var key_light := DirectionalLight3D.new()
-	key_light.light_energy = 1.35
-	key_light.rotation_degrees = Vector3(-32,152,0)
-	viewport.add_child(key_light)
-	var camera := Camera3D.new()
-	viewport.add_child(camera)
-	camera.position = Vector3(0.60,1.45,-3.65)
-	camera.fov = 35
-	camera.look_at(Vector3(0,1.09,0))
-	camera.current = true
-	button(body,"启程",&"create_begin",true)
-	button(body,"返回",&"create_cancel")
+	profile_values = Life.normalize_profile(profile)
+	var heading := HBoxContainer.new()
+	body.add_child(heading)
+	var title := text(heading,"创建旅人",38,PAPER,true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var location := text(heading,"山海驭兽录  /  驿火渡",15,BRASS)
+	location.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	location.autowrap_mode = TextServer.AUTOWRAP_OFF
+	divider(body)
+	creator = Creator.new()
+	body.add_child(creator)
+	creator.build(profile_values,portrait or view.size.x < 850.0)
+	name_field = creator.name_field
+	var footer := HBoxContainer.new()
+	body.add_child(footer)
+	button(footer,"返回",&"create_cancel")
+	actions[&"create_cancel"].size_flags_horizontal = Control.SIZE_FILL
+	actions[&"create_cancel"].custom_minimum_size.x = 94
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(gap)
+	button(footer,"启程",&"create_begin",true)
+	actions[&"create_begin"].size_flags_horizontal = Control.SIZE_FILL
+	actions[&"create_begin"].custom_minimum_size.x = 144
 
 func creator_choice(index: int, key: String) -> void:
-	profile_values[key] = index
-	preview.customize(profile_values,false,false,false)
+	creator.choose(index,key)
 
 func creator_profile() -> Dictionary:
 	var result := profile_values.duplicate()
 	result["name"] = name_field.text
-	return result
+	return Life.normalize_profile(result)
 
 func field(body: VBoxContainer, placeholder: String, limit: int) -> LineEdit:
 	var input := LineEdit.new()
 	input.placeholder_text = placeholder
 	input.max_length = limit
+	input.custom_minimum_size.y = 39
 	input.add_theme_font_override("font",sound_font)
 	input.add_theme_font_size_override("font_size",17)
 	body.add_child(input)
@@ -329,14 +341,16 @@ func valley_nav(body: VBoxContainer) -> void:
 		if current != StringName(item[1]):
 			button(tabs,item[0],StringName(item[1]))
 		else:
-			var selected := Label.new()
+			var selected := Button.new()
 			selected.text = item[0]
-			selected.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			selected.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			selected.add_theme_color_override("font_color",BRASS)
+			selected.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			selected.theme_type_variation = &"SelectedButton"
+			selected.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			selected.focus_mode = Control.FOCUS_NONE
+			selected.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			tabs.add_child(selected)
 	body.move_child(tabs,mini(3,body.get_child_count()-1))
-	button(body,"返回世界",&"resume",true)
+	button(body,"返回世界",&"resume")
 
 func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -> void:
 	var habitat = data.habitat
@@ -356,7 +370,7 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 			text(body,"铁矿 %d　木炭 %d　熟铁 %d　铁弹 %d" % [work.ores,work.charcoal,work.iron,work.sharp],16,SUBTLE)
 			if habitat.shale > 0 or habitat.quartz > 0:
 				text(body,"风页岩 %d　石英 %d" % [habitat.shale,habitat.quartz],16,SUBTLE)
-			button(body,"进食",&"life_eat")
+			eat_button(body,life,true)
 			button(body,"隐藏章节指引" if data.goal_visible else "显示章节指引",&"life_goal")
 			valley_nav(body)
 		&"equipment":
@@ -365,6 +379,8 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 			for gear in equipment:
 				if life.gear.has(gear) and gear in ["staff","sling"]:
 					button(body,("已持用 " if field.weapon == gear else "装备 ")+equipment[gear],StringName("station_equip_"+gear))
+					if field.weapon == gear:
+						buttons.back().theme_type_variation = &"SelectedButton"
 				elif life.gear.has(gear):
 					text(body,({"bracer":"防具","cloak":"外衣"}.get(gear,"工具"))+"　"+equipment[gear],17,PAPER)
 			key_hints(body,"B 换武 · H 防守 · U 突刺 · Y 更换藤索弹药")
@@ -388,20 +404,20 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 				if not habitat.assigned.is_empty():
 					var delay: int = maxi(0,ceili((float(habitat.assigned.ready)-life.minute)/15.0))
 					text(body,"协作 %s · %s" % [habitat.assigned.kind,("剩余 %d 刻" % delay if delay > 0 else "到储箱旁领取")],15,MINT)
-				button(body,"离开手作台",&"resume",true)
+				button(body,"离开手作台",&"resume")
 			else:
-				text(body,"石斧、石镐和防雨扎带要到 3D 手作台制作。",15,SUBTLE)
 				valley_nav(body)
 		&"site_bed":
 			header(body,"铺盖",life.condition())
-			button(body,"小憩",&"station_rest")
+			text(body,"小憩消耗 5 饱足，睡眠消耗 24 饱足。饱足不足时，恢复减少。",15,SUBTLE)
+			button(body,"小憩",&"station_rest",true)
 			button(body,"睡一觉",&"station_sleep")
-			button(body,"起身",&"resume",true)
+			button(body,"起身",&"resume")
 		&"site_fire":
 			header(body,"灶火",life.stamp())
 			show_recipes(body,page,habitat,["meal"])
-			button(body,"进食",&"life_eat")
-			button(body,"离开灶火",&"resume",true)
+			eat_button(body,life)
+			button(body,"离开灶火",&"resume")
 		&"site_kiln":
 			header(body,"土炉",work.status())
 			if not work.job.is_empty():
@@ -410,81 +426,92 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 				gauge.value = work.batch_progress()*100.0
 				body.add_child(gauge)
 			show_recipes(body,page,habitat,WorkshopItems.KILN)
-			button(body,"离开土炉",&"resume",true)
+			button(body,"离开土炉",&"resume")
 		&"site_box":
 			header(body,"储箱","每次存取至多 4 份")
 			var slots := GridContainer.new()
 			slots.columns = 1 if portrait else 2
 			body.add_child(slots)
-			for i in range(Life.MATERIALS.size()):
-				button(slots,"存入 "+Life.MATERIALS[i],StringName("station_put_"+str(i)))
-				button(slots,"取出 %s · %d" % [Life.MATERIALS[i],work.cache[i]],StringName("station_take_"+str(i)))
+			storage_buttons(slots,life,work,"station_")
 			button(body,"领取伙伴作业产物",&"station_claim")
-			button(body,"合上储箱",&"resume",true)
+			button(body,"合上储箱",&"resume")
 
 func show_recipes(body: VBoxContainer, page: StringName, habitat: RefCounted, keys: Array) -> void:
 	var selected: String = workshop_selection.get(page,keys.front())
-	var arrangement: BoxContainer = VBoxContainer.new() if portrait else HBoxContainer.new()
-	arrangement.add_theme_constant_override("separation",14)
-	body.add_child(arrangement)
-	var list := GridContainer.new()
-	list.columns = 2
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arrangement.add_child(list)
-	for key: String in keys:
-		var item := WorkshopItems.detail(key,habitat)
-		button(list,item[0],StringName("recipe_"+key),key == selected)
-		buttons.back().icon = Palette.icon(WorkshopItems.icon(key))
-		buttons.back().expand_icon = true
-		buttons.back().add_theme_constant_override("icon_max_width",19)
+	if keys.size() > 1:
+		recipe_grid = GridContainer.new()
+		body.add_child(recipe_grid)
+		for key: String in keys:
+			var item := WorkshopItems.detail(key,habitat)
+			button(recipe_grid,item[0],StringName("recipe_"+key))
+			if key == selected:
+				buttons.back().theme_type_variation = &"SelectedButton"
+			buttons.back().icon = Palette.icon(WorkshopItems.icon(key))
+			buttons.back().expand_icon = true
+			buttons.back().add_theme_constant_override("icon_max_width",18)
 	var plate := PanelContainer.new()
-	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plate.add_theme_stylebox_override("panel",card(Color("#101f24"),Color("#615741"),9))
-	arrangement.add_child(plate)
+	body.add_child(plate)
 	var detail := VBoxContainer.new()
 	plate.add_child(detail)
 	var data := WorkshopItems.detail(selected,habitat)
 	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation",13)
 	detail.add_child(heading)
-	WorkshopItems.preview(heading,selected)
+	WorkshopItems.preview(heading,selected,142 if page == &"site_fire" and not portrait else 108)
 	var overview := VBoxContainer.new()
 	overview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	heading.add_child(overview)
-	text(overview,data[0],24,MINT,true)
-	text(overview,data[1],15,SUBTLE)
-	text(overview,data[2],14,SUBTLE)
-	var materials := text(detail,"",15,MINT)
-	var quantity: SpinBox
+	text(overview,data[0],25,PAPER,true)
+	text(overview,String(data[1]).trim_suffix(" · 需营火") if selected == "meal" else data[1],16,SUBTLE)
+	text(overview,data[2],14,BRASS)
+	var cost_labels := {}
 	var stock := WorkshopItems.stock(habitat)
+	if not data[3].is_empty():
+		var costs := GridContainer.new()
+		costs.columns = 2
+		detail.add_child(costs)
+		for material in data[3]:
+			var label := text(costs,"",15,MINT)
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cost_labels[material] = label
+	var quantity: QuantityStepper
 	var commit := StringName("station_"+selected if page == &"site_kiln" else "station_make_"+selected)
 	if selected in ["seal","meal"]:
-		quantity = SpinBox.new()
 		var row := HBoxContainer.new()
 		detail.add_child(row)
-		text(row,"数量",15,SUBTLE)
-		quantity.min_value = 1
-		quantity.max_value = 5
+		var caption := text(row,"制作数量",15,SUBTLE)
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		quantity = QuantityStepper.new()
 		quantity.value = workshop_quantity
 		row.add_child(quantity)
 	else:
 		workshop_quantity = 1
+	var status := text(detail,"",15,Palette.ALERT)
 	button(detail,"出炉" if selected == "collect" else ("封炉" if selected in ["char","iron"] else "开始制作"),commit,true)
 	var submit: Button = buttons.back()
-	var refresh_materials := func(amount: float) -> void:
-		workshop_quantity = int(amount)
-		var requirements: Array[String] = []
+	var refresh_materials := func(amount: int) -> void:
+		workshop_quantity = amount
 		var sufficient := true
 		for material in data[3]:
-			var needed: int = int(data[3][material])*int(amount)
+			var needed: int = int(data[3][material])*amount
 			var owned: int = int(stock[material])
-			requirements.append("%s %d/%d" % [material,owned,needed])
-			sufficient = sufficient and owned >= needed
-		var problem: String = habitat.production_problem(selected,int(amount))
-		materials.text = "　".join(requirements)
-		if not problem.is_empty() and sufficient:
-			materials.text += ("\n" if not materials.text.is_empty() else "")+problem
-		materials.modulate = Color.WHITE if sufficient else Color("#f8a17f")
+			var enough := owned >= needed
+			var label: Label = cost_labels[material]
+			var caption: String = {"木":"枝木","石":"砾石"}.get(material,material)
+			label.text = "%s  %d / %d  ·  %s" % [caption,owned,needed,"充足" if enough else "缺 %d" % (needed-owned)]
+			label.add_theme_color_override("font_color",MINT if enough else Palette.ALERT)
+			sufficient = sufficient and enough
+		var problem: String = habitat.production_problem(selected,amount)
+		if problem.begins_with("缺少"):
+			problem = "材料不足"
+		status.text = problem
+		status.visible = not problem.is_empty()
 		submit.disabled = not sufficient or not problem.is_empty()
+		submit.tooltip_text = problem
+		call_deferred("fit_page")
 	if is_instance_valid(quantity):
 		quantity.value_changed.connect(refresh_materials)
 	refresh_materials.call(workshop_quantity)
@@ -552,8 +579,9 @@ func show_workshop(body: VBoxContainer, frontier: RefCounted) -> void:
 	text(body,frontier.status(),16,MINT)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation",7)
 	body.add_child(grid)
+	var life: Life = frontier.host.life
+	var batch_ready: bool = not frontier.job.is_empty() and frontier.batch_progress() >= 1.0
 	for pair in [
 		["绑制石镐","pick","枝木 2、砾石 2"],
 		["砌炉与储箱","build","枝木 2、砾石 2。在营火旁搭建"],
@@ -564,20 +592,66 @@ func show_workshop(body: VBoxContainer, frontier: RefCounted) -> void:
 		["敲制铁弹 · Y","sharp","熟铁 1 制四枚，须有藤索"],
 		["搭遮雨炉棚","roof","熟铁 1、枝木 3。需发现四处地域"]
 	]:
-		button(grid,pair[0],StringName("life_work_"+pair[1]))
-		buttons.back().tooltip_text = pair[2]
+		var key: String = pair[1]
+		var reason := workshop_problem(frontier,life,key)
+		button(grid,pair[0],StringName("life_work_"+key),reason.is_empty() and (key == "collect" or (key == "char" and not batch_ready)))
+		buttons.back().disabled = not reason.is_empty()
+		buttons.back().tooltip_text = pair[2] if reason.is_empty() else reason
 	if frontier.at_workshop():
 		var storage := GridContainer.new()
 		storage.columns = 2
 		body.add_child(storage)
-		for i in range(Life.MATERIALS.size()):
-			button(storage,"存 "+Life.MATERIALS[i]+" ≤4",StringName("life_work_put_"+str(i)))
-			button(storage,"取 %s · 存量 %d" % [Life.MATERIALS[i],frontier.cache[i]],StringName("life_work_take_"+str(i)))
+		storage_buttons(storage,life,frontier,"life_work_")
 	var ally: int = frontier.support()
 	text(body,"同行支援 · "+frontier.ROLES[ally] if ally >= 0 else "让异兽同行并靠近你，即可得到它的支援。",15,BRASS)
-	for role in frontier.ROLES:
-		text(body,role,14,SUBTLE)
-	button(body,"返回行囊",&"life",true)
+	button(body,"返回行囊",&"life")
+	buttons.back().theme_type_variation = &"QuietButton"
+	for index in frontier.ROLES.size():
+		if index != ally:
+			text(body,frontier.ROLES[index],14,SUBTLE)
+
+func storage_buttons(grid: GridContainer, life: Life, frontier: RefCounted, prefix: String) -> void:
+	for i in Life.MATERIALS.size():
+		var material: String = Life.MATERIALS[i]
+		button(grid,"存入 %s · 持有 %d" % [material,life.inventory[i]],StringName(prefix+"put_"+str(i)))
+		buttons.back().disabled = life.inventory[i] <= 0
+		buttons.back().tooltip_text = "身上没有"+material if buttons.back().disabled else "每次最多存入 4 份"
+		button(grid,"取出 %s · 存量 %d" % [material,frontier.cache[i]],StringName(prefix+"take_"+str(i)))
+		buttons.back().disabled = frontier.cache[i] <= 0
+		buttons.back().tooltip_text = "储箱没有"+material if buttons.back().disabled else "每次最多取出 4 份"
+
+func workshop_problem(frontier: RefCounted, life: Life, key: String) -> String:
+	if life.blocked(frontier.host):
+		return "离开战斗并下鞍后再操作。"
+	match key:
+		"pick":
+			if life.gear.has("pick"):
+				return "已有石镐。"
+		"build":
+			if not frontier.job.is_empty() or frontier.cache != [0,0,0,0]:
+				return "迁炉前先出炉并取空储箱。"
+			if frontier.at_workshop():
+				return "已在炉边。"
+			if not life.shelter(frontier.host):
+				return "先扎营，或到已点亮的驿火旁。"
+		_:
+			if not frontier.at_workshop():
+				return "回到土炉旁操作。"
+			if frontier.host.habitat != null:
+				return frontier.host.habitat.production_problem(key,1)
+			return ""
+	return "需要枝木 2、砾石 2。" if life.inventory[0] < 2 or life.inventory[1] < 2 else ""
+
+func eat_button(body: Container, life: Life, primary := false) -> void:
+	button(body,"进食",&"life_eat",primary)
+	var reason := ""
+	if life.satiety >= 98.0:
+		reason = "现在已经吃饱了。"
+	elif life.meals <= 0 and life.inventory[3] <= 0:
+		reason = "需要烤莓团或浆果。"
+	if not reason.is_empty():
+		buttons.back().disabled = true
+		buttons.back().tooltip_text = reason
 
 func show_trail(body: VBoxContainer, life: Life, tactics: Field) -> void:
 	header(body,"旅行手记","已发现 %d 处地域 · 绘出走过的路" % life.discoveries.size())
@@ -633,14 +707,16 @@ func show_roster(body: VBoxContainer, data: Dictionary) -> void:
 	grid.add_theme_constant_override("v_separation",6)
 	body.add_child(grid)
 	for species in data.entries.size():
-		button(grid,"%d  %s" % [species+1,data.entries[species]],StringName("roster_%d" % species),species == data.selected)
+		button(grid,"%d  %s" % [species+1,data.entries[species]],StringName("roster_%d" % species))
+		if species == data.selected:
+			buttons.back().theme_type_variation = &"SelectedButton"
 		buttons.back().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text(body,data.title+(("   ·   当前指令 "+String(data.order)) if data.owned else ""),23,BRASS,true)
 	if data.owned:
 		text(body,data.use,17,PAPER)
 		text(body,"观察已完成" if data.observed else data.clue,16,SUBTLE)
-		var controls := HBoxContainer.new()
-		controls.add_theme_constant_override("separation",8)
+		var controls := GridContainer.new()
+		roster_controls = controls
 		body.add_child(controls)
 		if not data.active:
 			button(controls,"召为同行",&"roster_deploy",true)
@@ -747,6 +823,8 @@ func button(body: Container, value: String, key: StringName, primary := false) -
 		control.add_theme_constant_override("icon_max_width",18)
 	if primary:
 		Palette.primary(control)
+	elif key in [&"resume",&"back",&"create_cancel",&"title"]:
+		control.theme_type_variation = &"QuietButton"
 	control.pressed.connect(func() -> void: action_requested.emit(key))
 	body.add_child(control)
 	buttons.append(control)

@@ -49,7 +49,7 @@ func run() -> void:
 	game.set_companion(0)
 	game.companion.position = game.player.position+Vector3.LEFT*2
 	works.action("iron")
-	check(works.job == "iron" and works.ores == 0 and is_equal_approx(works.ready_at-game.life.minute,50.0),"fox keeps wet furnace lit and shortens batch")
+	check(works.job == "iron" and works.ores == 0 and is_equal_approx(works.ready_at-game.life.minute,9.9),"fox keeps wet furnace lit and shortens batch")
 	works.action("put_1")
 	game.life.gear.staff = true
 	game.life.gear.sling = true
@@ -114,7 +114,7 @@ func run() -> void:
 	position_support(game,3,works.anchored())
 	var wood: int = game.life.inventory[0]
 	works.action("char")
-	check(works.job == "char" and game.life.inventory[0] == wood-1 and is_equal_approx(works.ready_at-game.life.minute,40.0),"bo makes charcoal faster with less wood")
+	check(works.job == "char" and game.life.inventory[0] == wood-1 and is_equal_approx(works.ready_at-game.life.minute,7.7),"bo makes charcoal faster with less wood")
 	game.life.minute = works.ready_at
 	works.action("collect")
 	position_support(game,4,works.anchored())

@@ -10,6 +10,7 @@ const ALERT := Color("#ffc1a0")
 
 static var interface_font: SystemFont
 static var display_font: SystemFont
+static var interface_theme: Theme
 static var icon_cache: Dictionary[StringName, Texture2D] = {}
 
 static func font(display := false) -> SystemFont:
@@ -42,6 +43,8 @@ static func panel(opacity := 0.86, roundness := 14) -> StyleBoxFlat:
 	return box
 
 static func theme() -> Theme:
+	if interface_theme != null:
+		return interface_theme
 	var base := Theme.new()
 	base.default_font = font()
 	base.default_font_size = 17
@@ -56,20 +59,96 @@ static func theme() -> Theme:
 	base.set_stylebox("pressed","Button",plate(Color("#182e2c"),Color(GOLD,0.85),8,13,7))
 	base.set_stylebox("disabled","Button",plate(Color("#1a3030"),Color(GOLD,0.13),8,13,7))
 	base.set_stylebox("focus","Button",plate(Color.TRANSPARENT,JADE,8))
+	base.set_stylebox("hover_pressed","Button",plate(Color("#29443e"),Color(GOLD,0.85),8,13,7))
+	base.set_type_variation("SelectedButton","Button")
+	base.set_stylebox("normal","SelectedButton",plate(Color("#2b4940"),GOLD,8,13,7))
+	base.set_color("font_color","SelectedButton",GOLD)
+	base.set_type_variation("QuietButton","Button")
+	base.set_stylebox("normal","QuietButton",plate(Color(NIGHT,0.43),Color(GOLD,0.20),8,13,7))
+	base.set_color("font_color","QuietButton",MUTED)
+	base.set_stylebox("normal","LineEdit",plate(NIGHT,Color(GOLD,0.40),7,9,5))
+	base.set_stylebox("read_only","LineEdit",plate(Color("#1a3030"),Color(GOLD,0.16),7,9,5))
+	base.set_stylebox("focus","LineEdit",plate(Color.TRANSPARENT,JADE,7))
+	base.set_color("font_color","LineEdit",PAPER)
+	base.set_color("font_uneditable_color","LineEdit",MUTED)
+	base.set_color("font_placeholder_color","LineEdit",MUTED)
+	base.set_color("caret_color","LineEdit",GOLD)
+	base.set_color("selection_color","LineEdit",Color("#42665a"))
+	base.set_color("font_selected_color","LineEdit",PAPER)
+	base.set_icon("arrow","OptionButton",control_icon("arrow",GOLD))
+	base.set_constant("modulate_arrow","OptionButton",1)
+	base.set_constant("arrow_margin","OptionButton",12)
+	base.set_stylebox("panel","PopupMenu",plate(NIGHT,Color(GOLD,0.68),8,5,5))
+	base.set_stylebox("hover","PopupMenu",plate(Color("#36534b"),Color(GOLD,0.57),5,6,3))
+	base.set_color("font_color","PopupMenu",PAPER)
+	base.set_color("font_hover_color","PopupMenu",GOLD)
+	base.set_color("font_disabled_color","PopupMenu",Color(MUTED,0.52))
+	base.set_constant("v_separation","PopupMenu",7)
+	base.set_icon("radio_checked","PopupMenu",control_icon("marked",GOLD))
+	base.set_icon("radio_unchecked","PopupMenu",control_icon("empty",Color(GOLD,0.36)))
+	base.set_icon("checked","CheckButton",control_icon("on",GOLD))
+	base.set_icon("unchecked","CheckButton",control_icon("off",MUTED))
+	base.set_icon("checked_disabled","CheckButton",control_icon("on",Color(MUTED,0.50)))
+	base.set_icon("unchecked_disabled","CheckButton",control_icon("off",Color(MUTED,0.50)))
+	for kind in ["HSlider","VSlider"]:
+		var vertical: bool = kind == "VSlider"
+		base.set_stylebox("slider",kind,plate(NIGHT,Color(GOLD,0.28),4,4 if vertical else 0,0 if vertical else 4))
+		base.set_stylebox("grabber_area",kind,plate(Color("#946a42"),Color.TRANSPARENT,4))
+		base.set_stylebox("grabber_area_highlight",kind,plate(Color("#af8050"),Color.TRANSPARENT,4))
+		base.set_icon("grabber",kind,control_icon("handle",GOLD))
+		base.set_icon("grabber_highlight",kind,control_icon("handle",PAPER))
+		base.set_icon("grabber_disabled",kind,control_icon("handle",Color(MUTED,0.50)))
+	base.set_stylebox("panel","TooltipPanel",plate(NIGHT,Color(GOLD,0.67),7,11,7))
+	base.set_color("font_color","TooltipLabel",PAPER)
+	base.set_font_size("font_size","TooltipLabel",15)
+	base.set_stylebox("background","ProgressBar",plate(NIGHT,Color(GOLD,0.32),5,3,3))
+	base.set_stylebox("fill","ProgressBar",plate(Color("#527f6e"),Color(JADE,0.53),5,3,3))
+	base.set_color("font_color","ProgressBar",PAPER)
+	base.set_font_size("font_size","ProgressBar",14)
+	base.set_constant("separation","HBoxContainer",8)
+	base.set_constant("separation","VBoxContainer",7)
 	base.set_constant("h_separation","GridContainer",8)
 	base.set_constant("v_separation","GridContainer",7)
-	base.set_stylebox("scroll","VScrollBar",plate(Color(NIGHT,0.47),Color.TRANSPARENT,4,3))
-	base.set_stylebox("grabber","VScrollBar",plate(Color(GOLD,0.56),Color.TRANSPARENT,4,3))
-	base.set_stylebox("grabber_highlight","VScrollBar",plate(GOLD,Color.TRANSPARENT,4,3))
+	for kind in ["VScrollBar","HScrollBar"]:
+		var vertical: bool = kind == "VScrollBar"
+		var fills := {"scroll":Color(NIGHT,0.47),"scroll_focus":Color(NIGHT,0.66),"grabber":Color(GOLD,0.56),"grabber_highlight":GOLD,"grabber_pressed":PAPER}
+		for state in fills:
+			base.set_stylebox(state,kind,plate(fills[state],Color.TRANSPARENT,4,4 if vertical else 0,0 if vertical else 4))
+	interface_theme = base
 	return base
 
+static func control_icon(id: String, color: Color) -> Texture2D:
+	var arrow := id == "arrow"
+	var toggle := id in ["on","off"]
+	var radio := id in ["marked","empty"]
+	var dimensions := Vector2i(30,16) if toggle else (Vector2i(12,8) if arrow else Vector2i(15,15))
+	var image := Image.create_empty(dimensions.x,dimensions.y,false,Image.FORMAT_RGBA8)
+	for y in dimensions.y:
+		for x in dimensions.x:
+			if arrow:
+				if y >= 2 and y <= 6 and absi(2*x-11) <= (7-y)*2:
+					image.set_pixel(x,y,color)
+				continue
+			var center := Vector2(clampf(x,7.5,21.5),7.5) if toggle else Vector2(7,7)
+			var distance := Vector2(x,y).distance_to(center)
+			if distance <= 7.5:
+				var thumb := Vector2(21.5 if id == "on" else 7.5,7.5)
+				var accented := not toggle or distance >= 6.0 or Vector2(x,y).distance_to(thumb) <= 4.5
+				if radio:
+					accented = (distance >= 5.0 and distance <= 6.5) or (id == "marked" and distance <= 3.0)
+				if accented or not radio:
+					image.set_pixel(x,y,color if accented else NIGHT)
+	return ImageTexture.create_from_image(image)
+
 static func primary(button: Button) -> void:
-	for state in ["normal","hover","pressed"]:
-		var fill: Color = {"normal":Color("#e0b775"),"hover":Color("#f6d397"),"pressed":Color("#bf975c")}[state]
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var fill: Color = {"normal":Color("#e0b775"),"hover":Color("#f6d397"),"pressed":Color("#bf975c"),"hover_pressed":Color("#cba36a")}[state]
 		button.add_theme_stylebox_override(state,plate(fill,Color("#ffde9e"),8,13,7))
 	for state in ["font_color","font_hover_color","font_focus_color","font_pressed_color"]:
 		button.add_theme_color_override(state,NIGHT)
-	button.add_theme_stylebox_override("focus",plate(Color.TRANSPARENT,Color("#fff3cb"),8))
+	var focus := plate(Color.TRANSPARENT,Color("#fff3cb"),8)
+	focus.set_border_width_all(2)
+	button.add_theme_stylebox_override("focus",focus)
 
 static func icon(id: StringName) -> Texture2D:
 	if icon_cache.has(id):

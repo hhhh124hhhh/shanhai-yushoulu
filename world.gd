@@ -509,7 +509,7 @@ func _input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_F5:
 			playtest.emit("input",{"action":"save","device":"keyboard"})
 			save_game(true,"manual_key")
-		if event.physical_keycode == KEY_F9:
+		if event.physical_keycode == KEY_F9 and OS.is_debug_build():
 			cinematic = not cinematic
 		match event.physical_keycode:
 			KEY_F1: hud.reveal()
@@ -678,7 +678,7 @@ func _physics_process(delta: float) -> void:
 	if dodge_time > 0:
 		direction = dodge_dir
 	var duel := combat.guardian.nearby() and not mounted
-	if life != null and not mounted and life.energy < 15.0:
+	if life != null and not life.can_sprint():
 		sprint = false
 	var speed := (5.35 if sprint else 3.75) if duel else (5.9 if sprint else 3.9)
 	if contract != null and contract.active():
@@ -798,7 +798,10 @@ func _physics_process(delta: float) -> void:
 		bond_moment.tick(delta)
 	combat.vfx.advance(delta)
 	if life != null and not cinematic:
-		life.tick(self,delta,direction.length_squared() > 0.01,sprint and not mounted)
+		var was_hungry := life.hungry()
+		life.tick(self,delta,direction.length_squared() > 0.01,sprint)
+		if life.hungry() and not was_hungry:
+			notify("饱足耗尽 · 无法疾行，生命持续下降 · X 进食")
 		if frontier != null:
 			frontier.tick(delta)
 		if habitat != null:
@@ -1509,7 +1512,7 @@ func attune(index: int) -> void:
 	var saved := save_game(false,"shrine")
 	playtest.emit("shrine",{"checkpoint":index,"first_light":first_visit,"saved":saved,
 		"hp":hp,"tokens":tokens,"fruit":fruit})
-	var result := "体力和契印已恢复 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
+	var result := "生命与契印已补给 · 续程已保存" if saved else "补给完成 · 存档失败，按 F5 重试"
 	var state := "驿火已点亮 · 灵果 +3 · 力竭后会回到这里" if first_visit else "驿火补给"
 	notify("%s · %s\n%s" % [L.REGIONS[index],state,result],4.2)
 	if index == 6 and saved and gate_finish_pending:
@@ -1532,10 +1535,7 @@ func retreat() -> void:
 	if tactics != null:
 		tactics.reset_transient()
 	if life != null:
-		life.energy = maxf(life.energy,50.0)
-		life.wound = minf(life.wound,35.0)
-		life.minute += 75.0
-		life.record("在驿火旁醒来")
+		life.recover_at_checkpoint()
 	combat.guardian.reset_transient()
 	var opening_camp := opening != null and not opening.departed and checkpoint == 0
 	player.position = L.grounded(L.START if opening_camp else L.SHRINES[checkpoint]+Vector3(0,0,4))
@@ -1564,7 +1564,7 @@ func retreat() -> void:
 			beast.wild_memory = 0.0
 			beast.wild_provoked = false
 			beast.wild_intent = "roam"
-	notify("驿火把你唤回 · 旅程继续",3.6)
+	notify("驿火唤醒 · 生命恢复，时间前进 75 分钟" if life != null else "驿火把你唤回 · 旅程继续",3.6)
 
 func shrine_guard(at: Vector3) -> bool:
 	for index in seals:
@@ -1895,6 +1895,10 @@ func update_hud(delta := 0.0) -> void:
 				gear_detail += " · 格挡"
 			elif tactics.opening > 0.0:
 				gear_detail += " · J 追击"
+		if life.hungry():
+			gear_detail = "饥饿 · 无法疾行 · X 进食"
+		elif not life.can_sprint():
+			gear_detail = "体力不足 · 无法疾行"
 		hud.set_condition([roundi(life.satiety),roundi(life.energy),roundi(life.wound)],life.stamp(),life.weather(),life.night() > 0.3,gear_detail)
 		if not journey_goal_visible:
 			hud.objective.text = ""
@@ -2213,12 +2217,16 @@ func page_action(action: StringName) -> void:
 		&"save":
 			pages.feedback("已保存进度" if save_game(false,"pause_menu") else "保存失败，请检查存储空间。")
 		&"retry":
+			var before := playtest_state() if playtest.enabled else {}
 			retreat()
 			set_companion(active)
-			save_game(false,"retry")
+			var saved := save_game(false,"retry")
 			playtest_resume_pending = true
 			resume_play()
+			if not saved and not practice:
+				notify("已回到驿火 · 存档失败，按 F5 重试")
 			if playtest.enabled:
+				playtest.emit("checkpoint_retry",{"before":before,"after":playtest_state(),"saved":saved})
 				playtest.recover("retry",playtest_state())
 		&"title":
 			var defeated := pages.current == &"failure"
@@ -2602,6 +2610,7 @@ func playtest_state() -> Dictionary:
 	return {"position":PlaytestLog.point(player.position),"velocity":PlaytestLog.point(velocity),"yaw":snappedf(player.rotation.y,0.001),
 		"camera_yaw":snappedf(yaw,0.001),"camera_pitch":snappedf(pitch,0.001),"region":L.REGIONS[region_at_player()],
 		"hp":hp,"fruit":fruit,"tokens":tokens,"checkpoint":checkpoint,"mounted":mounted,"boarding":boarding(),
+		"survival":{"satiety":life.satiety,"energy":life.energy,"wound":life.wound,"minute":life.minute} if life != null else {},
 		"active":active,"party":pack_keys(party),"seen":seen.keys(),"seals":seals.keys(),"victory":victory,
 		"journey":journey.pack() if journey != null else {},"target":playtest_beast(enemy),"partner":partner,
 		"guardian":guardian_state,"engaged":engaged,"staff_age":combat.staff_age,"dodge_left":dodge_time,

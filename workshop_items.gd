@@ -38,7 +38,7 @@ static func detail(key: String, habitat: RefCounted) -> Array:
 	for i in recipe.cost.size():
 		if recipe.cost[i] > 0:
 			cost[Life.MATERIALS[i]] = recipe.cost[i]
-	var unlock := {"reinforced":"需行木杖 · 杖击伤害 100% → 120%","meal":"需可用灶火 · 饱足 +44","seal":"野外可制 · 每份得普通契印 2 枚"}
+	var unlock := {"reinforced":"需行木杖 · 杖击伤害 100% → 120%","meal":"需可用灶火","seal":"野外可制 · 每份得普通契印 2 枚"}
 	return [recipe.name,recipe.description,unlock.get(key,"野外可制"),cost]
 
 static func stock(habitat: RefCounted) -> Dictionary:
@@ -95,11 +95,12 @@ static func model(parent: Node3D, key: String) -> Node3D:
 				Form.beam(item,Vector3(-0.4,y,0.16),Vector3(0.4,y,0.16),0.043,0.043,BRASS)
 	return item
 
-static func preview(parent: Container, key: String) -> void:
+static func preview(parent: Container, key: String, extent := 112) -> void:
 	var frame := SubViewportContainer.new()
 	frame.stretch = true
-	frame.custom_minimum_size = Vector2(112,112)
+	frame.custom_minimum_size = Vector2(extent,extent)
 	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(frame)
 	var view := SubViewport.new()
@@ -113,7 +114,7 @@ static func preview(parent: Container, key: String) -> void:
 	model(turntable,key)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 2.22
+	camera.size = 1.40 if key == "meal" else 2.22
 	scene.add_child(camera)
 	camera.position = Vector3(0,0.87,3.8)
 	camera.look_at(Vector3.ZERO)

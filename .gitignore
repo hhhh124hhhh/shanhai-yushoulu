@@ -3,3 +3,5 @@ build/
 .workbuddy/
 *.tmp
 __pycache__/
+logs/
+*.bak*

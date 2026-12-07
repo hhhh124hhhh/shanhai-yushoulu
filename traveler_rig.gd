@@ -152,7 +152,7 @@ func apply_pose(chest_load: Vector3, planting: Array[bool], foot_weight: float) 
 			var normal := Vector3(-dx,0.32,-dz).normalized()
 			var right := actor_basis.x.slide(normal).normalized()
 			var foot_basis := actor_basis.inverse()*Basis(right,normal,right.cross(normal))
-			pose.basis = pose.basis.slerp(foot_basis,foot_weight)
+			pose.basis = pose.basis.orthonormalized().slerp(foot_basis,foot_weight).scaled_local(pose.basis.get_scale())
 		driven[id] = pose
 		set_bone_pose(id,driven[parent_index].affine_inverse()*pose)
 

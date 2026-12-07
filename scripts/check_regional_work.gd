@@ -51,6 +51,29 @@ func run() -> void:
 	life.energy = 40.0
 	game.frontier.begin_thrust()
 	expect(is_equal_approx(life.energy,31.0) and is_equal_approx(game.frontier.strike_time,0.23),"pike collar changes counter thrust timing and cost")
+	game.target = null
+	game.player.position = game.frontier.ore_nodes[0].position
+	var ores: int = game.frontier.ores
+	life.energy = 5.0
+	game.frontier.mine()
+	expect(game.frontier.ores == ores and life.energy == 5.0,"unassisted ore vein rejects stamina below the full cost")
+	game.party[2] = {"level":1,"xp":0,"bond":1}
+	game.set_companion(2)
+	game.companion.position = game.player.position+Vector3.RIGHT
+	game.frontier.mine()
+	expect(game.frontier.ores == ores+4 and life.energy == 0.0,"nearby stone ally mines on exactly five stamina")
+	game.frontier.mine()
+	expect(game.frontier.ores == ores+4,"mined vein cannot immediately pay out again")
+	game.mounted = true
+	life.gear.erase("carry_frame")
+	life.energy = 40.0
+	life.tick(game,1.0,true,true)
+	var unassisted: float = life.energy
+	life.gear.carry_frame = true
+	life.energy = 40.0
+	life.tick(game,1.0,true,true)
+	expect(is_equal_approx(life.energy-unassisted,0.036),"hauling frame reduces mounted sprint stamina cost")
+	game.mounted = false
 	print("REGIONAL WORK %d/%d" % [checks-failures,checks])
 	quit(1 if failures > 0 else 0)
 
