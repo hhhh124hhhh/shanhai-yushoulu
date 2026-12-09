@@ -5,6 +5,8 @@ config/name="山海驭兽录"
 config/version="0.9.5"
 run/main_scene="res://world.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
+boot_splash/bg_color=Color(0.051, 0.122, 0.125, 1)
+boot_splash/show_image=false
 
 [autoload]
 Playtest="*res://playtest_log.gd"

@@ -32,6 +32,7 @@ const BondMoment = preload("res://bond_moment.gd")
 const Tutorial = preload("res://tutorial.gd")
 const Opening = preload("res://opening.gd")
 const TitleScene = preload("res://title_scene.gd")
+const Palette = preload("res://ui/shanhai_skin.gd")
 
 @onready var playtest: PlaytestLog = get_node("/root/Playtest")
 const SPAWNS = [
@@ -288,6 +289,13 @@ func _ready() -> void:
 	add_child(pages)
 	pages.build(portrait)
 	pages.action_requested.connect(page_action)
+	if fresh and not demo_mode and not get_tree().has_meta(&"page_test") and DisplayServer.get_name() != "headless":
+		var veil := build_embark_veil()
+		add_child(veil)
+		var tween := create_tween()
+		tween.tween_interval(0.18)
+		tween.tween_property(veil.get_child(0),"modulate:a",0.0,0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(veil.queue_free)
 	pages.volume_changed.connect(change_volume)
 	pages.fullscreen_changed.connect(change_fullscreen)
 	if not practice and not demo_mode and not get_tree().has_meta(&"page_test"):
@@ -1974,6 +1982,7 @@ func update_hud(delta := 0.0) -> void:
 		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
 	elif combat_priority or is_instance_valid(target):
 		var focus_beast := combat_focus if combat_priority else target
+		focus_beast.hp_bar_hold = maxf(focus_beast.hp_bar_hold, 0.35)
 		var ratio: float = focus_beast.hp/Beast.HEALTH[focus_beast.kind]
 		var hint := "J 投石 · B 换行杖" if tactics != null and tactics.weapon == "sling" and not mounted else "J 杖击 · Shift＋J 重击"
 		var title: String = Beast.NAMES[focus_beast.kind]
@@ -2351,7 +2360,43 @@ func begin_creator() -> void:
 func cancel_creator() -> void:
 	open_page(creator_parent)
 
+func build_embark_veil() -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(root)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.051,0.122,0.125,1.0)
+	root.add_child(bg)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation",14)
+	root.add_child(box)
+	var crest := Label.new()
+	crest.text = "山海驭兽录"
+	crest.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crest.add_theme_font_override("font",Palette.font(true))
+	crest.add_theme_font_size_override("font_size",44)
+	crest.add_theme_color_override("font_color",Palette.PAPER)
+	box.add_child(crest)
+	var sub := Label.new()
+	sub.text = "正在凝聚青丘灵脉 · 踏入山海世界"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_override("font",Palette.font(false))
+	sub.add_theme_font_size_override("font_size",17)
+	sub.add_theme_color_override("font_color",Palette.GOLD)
+	box.add_child(sub)
+	return layer
+
 func start_new_journey(profile: Dictionary = {}) -> void:
+	if get_tree().has_meta(&"starting_journey"):
+		return
 	var data := {"version":1,"position":[L.START.x,L.START.z],"party":{},"seen":[],"claimed":[],
 		"seals":[0],"active":-1,"fruit":4,"tokens":6,"hp":100,"checkpoint":0,"victory":false}
 	if life != null:
@@ -2367,6 +2412,12 @@ func start_new_journey(profile: Dictionary = {}) -> void:
 	get_tree().set_meta(ENTER_FRESH,true)
 	if menu_capture:
 		get_tree().set_meta(CAPTURE_ROUND,capture_round+1)
+	if not demo_mode and not get_tree().has_meta(&"page_test") and DisplayServer.get_name() != "headless":
+		get_tree().set_meta(&"starting_journey",true)
+		add_child(build_embark_veil())
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_tree().remove_meta(&"starting_journey")
 	var error := get_tree().reload_current_scene()
 	if error != OK:
 		get_tree().remove_meta(ENTER_FRESH)
