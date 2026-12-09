@@ -135,6 +135,11 @@ var hero_yaw := 0.0
 var hero_fov := 46.0
 var velocity := Vector3.ZERO
 var capture_on := false
+var right_held := false
+var right_dragged := false
+var right_press_pos := Vector2.ZERO
+var right_press_ms := 0
+var capture_grace_ms := 0
 var voices: Array[AudioStreamPlayer3D] = []
 var voice_index := 0
 var tones := {}
@@ -289,6 +294,8 @@ func _ready() -> void:
 	add_child(pages)
 	pages.build(portrait)
 	pages.action_requested.connect(page_action)
+	if OS.has_feature("web") and DisplayServer.get_name() != "headless":
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	if fresh and not demo_mode and not get_tree().has_meta(&"page_test") and DisplayServer.get_name() != "headless":
 		var veil := build_embark_veil()
 		add_child(veil)
@@ -448,9 +455,19 @@ func rest_beast(beast: Beast, at: Vector3) -> void:
 func _input(event: InputEvent) -> void:
 	if demo_mode or preparing_camera:
 		return
-	if event is InputEventMouseMotion and capture_on and not paused:
-		yaw -= event.relative.x*0.004
-		pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+	if event is InputEventMouseMotion and not paused:
+		if OS.has_feature("web"):
+			if right_held:
+				if (event.position - right_press_pos).length() >= 6.0 or Time.get_ticks_msec() - right_press_ms >= 220:
+					right_dragged = true
+				yaw -= event.relative.x*0.004
+				pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+			elif capture_on and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				yaw -= event.relative.x*0.004
+				pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+		elif capture_on:
+			yaw -= event.relative.x*0.004
+			pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
 	if contract != null and contract.active():
 		if event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -466,15 +483,32 @@ func _input(event: InputEvent) -> void:
 			elif event.physical_keycode == KEY_F5:
 				save_game(true,"manual_key")
 		return
-	if event is InputEventMouseButton and event.pressed and not paused:
+	if event is InputEventMouseButton and not paused:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			if OS.has_feature("web"):
-				capture_on = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
-			else:
+				if event.pressed:
+					right_held = true
+					right_dragged = false
+					right_press_pos = event.position
+					right_press_ms = Time.get_ticks_msec()
+				else:
+					var was_drag := right_dragged or (Time.get_ticks_msec() - right_press_ms >= 250)
+					right_held = false
+					right_dragged = false
+					if was_drag:
+						capture_on = false
+						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+					else:
+						capture_on = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+						if capture_on:
+							capture_grace_ms = Time.get_ticks_msec() + 350
+						Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
+					playtest.emit("camera_input",{"mouse_capture":capture_on})
+			elif event.pressed:
 				capture_on = not capture_on
-			playtest.emit("camera_input",{"mouse_capture":capture_on})
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
-		if event.button_index == MOUSE_BUTTON_LEFT:
+				playtest.emit("camera_input",{"mouse_capture":capture_on})
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			playtest.emit("input",{"action":"strike","device":"mouse"})
 			strike()
 	if event is InputEventKey and event.physical_keycode == KEY_H and tactics != null:
@@ -573,10 +607,17 @@ func playtest_input(action: String, execute: Callable) -> void:
 	execute.call()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		right_held = false
+		right_dragged = false
+		capture_on = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(pages) and not demo_mode and pages.current not in [&"title",&"failure"] and hp > 0.0:
 		save_game(false,"window_close")
 
 func _process(_delta: float) -> void:
+	if OS.has_feature("web") and capture_on and not paused and Time.get_ticks_msec() > capture_grace_ms and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		capture_on = false
 	if title_scene != null:
 		title_scene.tick(self,_delta)
 	if not game_audio.music.is_empty() and is_instance_valid(player):
@@ -2213,11 +2254,12 @@ func page_action(action: StringName) -> void:
 			get_tree().reload_current_scene()
 		&"new":
 			if pages.current == &"title" and not has_saved:
-				begin_creator()
+				start_new_journey()
 			else:
 				parent_page = pages.current
 				open_page(&"confirm")
-		&"restart": begin_creator()
+		&"customize": begin_creator()
+		&"restart": start_new_journey()
 		&"continue", &"resume": resume_play()
 		&"back": open_page(parent_page)
 		&"roster":

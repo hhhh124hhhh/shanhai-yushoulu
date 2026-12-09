@@ -5,6 +5,7 @@ extends RefCounted
 
 const F = preload("res://forms.gd")
 const Beast = preload("res://beast.gd")
+const Palette = preload("res://ui/shanhai_skin.gd")
 
 const DURATION := 1.9
 const RING_COUNT := 3
@@ -67,6 +68,7 @@ func build_card() -> void:
 	layer.layer = 40
 	host.add_child(layer)
 	var strip := VBoxContainer.new()
+	strip.theme = Palette.theme()
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	strip.offset_top = 96.0
@@ -97,6 +99,7 @@ func build_card() -> void:
 
 func make_label(parent: Control, size: int, color: Color) -> Label:
 	var label := Label.new()
+	label.add_theme_font_override("font",Palette.font(size >= 28))
 	label.add_theme_font_size_override("font_size",size)
 	label.add_theme_color_override("font_color",color)
 	label.add_theme_color_override("font_outline_color",Color("#102d3d"))

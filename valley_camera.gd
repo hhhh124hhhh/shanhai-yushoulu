@@ -4,6 +4,7 @@ const Land = preload("res://landscape.gd")
 const Routes = preload("res://valley_routes.gd")
 const Journey = preload("res://valley_journey.gd")
 const Space = preload("res://combat_space.gd")
+const Palette = preload("res://ui/shanhai_skin.gd")
 const FOX_CUT = preload("res://fox_camera_coat.gdshader")
 const CELL := 6.0
 const ANGLES := [0.0,-0.36,0.36,-0.68,0.68,-1.02,1.02]
@@ -108,6 +109,7 @@ func prepare_entry_fades(camera: Camera3D) -> void:
 	layer.add_child(cover)
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var message := Label.new()
+	message.add_theme_font_override("font",Palette.font(false))
 	message.text = "正在准备镜头材质…"
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

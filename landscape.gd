@@ -49,7 +49,7 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	env.fog_light_color = Color("#b9b8b9")
 	env.fog_density = 0.0085
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
+	env.glow_enabled = not OS.has_feature("web")
 	env.glow_intensity = 0.42
 	env.glow_bloom = 0.16
 	env.glow_hdr_threshold = 0.88
@@ -91,8 +91,8 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 		sun.light_color = Color("#ff9c55")
 		sun.light_energy = 1.58
 		sun.rotation_degrees = Vector3(-9,-104,0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 58 if journey else 74
+	sun.shadow_enabled = not OS.has_feature("web")
+	sun.directional_shadow_max_distance = 58.0 if journey else 74.0
 	if journey:
 		sun.shadow_opacity = 0.64
 	root.add_child(sun)

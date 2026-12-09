@@ -9,9 +9,9 @@
 ## 1. 交付物清单
 
 1. **独立 Web 发行分支**：`web-release`
-2. **HTML5 完整发行包**：`build/web/`（总计约 50.9 MB 未压缩；开启 gzip/Brotli 后约 14–16 MB 传输体积）
+2. **HTML5 完整发行包**：`build/web/`（总计约 49.4 MB 未压缩；开启 gzip/Brotli 后约 13–15 MB 传输体积）
    - `index.wasm`：37.68 MB（39,513,091 字节）
-   - `index.pck`：12.97 MB（13,602,128 字节，含子集化中文字体）
+   - `index.pck`：11.68 MB（已通过 `exclude_filter` 排除画廊截图等非运行时资源，含子集化中文字体与 `ACE-Step-1.5` 重制配乐）
    - `index.js`：0.27 MB（279,815 字节）
    - `index.html`、`index.audio.worklet.js`、`index.audio.position.worklet.js` 及图标资源
 3. **浏览器实机演示视频**：`build/web-demo-chrome.mp4`（1280×720，2.59 MB，Chrome WebGL 2.0 实机录制）
@@ -87,3 +87,14 @@
    - 将 `build/web/` 全量上传至静态网站托管 Bucket，确认 `.wasm` 响应头为 `Content-Type: application/wasm`，绑定已备案域名并开启 CDN HTTPS 与智能压缩。
 3. **自有国内云服务器（Nginx + HTTPS）**
    - 将 `build/web/` 上传至服务器目录（如 `/var/www/shanhai-web`），Nginx 启用 Gzip 压缩即可（配置 `gzip_types application/wasm application/octet-stream application/javascript text/css;`）。
+
+---
+
+## 6. 最终评估结论与真实技术瓶颈（参赛交付决策）
+
+经过多轮本地实机与优化验证（包括：关闭 Web 端 4x MSAA、关闭多遍 HDR Glow、关闭实时方向光阴影、限制高分屏 `devicePixelRatio=1`、排除冗余资源把 `index.pck` 压缩至 `11.68 MB`、修复 `bond_moment.gd` / `valley_camera.gd` 乱码、修复右键拖拽与 `Esc` 视角卡死），**Web 版依然存在两项无法绕过的底层技术瓶颈**：
+
+1. **单线程 WebAssembly 主线程瓶颈**：为兼容静态托管平台（免 `COOP/COEP` 响应头），Web 版采用单线程 WASM（`thread_support=false`），程序化 3D 地形采样、物理碰撞、多只异兽 AI 与骨骼 IK 全部串行运行在浏览器主线程；
+2. **WebGL 2.0 + ANGLE 转换与首次冷编译耗时**：Windows Chrome/Edge 首次访问需约 **58–66 秒**完成 ANGLE D3D11 着色器冷编译；即便关闭阴影与后处理，3D 大世界实机帧率仍仅约 **19–37 FPS**，在真实游玩与高分屏/创空间 `<iframe>` 环境下仍能感受到明显卡顿。
+
+**最终决策**：遵循“不强行上线体验不足的 Web 版本”原则，**保留 `main` 分支的 Windows 原生冻结完整版（60+ FPS、完整阴影与 HDR Bloom）作为黑客松正式参赛交付**；`web-release` 分支与 `build/web/` 保留全部跨平台兼容性探索成果与测试记录。

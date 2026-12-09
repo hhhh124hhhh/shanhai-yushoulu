@@ -373,6 +373,11 @@
 
 	<script src="$GODOT_URL"></script>
 	<script>
+if (window.devicePixelRatio && window.devicePixelRatio > 1) {
+	try {
+		Object.defineProperty(window, 'devicePixelRatio', { get: function () { return 1; } });
+	} catch (e) {}
+}
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 const engine = new Engine(GODOT_CONFIG);
@@ -550,7 +555,7 @@ const engine = new Engine(GODOT_CONFIG);
 					progressFill.style.width = pct + '%';
 					statusPercent.textContent = pct + '%';
 					if (pct >= 100) {
-						statusLabel.textContent = '正在凝聚山海光影（首次着色器编译）…';
+						statusLabel.textContent = '资源已就绪 · 正在编译 WebGL 着色器（首次约需 30–60 秒，后续秒开）…';
 					} else {
 						const curMb = (current / (1024 * 1024)).toFixed(1);
 						const totMb = (total / (1024 * 1024)).toFixed(1);
