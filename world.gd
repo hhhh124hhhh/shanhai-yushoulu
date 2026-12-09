@@ -460,7 +460,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and not paused:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
-			capture_on = not capture_on
+			if OS.has_feature("web"):
+				capture_on = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+			else:
+				capture_on = not capture_on
 			playtest.emit("camera_input",{"mouse_capture":capture_on})
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -1108,7 +1111,7 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 		else:
 			combat.advance_move(companion,floor_pos,delta)
 		presentation_yaw = companion.rotation.y
-		companion.bank = lerpf(companion.bank,clampf(angular_change*1.25,-0.17,0.17),1.0-exp(-delta*9.0))
+		companion.bank = lerpf(companion.bank,clampf(angular_change*0.85,-0.11,0.11),1.0-exp(-delta*6.5))
 		companion.moving = speed if companion.move_age < 0.0 or rushing else 0.0
 		update_beast_pose(companion,delta)
 		player.rotation.y = companion.rotation.y if combat.staff_age < 0.0 else player.rotation.y
@@ -2239,7 +2242,10 @@ func page_action(action: StringName) -> void:
 				pages.feedback("保存失败。请留在当前旅程。")
 		&"quit":
 			if pages.current == &"title" or practice or save_game(false,"menu_quit"):
-				get_tree().quit()
+				if OS.has_feature("web"):
+					pages.feedback("进度已保存，可直接关闭浏览器标签页。")
+				else:
+					get_tree().quit()
 			else:
 				pages.feedback("保存失败，旅程仍在运行。")
 

@@ -27,8 +27,8 @@ const GUIDE := [
 var view: Control
 var shade: TextureRect
 var anchor: MarginContainer
-var sound_font: SystemFont
-var title_font: SystemFont
+var sound_font: Font
+var title_font: Font
 var panel: PanelContainer
 var scroll: ScrollContainer
 var menu_body: VBoxContainer
