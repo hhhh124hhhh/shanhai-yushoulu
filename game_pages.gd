@@ -119,7 +119,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			button(body,"开始新旅程",&"new",not saved)
 			button(body,"操作指南",&"guide")
 			button(body,"设置",&"settings")
-			button(body,"退出游戏",&"quit")
+			if not OS.has_feature("web"):
+				button(body,"退出游戏",&"quit")
 		&"pause":
 			header(body,"旅人手札",String(data.get("region","青丘雾谷")))
 			text(body,String(data.get("progress","")),17,SUBTLE)
@@ -141,7 +142,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			if bool(data.get("opening_available",false)):
 				button(body,"显示开篇提示" if data.get("opening_hidden",false) else "隐藏开篇提示",&"opening_hints")
 			button(body,"返回标题",&"title")
-			button(body,"退出游戏" if practice else "存档并退出",&"quit")
+			if not OS.has_feature("web"):
+				button(body,"退出游戏" if practice else "存档并退出",&"quit")
 		&"create":
 			show_creator(body,data.get("profile",{}))
 		&"life":
@@ -200,7 +202,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 				if data.get("tactics") != null:
 					key_hints(body,"B 换武器，J 杖击或投石，H 按住格挡，Z 观察。")
 				if data.get("habitat") != null:
-					key_hints(body,"O 装备，K 建设，M 旅行手记。靠近铺盖、手作台、土炉或储箱按 E。")
+					key_hints(body,"O 装备，K 建设，M 旅行手记。靠近铺盖、工作台、土炉或储箱按 E。")
 				elif data.get("frontier") != null:
 					key_hints(body,"I → 工坊。持带枪头的行杖按 U，持藤索按 Y 切换铁弹。")
 			button(body,"返回",&"back",true)
@@ -338,7 +340,7 @@ func valley_nav(body: VBoxContainer) -> void:
 	var tabs := GridContainer.new()
 	tabs.columns = 3
 	body.add_child(tabs)
-	for item in [["行囊","life"],["装备","equipment"],["野外手作","craft"],["建设","construction"],["异兽","roster"],["手记","trail"]]:
+	for item in [["行囊","life"],["装备","equipment"],["随身制作","craft"],["建设","construction"],["异兽","roster"],["手记","trail"]]:
 		if current != StringName(item[1]):
 			button(tabs,item[0],StringName(item[1]))
 		else:
@@ -395,7 +397,7 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 			valley_nav(body)
 		&"craft", &"site_bench":
 			var table := page == &"site_bench"
-			header(body,"手作台" if table else "野外手作",life.stamp())
+			header(body,"工作台" if table else "随身制作",life.stamp())
 			var keys: Array = WorkshopItems.FIELD.duplicate()
 			if table:
 				keys.append_array(WorkshopItems.BENCH)
@@ -405,7 +407,7 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 				if not habitat.assigned.is_empty():
 					var delay: int = maxi(0,ceili((float(habitat.assigned.ready)-life.minute)/15.0))
 					text(body,"协作 %s · %s" % [habitat.assigned.kind,("剩余 %d 刻" % delay if delay > 0 else "到储箱旁领取")],15,MINT)
-				button(body,"离开手作台",&"resume")
+				button(body,"离开工作台",&"resume")
 			else:
 				valley_nav(body)
 		&"site_bed":
