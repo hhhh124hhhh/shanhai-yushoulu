@@ -49,6 +49,16 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	env.fog_light_color = Color("#b9b8b9")
 	env.fog_density = 0.0085
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.42
+	env.glow_bloom = 0.16
+	env.glow_hdr_threshold = 0.88
+	env.glow_hdr_scale = 1.6
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.07
+	env.adjustment_saturation = 1.12
+	env.adjustment_brightness = 1.02
 	if journey:
 		var brushed_sky := ShaderMaterial.new()
 		brushed_sky.shader = preload("res://valley_sky.gdshader")

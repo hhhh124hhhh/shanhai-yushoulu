@@ -176,6 +176,15 @@ func move_beast(beast: Beast, goal: Vector3, delta: float) -> void:
 	beast.position = Land.grounded(moved)
 	beast.moving = Space.flat(moved-before).length()/maxf(delta,0.001)
 
+func separate_beast(beast: Beast, delta: float) -> void:
+	var push := Space.separation(beast.position,beast.rotation.y,beast.kind,bodies(beast.position,beast,true))
+	if push.length_squared() <= 0.0001:
+		return
+	var step := push.limit_length(minf(push.length(),maxf(delta,0.016)*6.5))
+	var goal := beast.position+Vector3(step.x,0,step.y)
+	var moved := body_move(beast.position,goal,beast.rotation.y,beast.kind,scenery(beast.position))
+	beast.position = Land.grounded(moved)
+
 func body_release(at: Vector3, yaw: float, kind: int, stone: Array[Vector3]) -> Vector2:
 	var apart := Vector2.ZERO
 	for sample in Space.body(at,yaw,kind):
@@ -390,6 +399,10 @@ func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3,
 	playtest.emit("staff_result",{"status":"hit","target":nearest.id,"marked":marked,"counter":special.y > 1.0})
 	if nearest.id == 8:
 		world.contact_feedback(signature,best,direction)
+	else:
+		vfx.contact_stamp(1 if marked else 0,best,direction)
+		world.camera_contact = 0.72 if marked else 0.45
+		world.camera_contact_style = 1 if marked else 0
 	nearest.ember_mark = 0.0
 	vfx.update_mark(nearest,0.0)
 	vfx.weapon_hit(best,direction,marked)
@@ -464,6 +477,7 @@ func follow(partner: Beast, destination: Vector3, delta: float) -> void:
 	turn(partner,world.heading(path),delta)
 	var motion := minf(path.length(),minf(10.2,maxf(1.8,path.length()*4))*delta)
 	move_beast(partner,partner.position+path.normalized()*motion,delta)
+	separate_beast(partner,delta)
 
 func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	beast.cooldown = maxf(0.0,beast.cooldown-delta)
@@ -473,6 +487,7 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	vfx.update_mark(beast,beast.ember_mark)
 	if beast.id == 8:
 		guardian.update(beast,floor_pos,delta)
+		separate_beast(beast,delta)
 		return
 	var modern := world.habitat != null
 	if modern and world.frontier != null and world.frontier.casts.has(beast.id):
@@ -485,12 +500,15 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		return
 	if beast.move_age >= 0.0:
 		advance_move(beast,floor_pos,delta)
+		separate_beast(beast,delta)
 		return
 	if beast.recovery > 0.0:
 		beast.moving = 0.0
+		separate_beast(beast,delta)
 		return
 	if modern:
 		wild.step(beast,floor_pos,delta)
+		separate_beast(beast,delta)
 		return
 	var to_player := (floor_pos-beast.position).slide(Vector3.UP)
 	var distance := to_player.length()
