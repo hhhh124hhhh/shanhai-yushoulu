@@ -192,7 +192,8 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 				text(body,item[0],17,BRASS)
 				key_hints(body,item[1])
 			key_hints(body,"F1 展开状态 · F2 显隐开篇提示")
-			button(body,"专项试战 · 裂碑狰",&"practice")
+			if not OS.has_feature("web"):
+				button(body,"专项试战 · 裂碑狰",&"practice")
 			if bool(data.get("world_life",false)):
 				text(body,"旅行与生存",17,BRASS)
 				key_hints(body,"C 采集，I 行囊，X 进食，L 行灯。到驿火或营地休息，打开旅行手记查看足迹。")

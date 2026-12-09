@@ -18,6 +18,7 @@ func _init() -> void:
 static func keycap(parent: Container, size: int) -> Label:
 	var cap := PanelContainer.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cap.add_theme_stylebox_override("panel",Palette.plate(Color("#d9ae6c"),Color(Palette.GOLD,0.74),5,5,0))
 	parent.add_child(cap)
 	var key := Label.new()
