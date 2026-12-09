@@ -66,8 +66,21 @@
 
 ## 5. HTTPS 公开部署方案与可访问试玩地址
 
-由于导出时采用单线程 WebAssembly（`variant/thread_support=false`），本发行包**不依赖** `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy` 特殊响应头，可直接托管于任意标准 HTTPS 静态站点（GitHub Pages、Cloudflare Pages、Vercel、Netlify、itch.io）：
+由于导出时采用单线程 WebAssembly（`variant/thread_support=false`），本发行包**不依赖** `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy` 特殊响应头，可直接托管于支持静态资源的标准 HTTPS 平台：
 
-- **MIME 类型要求**：`.wasm` 需为 `application/wasm`（主流托管平台默认支持）。
+- **MIME 类型要求**：`.wasm` 需为 `application/wasm`。
 - **压缩建议**：开启 Brotli 或 Gzip 压缩可将 `index.wasm`（37.68 MB）与 `index.pck`（12.97 MB）传输体积压缩至约 14–16 MB。
-- **GitHub Pages 试玩地址**：`https://hhhh124hhhh.github.io/shanhai-yushoulu/`（由 `gh-pages` 分支托管）。
+- **平台单文件限制避坑**：`index.wasm` 未压缩体积为 **37.68 MB**，**不可直接部署到 Cloudflare Pages**（单文件上限 25 MiB）。
+
+### 5.1 已完成部署（GitHub Pages，海外/代理可直连）
+- **试玩地址**：`https://hhhh124hhhh.github.io/shanhai-yushoulu/`（由 `gh-pages` 分支托管，`https_enforced: true`）。
+
+### 5.2 国内免代理直连推荐方案
+本机未预装国内云厂商 CLI 且未登录国内云账号，需由具备国内云/域名权限的账号完成最后一步绑定部署。推荐以下三种国内可稳定直连的方案（均直接上传 `build/web/` 目录即可）：
+
+1. **腾讯云 EdgeOne Pages / 阿里云 ESA Pages（推荐，零服务器运维）**
+   - 直接导入 GitHub 仓库 `hhhh124hhhh/shanhai-yushoulu` 的 `gh-pages` 分支，或将本地 `build/web/` 文件夹打包上传，平台自动提供国内边缘节点 HTTPS 加速与 Gzip/Brotli 压缩。
+2. **国内对象存储 + CDN（腾讯云 COS / 阿里云 OSS）**
+   - 将 `build/web/` 全量上传至静态网站托管 Bucket，确认 `.wasm` 响应头为 `Content-Type: application/wasm`，绑定已备案域名并开启 CDN HTTPS 与智能压缩。
+3. **自有国内云服务器（Nginx + HTTPS）**
+   - 将 `build/web/` 上传至服务器目录（如 `/var/www/shanhai-web`），Nginx 启用 Gzip 压缩即可（配置 `gzip_types application/wasm application/octet-stream application/javascript text/css;`）。
