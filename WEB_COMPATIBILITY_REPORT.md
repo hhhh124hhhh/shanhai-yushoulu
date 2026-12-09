@@ -75,8 +75,11 @@
 ### 5.1 已完成部署（GitHub Pages，海外/代理可直连）
 - **试玩地址**：`https://hhhh124hhhh.github.io/shanhai-yushoulu/`（由 `gh-pages` 分支托管，`https_enforced: true`）。
 
-### 5.2 国内免代理直连推荐方案
-本机未预装国内云厂商 CLI 且未登录国内云账号，需由具备国内云/域名权限的账号完成最后一步绑定部署。推荐以下三种国内可稳定直连的方案（均直接上传 `build/web/` 目录即可）：
+### 5.2 国内免代理直连部署（魔搭创空间 Static）
+- **在线试玩主页**：`https://modelscope.cn/studios/Jack576/shanhai-yushoulu`（SDK：`Static`，资源：免费 CPU 2v CPU / 8G 内存，公开可见）。
+- **仓库地址**：`https://www.modelscope.cn/studios/Jack576/shanhai-yushoulu.git`（`index.wasm` 与 `index.pck` 通过 Git LFS 托管，已推送并触发构建发布）。
+
+### 5.3 其他备选国内方案（自备服务器 / 对象存储）
 
 1. **腾讯云 EdgeOne Pages / 阿里云 ESA Pages（推荐，零服务器运维）**
    - 直接导入 GitHub 仓库 `hhhh124hhhh/shanhai-yushoulu` 的 `gh-pages` 分支，或将本地 `build/web/` 文件夹打包上传，平台自动提供国内边缘节点 HTTPS 加速与 Gzip/Brotli 压缩。
