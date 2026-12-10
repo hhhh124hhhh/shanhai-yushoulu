@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="gallery-assets/cover.webp" alt="山海驭兽录 · 骑狐穿行山海之间" width="100%">
+</p>
+
 # 山海驭兽录
 
 > 以天地为居，以万物为材，以异兽为伴。
