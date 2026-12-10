@@ -2,13 +2,20 @@
   <img src="gallery-assets/cover.webp" alt="山海驭兽录 · 骑狐穿行山海之间" width="100%">
 </p>
 
+<p align="center">
+  <img src="gallery-assets/teamspark-logo.png" alt="TeamSpark" height="86">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Godot-4.7.1-ebc584?style=flat-square&labelColor=142d2d" alt="Godot 4.7.1">
+  <img src="https://img.shields.io/badge/Version-1.0.1-ebc584?style=flat-square&labelColor=142d2d" alt="V1.0.1">
+  <img src="https://img.shields.io/badge/Platform-Windows-ebc584?style=flat-square&labelColor=142d2d" alt="Windows">
+  <img src="https://img.shields.io/badge/License-Proprietary-ebc584?style=flat-square&labelColor=142d2d" alt="License">
+</p>
+
 # 山海驭兽录
 
 > 以天地为居，以万物为材，以异兽为伴。
-
-<p align="center">
-  <b>TeamSpark</b> 团队作品
-</p>
 
 为热爱开放世界与东方神话的玩家，打造一个可以自由探索、采集建造、收服异兽的山海世界，让《山海经》不再只是神话，而是可以亲身经历的冒险。
 
