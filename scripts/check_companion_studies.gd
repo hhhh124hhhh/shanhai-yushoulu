@@ -91,5 +91,26 @@ func run() -> void:
 	check(not game.combat.brain.try_act(game.companion,enemy,at,false,Studies.Order.GUARD),"guard waits without a threat")
 	enemy.windup = 0.65
 	check(game.combat.brain.try_act(game.companion,enemy,at,false,Studies.Order.GUARD),"guard responds to a live windup aimed at the player")
+
+	# Deer (kind 1) is a guard-type partner: it now answers deep windups from
+	# ordinary beasts too, but only while close and only on a committed strike.
+	game.set_companion(1)
+	var deer = game.companion
+	deer.position = game.L.grounded(at+Vector3(2,0,-1))
+	deer.rotation.y = game.heading(enemy.position-deer.position)
+	game.studies.orders[1] = Studies.Order.ASSIST
+	game.combat.brain.next_action[1] = 0.0
+	enemy.id = 0
+	enemy.windup = 0.30
+	check(not game.combat.brain.try_act(deer,enemy,at,false,Studies.Order.ASSIST),
+		"deer ignores a shallow windup from a wild beast")
+	game.combat.brain.next_action[1] = 0.0
+	enemy.windup = 0.85
+	check(game.combat.brain.try_act(deer,enemy,at,false,Studies.Order.ASSIST),
+		"deer guards the player against a deep windup from a wild beast")
+	game.combat.brain.next_action[1] = 0.0
+	deer.position = game.L.grounded(at+Vector3(9,0,-1))
+	check(not game.combat.brain.try_act(deer,enemy,at,false,Studies.Order.ASSIST),
+		"deer does not chase a far windup away from the player")
 	print("COMPANION STUDIES CHECK ", "FAIL" if failed else "PASS")
 	quit(1 if failed else 0)

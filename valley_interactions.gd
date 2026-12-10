@@ -48,7 +48,7 @@ static func bond_problem(world: Node3D) -> String:
 	if target.kind == 0 and target.recovery <= 0.0:
 		return "等烛尾狐扑击落地，再用契印。"
 	if (world.jade_seals if world.use_jade_seal else world.tokens) <= 0:
-		return "契印耗尽 · 在野外手作补刻，或按 N 切换" if world.jade_seals > 0 else "契印耗尽 · 补刻木纹契印或前往驿火"
+		return "契印耗尽 · 在随身制作中补刻，或按 N 切换" if world.jade_seals > 0 else "契印耗尽 · 补刻木纹契印或前往驿火"
 	return ""
 
 static func choose(world: Node3D) -> Dictionary:

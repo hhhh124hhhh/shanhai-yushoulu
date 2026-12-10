@@ -83,6 +83,16 @@ var wild_turn := 0.0
 var wild_side := 1.0
 var wild_blocked := 0.0
 var wild_escape := 0.0
+var wild_chain := 0
+var wild_close_push := false
+var hp_bar_root: Node3D
+var hp_bar_fill: MeshInstance3D
+var hp_bar_fill_mat: StandardMaterial3D
+var hp_bar_bg_mat: StandardMaterial3D
+var hp_bar_tick: MeshInstance3D
+var hp_bar_tick_mat: StandardMaterial3D
+var hp_bar_hold := 0.0
+var hp_bar_alpha := 0.0
 
 func build(species: int, companion := false) -> void:
 	kind = species
@@ -93,6 +103,8 @@ func build(species: int, companion := false) -> void:
 		fox = Fox.new()
 		rig.add_child(fox)
 		fox.build(companion)
+		if not companion:
+			add_hp_bar(2.05)
 		return
 	# The stone beast used to be lilac, which read as a plush toy instead of the
 	# duel boss. Basalt body, raw-stone underside, cinnabar accents.
@@ -194,6 +206,114 @@ func build(species: int, companion := false) -> void:
 	saddle = F.pivot(rig,Vector3(0,tall+seat_height,seat_back))
 	if companion:
 		add_tack()
+	else:
+		add_hp_bar(tall+1.35)
+
+func add_hp_bar(height: float) -> void:
+	hp_bar_root = Node3D.new()
+	hp_bar_root.position = Vector3(0,height,0)
+	hp_bar_root.scale = Vector3.ONE / maxf(scale.x, 1.0)
+	hp_bar_root.visible = false
+	add_child(hp_bar_root)
+	var bg := MeshInstance3D.new()
+	var bg_mesh := QuadMesh.new()
+	bg_mesh.size = Vector2(1.26,0.13)
+	bg.mesh = bg_mesh
+	hp_bar_bg_mat = StandardMaterial3D.new()
+	hp_bar_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hp_bar_bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hp_bar_bg_mat.albedo_color = Color(0.07,0.09,0.11,0.0)
+	hp_bar_bg_mat.render_priority = 2
+	bg.material_override = hp_bar_bg_mat
+	hp_bar_root.add_child(bg)
+	hp_bar_fill = MeshInstance3D.new()
+	var fill_mesh := QuadMesh.new()
+	fill_mesh.size = Vector2(1.18,0.08)
+	hp_bar_fill.mesh = fill_mesh
+	hp_bar_fill.position = Vector3(0,0,0.004)
+	hp_bar_fill_mat = StandardMaterial3D.new()
+	hp_bar_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hp_bar_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hp_bar_fill_mat.albedo_color = Color("#e0674a")
+	hp_bar_fill_mat.render_priority = 3
+	hp_bar_fill.material_override = hp_bar_fill_mat
+	hp_bar_root.add_child(hp_bar_fill)
+	if id != 8:
+		hp_bar_tick = MeshInstance3D.new()
+		var tick_mesh := QuadMesh.new()
+		tick_mesh.size = Vector2(0.03,0.11)
+		hp_bar_tick.mesh = tick_mesh
+		hp_bar_tick.position = Vector3(-0.59+1.18*0.43,0,0.008)
+		hp_bar_tick_mat = StandardMaterial3D.new()
+		hp_bar_tick_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		hp_bar_tick_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		hp_bar_tick_mat.albedo_color = Color(1.0,0.96,0.82,0.0)
+		hp_bar_tick_mat.render_priority = 4
+		hp_bar_tick.material_override = hp_bar_tick_mat
+		hp_bar_root.add_child(hp_bar_tick)
+
+func rest_wild() -> void:
+	hp = HEALTH[kind]
+	owned = false
+	cooldown = 0.0
+	windup = 0.0
+	hit = 0.0
+	moving = 0.0
+	lunge = 0.0
+	gait = 0.0
+	recovery = 0.0
+	ember_mark = 0.0
+	move_age = -1.0
+	move_impact = false
+	move_hit = false
+	stagger = 0.0
+	impulse = Vector3.ZERO
+	attention = 0.0
+	vigilance = 0.0
+	wild_intent = "roam"
+	wild_notice = 0.0
+	wild_engaged = false
+	wild_provoked = false
+	wild_committed = false
+	wild_memory = 0.0
+	wild_known = Vector3.ZERO
+	wild_last_hp = hp
+	wild_turn = 0.0
+	wild_blocked = 0.0
+	wild_escape = 0.0
+	wild_chain = 0
+	wild_close_push = false
+	hp_bar_hold = 0.0
+	hp_bar_alpha = 0.0
+	if is_instance_valid(hp_bar_root):
+		hp_bar_root.visible = false
+
+func update_hp_bar(delta: float) -> void:
+	if not is_instance_valid(hp_bar_root) or owned:
+		return
+	hp_bar_hold = maxf(0.0,hp_bar_hold-delta)
+	var max_hp: float = HEALTH[kind]
+	var ratio := clampf(hp/maxf(max_hp,1.0),0.0,1.0)
+	var damaged := hp < max_hp-0.5
+	var active := hp > 0.0 and (damaged or wild_engaged or windup > 0.0 or ember_mark > 0.0 or hp_bar_hold > 0.0)
+	var cam := get_viewport().get_camera_3d() if get_viewport() != null else null
+	if cam != null and global_position.distance_squared_to(cam.global_position) > 784.0:
+		active = false
+	hp_bar_alpha = move_toward(hp_bar_alpha,1.0 if active else 0.0,delta*(8.0 if active else 2.5))
+	hp_bar_root.visible = hp_bar_alpha > 0.02
+	if not hp_bar_root.visible:
+		return
+	if cam != null:
+		hp_bar_root.global_basis = cam.global_basis
+	hp_bar_fill.scale.x = maxf(ratio,0.001)
+	hp_bar_fill.position.x = -0.59*(1.0-ratio)
+	var bar_color := Color("#e7a766") if id == 8 else (Color("#64e2b8") if ratio <= 0.43 else Color("#e0674a"))
+	bar_color.a = hp_bar_alpha
+	hp_bar_fill_mat.albedo_color = bar_color
+	hp_bar_bg_mat.albedo_color = Color(0.07,0.09,0.11,0.80*hp_bar_alpha)
+	if is_instance_valid(hp_bar_tick_mat):
+		hp_bar_tick.visible = id != 8
+		hp_bar_tick_mat.albedo_color = Color(1.0,0.96,0.82,0.85*hp_bar_alpha)
 
 func add_tack() -> void:
 	framing_meshes.clear()
@@ -213,6 +333,7 @@ func camera_parts() -> Array[Node]:
 	return framing_meshes
 
 func animate(delta: float) -> void:
+	update_hp_bar(delta)
 	stepper.sample(self,delta)
 	if pose_hold > 0.0:
 		pose_hold = maxf(0.0,pose_hold-delta)
@@ -309,6 +430,9 @@ func animate(delta: float) -> void:
 	var poise := 1.0-maxf(anticipation,follow_through)
 	var breath := sin(phase*(2.15 if kind == 4 else 2.85))*(0.016 if kind == 4 else 0.029)
 	rig.position.y += breath*poise*(1.0-stride)
+	if not owned and id != 8 and wild_engaged and wild_intent in ["pursue","flank"] and kind in [2,3]:
+		rig.position.y -= 0.055*poise
+		head.rotation.x += 0.14*poise
 	match kind:
 		1:
 			head.rotation.x -= anticipation*0.23

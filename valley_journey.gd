@@ -48,8 +48,8 @@ func build(world: Node3D) -> void:
 	station_gate()
 	arch(FORK,6.2,4.4,Color("#814860"),AMBER)
 	opening_landmarks()
-	arch(Vector3(-2,0,-32),3.05,3.5,STONE,JADE)
-	arch(Vector3(15,0,-51.5),3.1,4.1,STONE,JADE)
+	arch(Vector3(-2,0,-32),3.60,3.5,STONE,JADE)
+	arch(Vector3(15,0,-51.5),3.60,4.1,STONE,JADE)
 	arch(Vector3(7,0,-78.0),3.7,4.6,Color("#52546b"),Color("#ddd4b1"))
 	shelter()
 	arch(STONE_GATE,5.6,3.3,Color("#624d69"),Color("#ded1d7"))
@@ -234,6 +234,9 @@ func arch_volume(parent: Node3D, base: Vector3, tip: Vector3, radius: float) -> 
 	shape = shape.scaled_local(Vector3(radius,axis.length()*0.78,radius))
 	var midpoint := parent.to_global((base+tip)*0.5)
 	deck_root.get_parent().register_camera_volume(Transform3D(shape,midpoint))
+	# Camera volumes only steer the lens; without a matching body disc the arch
+	# post is visual-only and a mounted beast walks straight through the stone.
+	deck_root.get_parent().register_obstacle(midpoint,radius)
 
 func lamp(parent: Node3D, at: Vector3, color: Color) -> void:
 	var pivot := F.pivot(parent,at)

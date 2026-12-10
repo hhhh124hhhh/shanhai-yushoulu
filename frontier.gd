@@ -328,14 +328,14 @@ func tick(delta: float) -> void:
 		var elapsed: float = shot.elapsed+delta
 		var ratio: float = minf(1.0,elapsed/shot.duration)
 		var from: Vector3 = shot.node.position
-		var at: Vector3 = shot.from.lerp(shot.to,ratio)+Vector3.UP*(sin(ratio*PI)*0.75)
+		var at: Vector3 = shot.from.lerp(shot.to,ratio)+Vector3.UP*(sin(ratio*PI)*0.65)
 		shot.elapsed = elapsed
 		shot.node.position = at
 		var body: Vector3 = host.player.position+Vector3.UP
-		var contact: bool = Geometry3D.get_closest_point_to_segment(body,from,at).distance_to(body) < 0.67
+		var contact: bool = Geometry3D.get_closest_point_to_segment(body,from,at).distance_to(body) < 0.72
 		var blocked: bool = at.y < Land.elevation(at.x,at.z)+0.09 or not Space.lane_clear(from,at,0.03,host.spatial_obstacles)
 		if contact and not blocked and host.invuln <= 0.0 and host.dodge_time <= 0.0 and not host.shrine_guard(host.player.position):
-			host.take_hit(14.0,(shot.to-shot.from).slide(Vector3.UP).normalized(),shot.kind,shot.id,"wild_volley")
+			host.take_hit(15.0,(shot.to-shot.from).slide(Vector3.UP).normalized(),shot.kind,shot.id,"wild_volley")
 		if contact or blocked or ratio >= 1.0:
 			host.effect(at,Color("#edaf72"),0.34,0.18)
 			shot.node.queue_free()
@@ -366,34 +366,37 @@ func wild_volley(wild: Beast, gap: float, delta: float, posed := false) -> bool:
 		wild.moving = 0.0
 		if posed:
 			wild.windup = maxf(0.0,cue.time)
-			wild.move_phase = smoothstep(0.0,0.68,0.68-wild.windup)
+			wild.move_phase = smoothstep(0.0,0.56,0.56-wild.windup)
 		if cue.time <= 0.0:
 			casts.erase(wild.id)
 			var from := wild.position+Vector3.UP*1.15
-			var ball := Form.oval(host,from,Vector3.ONE*0.16,Color("#ed995e"))
-			missiles.append({"node":ball,"from":from,"to":cue.to,"elapsed":0.0,"duration":maxf(0.26,from.distance_to(cue.to)/17.0),"id":wild.id,"kind":wild.kind})
-			wild.cooldown = 4.6 if wild.kind == 0 else 5.3
-			wild.recovery = 0.66
+			var ball := Form.oval(host,from,Vector3.ONE*0.17,Color("#ed995e"))
+			missiles.append({"node":ball,"from":from,"to":cue.to,"elapsed":0.0,"duration":maxf(0.22,from.distance_to(cue.to)/22.0),"id":wild.id,"kind":wild.kind})
+			wild.cooldown = 2.8 if wild.kind == 0 else 3.4
+			wild.recovery = 0.42
 			wild.move_phase = 0.0
 			wild.windup = 0.0
 			wild_shots += 1
 		return true
 	if wild.move_age >= 0.0 or wild.stagger > 0.0 or wild.recovery > 0.0 or wild.cooldown > 0.0:
 		return false
-	var max_range := 9.0 if host.life.weather() >= 2 else 12.0
-	if gap < 5.0 or gap > max_range or wild.hp >= Beast.HEALTH[wild.kind]-1.0 or host.shrine_guard(host.player.position):
+	var opening_fox: bool = wild.id == 0 and host.opening != null and not host.opening.departed
+	var max_range := 9.0 if host.life.weather() >= 2 else 12.5
+	if opening_fox or gap < 4.4 or gap > max_range or not wild.wild_engaged or host.shrine_guard(host.player.position):
 		return false
 	if not Space.lane_clear(wild.position,host.player.position,0.05,host.spatial_obstacles):
 		return false
-	var to: Vector3 = host.player.position+Vector3.UP
-	casts[wild.id] = {"time":0.68 if wild.kind == 0 else 0.91,"to":to}
+	var lead: Vector3 = host.velocity.slide(Vector3.UP)*0.24
+	var to: Vector3 = host.player.position+lead.limit_length(1.25)+Vector3.UP
+	var windup_time := 0.56 if wild.kind == 0 else 0.72
+	casts[wild.id] = {"time":windup_time,"to":to}
 	if not posed:
 		wild.rotation.y = host.heading((to-wild.position).slide(Vector3.UP))
 	else:
-		wild.windup = 0.68
+		wild.windup = windup_time
 		host.playtest.emit("beast_attack",{"actor":wild.id,"species":wild.kind,"phase":"commit","style":"ember_volley","windup":wild.windup})
-	host.effect(wild.position+Vector3.UP,Color("#ed995e"),0.53,0.62,false)
-	host.effect(host.player.position+Vector3.UP*0.09,Color("#c88552"),0.58,0.62,false)
+	host.effect(wild.position+Vector3.UP,Color("#ed995e"),0.53,windup_time,false)
+	host.effect(to*Vector3(1,0,1)+Vector3.UP*(Land.elevation(to.x,to.z)+0.09),Color("#c88552"),0.58,windup_time,false)
 	host.notify("异兽锁定落点 · 横移或闪避",1.2)
 	return true
 

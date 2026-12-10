@@ -196,10 +196,13 @@ func update_trial(world: Node3D, delta: float) -> void:
 				world.take_hit(16.0,Vector3.UP,5,21,"baize_memory_ring")
 			trial_mark = Vector3.INF
 	if trial_clock <= 0.0:
-		trial_clock = 7.5-1.6*trial_phase
-		trial_mark = L.grounded(world.player.position)
-		trial_delay = 1.25
-		world.effect(trial_mark,Color("#f1d58a"),2.4,1.25,false)
+		trial_clock = 5.2-1.25*trial_phase
+		var lead: Vector3 = world.velocity.slide(Vector3.UP)*(0.28 if trial_phase >= 1 else 0.0)
+		trial_mark = L.grounded(world.player.position+lead.limit_length(1.4))
+		trial_delay = 1.15 if trial_phase >= 2 else 1.25
+		if trial_phase >= 1:
+			boss.cooldown = minf(boss.cooldown,0.35)
+		world.effect(trial_mark,Color("#f1d58a"),2.4,trial_delay,false)
 		world.playtest.emit("boss_telegraph",{"id":21,"attack":"memory_ring","delay":trial_delay})
 
 func pack() -> Dictionary:

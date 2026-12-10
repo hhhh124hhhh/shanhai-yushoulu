@@ -5,7 +5,7 @@ const WALK_RADIUS := 0.41
 const BODY_RADIUS := [0.66, 0.79, 1.00, 0.83, 0.96, 1.02]
 const BODY_HALF_LENGTH := [0.73, 0.83, 1.03, 0.94, 0.91, 1.08]
 const HEAD_REACH := [1.71,1.89,2.30,2.00,1.86,2.38]
-const HEAD_RADIUS := [0.37,0.37,0.49,0.40,0.44,0.51]
+const HEAD_RADIUS := [0.46,0.50,0.66,0.50,0.52,0.62]
 const HEAD_HEIGHT := [1.54, 1.89, 2.12, 1.96, 1.62, 2.22]
 
 static func flat(at: Vector3) -> Vector2:
@@ -78,3 +78,16 @@ static func lane_contact(at: Vector3, from: Vector3, to: Vector3, width: float, 
 	if progress < -radius/maxf(0.01,axis.length()) or progress > 1.0+radius/maxf(0.01,axis.length()):
 		return false
 	return (offset-axis*clampf(progress,0.0,1.0)).length_squared() <= pow(width+radius,2)
+
+static func separation(at: Vector3, angle: float, kind: int, obstacles: Array[Vector3]) -> Vector2:
+	var push := Vector2.ZERO
+	for sample in body(at,angle,kind):
+		var center := flat(sample)
+		for obstacle in obstacles:
+			var reach := float(sample.y)+float(obstacle.y)
+			var away := center-flat(obstacle)
+			var dist_sq := away.length_squared()
+			if dist_sq < reach*reach:
+				var dir := away.normalized() if dist_sq > 0.000001 else Vector2.RIGHT
+				push += dir*(reach-sqrt(dist_sq))
+	return push

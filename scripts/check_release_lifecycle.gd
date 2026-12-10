@@ -42,25 +42,30 @@ func run() -> void:
 	check(life.hungry() and not life.can_sprint() and game.hp < 74.0,"starvation stops sprint and drains actual HP")
 	game.hp = 5.0
 	life.tick(game,10.0,false,false)
-	check(game.hp == 5.0,"survival attrition cannot heal a critically hurt traveler")
+	check(game.hp == 0.0,"starvation drains HP to zero without a survival floor")
+	game.collapse()
+	check(game.pages.current == &"failure","starvation collapse enters the failure page")
+	game.page_action(&"retry")
+	check(game.hp == 100.0 and not game.paused and life.satiety == Life.RETRY_SATIETY,"retry after starvation restores two-thirds satiety")
+	life.satiety = 20.0
 	life.inventory[3] = 2
 	life.eat()
-	check(life.can_sprint() and life.inventory[3] == 1 and life.satiety == 14.0,"one berry immediately restores sprint eligibility")
+	check(life.can_sprint() and life.inventory[3] == 1 and life.satiety == 34.0,"one berry immediately restores sprint eligibility")
 	var day := life.day()
 	var minute := life.minute
 	for step in 240:
 		life.tick(game,10.0,false,false)
 	check(life.day() >= day+3 and is_equal_approx(life.minute,minute+5280.0),"continuous simulation crosses three day boundaries")
-	check(life.satiety == 0.0 and game.hp == 5.0,"extended starvation clamps satiety and respects HP floor")
+	check(life.satiety == 0.0,"extended starvation clamps satiety to zero")
 	life.energy = 0.0
 	life.wound = 60.0
 	minute = life.minute
 	life.rest(game,true)
 	check(life.minute >= minute+360.0 and life.energy > 0.0 and life.energy < 30.0,"hungry sleep advances time and permits limited stamina recovery")
-	check(game.hp == 5.0 and life.wound == 60.0,"unfed sleep cannot restore health or erase wounds")
+	check(game.hp == 0.0 and life.wound == 60.0,"unfed sleep cannot restore health or erase wounds")
 	life.satiety = 12.0
 	life.rest(game,true)
-	check(game.hp == 26.0 and life.wound == 44.0 and life.satiety == 0.0,"half the sleep cost grants half the HP and wound recovery")
+	check(game.hp == 21.0 and life.wound == 44.0 and life.satiety == 0.0,"half the sleep cost grants half the HP and wound recovery")
 	life.profile.name = "审计旅人"
 	life.gear.staff = true
 	life.inventory = [5,4,3,2]

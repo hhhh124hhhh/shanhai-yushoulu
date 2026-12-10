@@ -49,16 +49,6 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	env.fog_light_color = Color("#b9b8b9")
 	env.fog_density = 0.0085
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = not OS.has_feature("web")
-	env.glow_intensity = 0.42
-	env.glow_bloom = 0.16
-	env.glow_hdr_threshold = 0.88
-	env.glow_hdr_scale = 1.6
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.07
-	env.adjustment_saturation = 1.12
-	env.adjustment_brightness = 1.02
 	if journey:
 		var brushed_sky := ShaderMaterial.new()
 		brushed_sky.shader = preload("res://valley_sky.gdshader")
@@ -168,6 +158,11 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	var markers: Array[Node3D] = []
 	for i in range(SHRINES.size()):
 		var site := grounded(SHRINES[i])
+		var edge_max := site.y
+		for a in range(8):
+			var ang := float(a)*TAU/8.0
+			edge_max = maxf(edge_max,ground(site.x+cos(ang)*2.9,site.z+sin(ang)*2.9).y)
+		site.y = maxf(site.y,edge_max+0.02)
 		markers.append(shrine(root,site,i))
 		if journey:
 			root.register_obstacle(site,SHRINE_RADIUS)
@@ -1057,7 +1052,7 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	var p := F.pivot(root,at)
 	var stone := Color("#475c5e")
 	var trim := Color("#bb9467")
-	F.beam(p,Vector3(0,-0.82 if sculpted else -0.24,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
+	F.beam(p,Vector3(0,-1.65 if sculpted else -0.85,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
 	F.beam(p,Vector3(0,0.12,0),Vector3(0,0.28,0),2.75,2.63,trim,12)
 	for s in [-1.0,1.0]:
 		var a := Vector3(s*2.05,0.21,0)

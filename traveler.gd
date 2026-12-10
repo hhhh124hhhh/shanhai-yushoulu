@@ -323,6 +323,13 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 			grip += Vector3(-0.12,0.02,-0.23)*thrust
 			stick_direction = stick_direction.lerp(Vector3.FORWARD,0.33*thrust).normalized()
 			support = grip+Vector3(-0.23,-0.02,0.18)
+	if seated > 0.35 and in_hand > 0.0:
+		# A saddle cut has to fall past the mount's neck and shoulders; keeping
+		# the standing shoulder-height arc made every mounted swing sail high.
+		var saddle_arc := seated*in_hand
+		stick_direction = (stick_direction+Vector3(0.0,-0.82,-0.20)*saddle_arc).normalized()
+		grip += Vector3(-0.02,-0.10,-0.10)*saddle_arc
+		support += Vector3(0.0,-0.06,-0.08)*saddle_arc
 	if pike_pose > 0.0:
 		var lunge := smoothstep(0.55,0.98,pike_pose)
 		var brace := smoothstep(0.0,0.32,pike_pose)

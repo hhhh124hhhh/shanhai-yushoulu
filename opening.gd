@@ -2,7 +2,7 @@ extends RefCounted
 
 const Beast = preload("res://beast.gd")
 const EXIT := Vector3(-6,0,-18)
-const TEXT := ["沿灯走出驿火渡", "拾取林间的枝木和砾石", "做一支行木杖", "观察林中的烛尾狐", "用行杖削弱烛尾狐", "与烛尾狐合印", "初识同行伙伴", "骑往赤叶坡"]
+const TEXT := ["沿灯走出驿火渡", "拾取林间的枝木和砾石", "制作一把行木杖", "观察林中的烛尾狐", "用行木杖削弱烛尾狐", "与烛尾狐合印", "初识同行伙伴", "骑往赤叶坡"]
 
 var host: Node3D
 var moved := false
@@ -78,7 +78,7 @@ func action() -> String:
 	match index:
 		0: return "WASD 移动 · ← → 转镜头 · 右键切换鼠标环视 · E 交互"
 		1: return "C 拾取 · 枝木 %d/2 · 砾石 %d/1" % [mini(host.life.inventory[0],2),mini(host.life.inventory[1],1)]
-		2: return "I 行囊 · 野外手作"
+		2: return "I 行囊 · 随身制作"
 		3: return "Z 观察 · 近看林间尾火"
 		4: return "J 投石 · 空格闪避" if host.tactics != null and host.tactics.weapon == "sling" else "J / 左键出杖 · 空格闪避"
 		5: return "E 起契 · 灵纹合拢时再按 E"

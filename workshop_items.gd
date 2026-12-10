@@ -10,15 +10,15 @@ const FIELD := ["staff","sling","bracer","lantern","cloak","dressing","reinforce
 const BENCH := ["axe","pick","oilcloth","carry_frame","pike_collar","jade_seal"]
 const KILN := ["char","iron","collect","pike","sharp","roof"]
 const EXTRA := {
-	"axe":["石斧","可砍枝材并获取松脂","手作台",{"木":2,"石":1}],
-	"pick":["石镐","可开采铁矿与地区矿物","手作台",{"木":2,"石":2}],
-	"oilcloth":["防雨扎带","雨雪中恢复部分藤索射程","手作台",{"芦纤":4,"松脂":1}],
-	"carry_frame":["驮材架","降低骑乘消耗，协采多运一份重料","丹穴及后续地区手作台",{"页岩":1,"木":2,"石":2}],
-	"pike_collar":["稳枪箍","格挡后反刺更省体力，收枪更快","鉴湖泽手作台 · 需嵌铁枪头",{"石英":1,"铁矿":1}],
-	"jade_seal":["青玉契印","结契率 +18%，初次结契羁绊 +1 · 产出 2 枚","结识一位伙伴后，在手作台刻制",{"芦纤":2,"松脂":1}],
+	"axe":["石斧","可砍枝材并获取松脂","工作台",{"木":2,"石":1}],
+	"pick":["石镐","可开采铁矿与地区矿物","工作台",{"木":2,"石":2}],
+	"oilcloth":["防雨扎带","雨雪中恢复部分藤索射程","工作台",{"芦纤":4,"松脂":1}],
+	"carry_frame":["驮材架","降低骑乘消耗，伙伴同采时多运一份重料","丹穴及后续地区工作台",{"页岩":1,"木":2,"石":2}],
+	"pike_collar":["稳枪箍","格挡后反刺更省体力，收枪更快","鉴湖泽工作台 · 需嵌铁枪头",{"石英":1,"铁矿":1}],
+	"jade_seal":["青玉契印","结契率 +18%，初次结契羁绊 +1 · 产出 2 枚","结识一位伙伴后，在工作台刻制",{"芦纤":2,"松脂":1}],
 	"char":["木炭","入炉烧成 2 份木炭 · 丹鬃驳可节省枝木","土炉空闲",{"木":2}],
 	"iron":["熟铁","出炉得熟铁 2 · 烛尾狐看炉，白泽省矿","土炉空闲 · 雨雪需炉棚或烛尾狐",{"铁矿":3,"木炭":1}],
-	"collect":["开启炉门","领取本批产物","当前批次完成",{}],
+	"collect":["开炉取物","取出炉中成品","炼制完成",{}],
 	"pike":["嵌铁枪头","解锁 U 架枪突刺","土炉 · 需行木杖",{"熟铁":2}],
 	"sharp":["铁弹","产出 4 枚 · 持藤索按 Y 切换弹药","土炉 · 需藤索",{"熟铁":1}],
 	"roof":["遮雨炉棚","雨雪中也能炼铁","走过四处地域",{"熟铁":1,"木":3}]
@@ -38,8 +38,8 @@ static func detail(key: String, habitat: RefCounted) -> Array:
 	for i in recipe.cost.size():
 		if recipe.cost[i] > 0:
 			cost[Life.MATERIALS[i]] = recipe.cost[i]
-	var unlock := {"reinforced":"需行木杖 · 杖击伤害 100% → 120%","meal":"需可用灶火","seal":"野外可制 · 每份得普通契印 2 枚"}
-	return [recipe.name,recipe.description,unlock.get(key,"野外可制"),cost]
+	var unlock := {"reinforced":"需行木杖 · 杖击伤害 100% → 120%","meal":"需可用灶火","seal":"随身可制 · 每次产出 2 枚"}
+	return [recipe.name,recipe.description,unlock.get(key,"随身可制"),cost]
 
 static func stock(habitat: RefCounted) -> Dictionary:
 	var host: Node3D = habitat.host

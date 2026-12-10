@@ -32,7 +32,7 @@ func run() -> void:
 	expect(hud.resources.is_visible_in_tree() and hud.area.is_visible_in_tree(),"manual reveal restores supplies and navigation")
 	hud.update_context(9.0,false,false,false,true)
 	expect(not hud.resources.is_visible_in_tree() and hud.area.is_visible_in_tree(),"tracking keeps navigation after manual reveal expires")
-	hud.show_target("手作台","E 使用",-1)
+	hud.show_target("工作台","E 使用",-1)
 	expect(hud.target.is_visible_in_tree() and not hud.target_hp.is_visible_in_tree(),"interaction has no health bar")
 	hud.set_state(&"combat")
 	hud.update_context(0.1,true,true,false,false)

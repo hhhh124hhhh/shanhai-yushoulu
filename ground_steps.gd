@@ -69,8 +69,9 @@ func place(root: Node3D, feet: Array[Vector3], offsets: Array[float], delta: flo
 		var drift := (under-anchors[i]).slide(Vector3.UP).length()
 		var enters_swing := last_phase[i] < support and phase >= support
 		last_phase[i] = phase
+		var max_drift := step_length*0.46 if intent > 0.39 else 0.11
 		# Preserve a supporting diagonal (or one planted human foot) in a tight turn.
-		if planted[i] and (speed > 1.45 or swinging < swing_slots) and ((enters_swing and intent > 0.39) or drift > step_length*0.46):
+		if planted[i] and (speed > 1.45 or swinging < swing_slots) and ((enters_swing and intent > 0.39) or drift > max_drift):
 			planted[i] = false
 			swinging += 1
 			swing_age[i] = 0.0

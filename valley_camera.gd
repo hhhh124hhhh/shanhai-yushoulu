@@ -161,12 +161,25 @@ func draw_entry_fades(hits: Dictionary) -> void:
 		mesh.material_override = originals[mesh]
 
 func terrain_clearance(origin: Vector3, eye: Vector3) -> float:
-	var count := maxi(8,ceili(origin.distance_to(eye)*3.0))
+	# Coarse marching plus a short bisection keeps crest fidelity (~0.2m) while
+	# sampling far fewer elevation points; this loop ran every candidate eye.
+	var count := maxi(4,ceili(origin.distance_to(eye)*0.62))
+	var clear := 0.0
 	for index in range(1,count+1):
 		var fraction := float(index)/count
 		var at := origin.lerp(eye,fraction)
 		if at.y < Land.elevation(at.x,at.z)+0.32:
-			return maxf(0.12,fraction-1.0/count)
+			var low := clear
+			var high := fraction
+			for _step in range(3):
+				var middle := (low+high)*0.5
+				var probe := origin.lerp(eye,middle)
+				if probe.y < Land.elevation(probe.x,probe.z)+0.32:
+					high = middle
+				else:
+					low = middle
+			return maxf(0.12,low)
+		clear = fraction
 	return 1.0
 
 func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vector3:
@@ -288,7 +301,9 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			var terrain := minf(terrain_clearance(chest,eye),terrain_clearance(aim,eye))
 			eye = chest.lerp(eye,terrain)
 			var cost := (1.0-terrain)*6.0+absf(angle)*0.62+absf(angle-shoulder)*0.60+lift*0.35
-			var visible := subject_clearance(world,chest,face,eye)
+			# The eye now sits at the last clear sample of the chest ray, so the
+			# terrain term is known without resampling the whole segment.
+			var visible := subject_clearance(world,chest,face,eye,1.0)
 			cost += (1.0-visible)*9.0
 			if confined:
 				var framing_side := (eye-chest).cross(Vector3.UP).normalized()*0.24
@@ -434,8 +449,9 @@ func obstacle_tell_cost(world: Node3D, head: Vector3, eye: Vector3) -> float:
 	var angle := (aim-eye).normalized().dot((head-eye).normalized())
 	return (1.0-world.camera_clearance(head,eye))*0.78+(1.0-smoothstep(0.72,0.89,angle))*0.52
 
-func subject_clearance(world: Node3D, chest: Vector3, face: Vector3, eye: Vector3) -> float:
-	return minf(terrain_clearance(chest,eye),
+func subject_clearance(world: Node3D, chest: Vector3, face: Vector3, eye: Vector3, terrain_term := -1.0) -> float:
+	var terrain := terrain_term if terrain_term >= 0.0 else terrain_clearance(chest,eye)
+	return minf(terrain,
 		minf(world.camera_clearance(chest,eye),world.camera_clearance(face,eye)))
 
 func actor_obstruction(chest: Vector3, face: Vector3, eye: Vector3,

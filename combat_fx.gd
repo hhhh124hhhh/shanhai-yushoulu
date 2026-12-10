@@ -11,6 +11,102 @@ var live: Array[Dictionary] = []
 var particle_live: Array[Dictionary] = []
 var marks: Dictionary = {}
 var spark_texture: ImageTexture
+var spark_quad: QuadMesh
+var flash_sphere: SphereMesh
+var ramps: Dictionary = {}
+var trail_nodes: Array[Dictionary] = []
+var trail_free: Array[int] = []
+
+func _ready() -> void:
+	ensure_spark_texture()
+	ensure_shared_assets()
+	if DisplayServer.get_name() != "headless" and "--no-vfx-warmup" not in OS.get_cmdline_user_args():
+		warmup.call_deferred()
+
+func ensure_shared_assets() -> void:
+	if spark_quad == null:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(1.0,1.0)
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		material.vertex_color_use_as_albedo = true
+		material.albedo_texture = ensure_spark_texture()
+		quad.material = material
+		spark_quad = quad
+	if flash_sphere == null:
+		var sphere := SphereMesh.new()
+		sphere.radius = 1.0
+		sphere.height = 2.0
+		sphere.radial_segments = 10
+		sphere.rings = 6
+		flash_sphere = sphere
+
+func ramp_for(color: Color) -> Gradient:
+	var key := color.to_html(false)
+	if ramps.has(key):
+		return ramps[key]
+	var ramp := Gradient.new()
+	ramp.set_color(0,Color(1.0,0.98,0.92,1.0))
+	ramp.add_point(0.25,Color(color,0.95))
+	ramp.set_color(ramp.get_point_count()-1,Color(color,0.0))
+	ramps[key] = ramp
+	return ramp
+
+# Attack VFX build their shader variants lazily, so the first swing of a run pays
+# the compile in the middle of the hit. Draw one sample of every effect material
+# in an off-screen viewport while the world is still settling instead.
+func warmup() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	ensure_shared_assets()
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(32,32)
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var camera := Camera3D.new()
+	camera.position = Vector3(0,0,1.4)
+	camera.current = true
+	viewport.add_child(camera)
+	var holder := Node3D.new()
+	viewport.add_child(holder)
+	var samples: Array[StandardMaterial3D] = [
+		pigment(Color("#fff2c9")),
+		pigment(Color("#fff2c9"),true),
+		pigment(AMBER),
+		pigment(WARNING),
+	]
+	var mark_sample := pigment(AMBER)
+	mark_sample.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	samples.append(mark_sample)
+	var offset := -0.32
+	for sample in samples:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.12,0.12)
+		var instance := MeshInstance3D.new()
+		instance.mesh = quad
+		instance.material_override = sample
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.position = Vector3(offset,0,0)
+		offset += 0.16
+		holder.add_child(instance)
+	var particles := CPUParticles3D.new()
+	particles.amount = 8
+	particles.lifetime = 0.3
+	particles.one_shot = true
+	particles.explosiveness = 1.0
+	particles.mesh = spark_quad
+	particles.position = Vector3(0,-0.05,0)
+	holder.add_child(particles)
+	get_tree().root.add_child(viewport)
+	await get_tree().process_frame
+	particles.emitting = true
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	viewport.queue_free()
 
 func advance(delta: float) -> void:
 	for index in range(particle_live.size()-1,-1,-1):
@@ -25,7 +121,12 @@ func advance(delta: float) -> void:
 		entry.age += delta
 		var f: float = clampf(entry.age/entry.life,0.0,1.0)
 		if f >= 1.0 or (entry.stamp != null and not is_instance_valid(entry.stamp.get_ref())):
-			entry.node.queue_free()
+			if bool(entry.get("pooled",false)):
+				var pooled: MeshInstance3D = entry.node
+				pooled.visible = false
+				trail_free.append(int(entry.pool_index))
+			else:
+				entry.node.queue_free()
 			live.remove_at(index)
 			continue
 		if entry.warning:
@@ -139,12 +240,50 @@ func ground_rim(at: Vector3, radius: float, color: Color, life: float, warning :
 		outside.append(L.grounded(at+ray*radius)+Vector3.UP*0.055)
 	ribbon(inside,outside,color,life,warning,source)
 
+func acquire_trail() -> Dictionary:
+	var index := -1
+	if not trail_free.is_empty():
+		index = trail_free.pop_back()
+	else:
+		index = trail_nodes.size()
+		var mesh := ArrayMesh.new()
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = false
+		add_child(node)
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		node.material_override = material
+		trail_nodes.append({"index":index,"node":node,"mesh":mesh,"material":material})
+	return trail_nodes[index]
+
 func weapon_trail(last_base: Vector3, last_tip: Vector3, base: Vector3, tip: Vector3) -> void:
 	if tip.distance_squared_to(last_tip) < 0.005:
 		return
 	var near := last_base.lerp(last_tip,0.42)
 	var current := base.lerp(tip,0.38)
-	stamp(geometry([near,last_tip,current,last_tip,tip,current]),Color(1.0,0.88,0.56,0.92),0.24,false,null,Vector3.ZERO,Vector3.ZERO,0.0,1.0,1.0,true)
+	var entry := acquire_trail()
+	var mesh: ArrayMesh = entry["mesh"]
+	var surfaces := SurfaceTool.new()
+	surfaces.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for vertex in [near,last_tip,current,last_tip,tip,current]:
+		surfaces.add_vertex(vertex)
+	mesh.clear_surfaces()
+	surfaces.commit(mesh)
+	var material: StandardMaterial3D = entry["material"]
+	material.albedo_color = Color(1.0,0.88,0.56,0.92)
+	var node: MeshInstance3D = entry["node"]
+	node.visible = true
+	live.append({
+		"node":node, "age":0.0, "life":0.24, "material":material, "opacity":0.92,
+		"warning":false, "stamp":null, "velocity":Vector3.ZERO, "spin":Vector3.ZERO,
+		"gravity":0.0, "scale_from":1.0, "scale_to":1.0, "pooled":true,
+		"pool_index":int(entry["index"]),
+	})
 
 func weapon_hit(at: Vector3, facing: Vector3, marked: bool) -> void:
 	var side := facing.cross(Vector3.UP)
@@ -379,18 +518,15 @@ func ensure_spark_texture() -> ImageTexture:
 	return spark_texture
 
 func flash_pop(at: Vector3, color: Color, radius: float, life: float) -> void:
-	var sphere := SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius*2.0
-	sphere.radial_segments = 10
-	sphere.rings = 6
+	ensure_shared_assets()
 	var node := MeshInstance3D.new()
-	node.mesh = sphere
+	node.mesh = flash_sphere
 	node.position = at
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	stamp(node,Color(color,0.92),life,false,null,Vector3.ZERO,Vector3.ZERO,0.0,0.38,1.42,true)
+	stamp(node,Color(color,0.92),life,false,null,Vector3.ZERO,Vector3.ZERO,0.0,0.38*radius,1.42*radius,true)
 
 func spark_burst(at: Vector3, color: Color, count: int, speed: float, radius: float, life: float, upward := 2.4, gravity := 7.5) -> void:
+	ensure_shared_assets()
 	var particles := CPUParticles3D.new()
 	particles.position = at
 	particles.amount = count
@@ -406,22 +542,8 @@ func spark_burst(at: Vector3, color: Color, count: int, speed: float, radius: fl
 	particles.gravity = Vector3(0,-gravity,0)
 	particles.scale_amount_min = 0.45
 	particles.scale_amount_max = 0.95
-	var ramp := Gradient.new()
-	ramp.set_color(0,Color(1.0,0.98,0.92,1.0))
-	ramp.add_point(0.25,Color(color,0.95))
-	ramp.set_color(ramp.get_point_count()-1,Color(color,0.0))
-	particles.color_ramp = ramp
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.0,1.0)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = ensure_spark_texture()
-	quad.material = mat
-	particles.mesh = quad
+	particles.color_ramp = ramp_for(color)
+	particles.mesh = spark_quad
 	add_child(particles)
 	particles.emitting = true
 	particle_live.append({"node":particles,"age":0.0,"life":life+0.25})
