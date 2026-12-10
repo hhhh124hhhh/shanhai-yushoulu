@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="520" viewBox="0 0 1440 520">
+<circle cx="244" cy="260" r="208" fill="#142d2d"/>
+<circle cx="244" cy="260" r="204.67" fill="none" stroke="#ebc584" stroke-width="6.66"/>
+<circle cx="244" cy="260" r="188.45" fill="none" stroke="#ebc584" stroke-opacity="0.43" stroke-width="1.87"/>
+<path d="M 159.33 0.00 Q 29.64 5.75 38.31 38.31 Q 5.75 29.64 0.00 159.33 Q -5.75 29.64 -38.31 38.31 Q -29.64 5.75 -159.33 0.00 Q -29.64 -5.75 -38.31 -38.31 Q -5.75 -29.64 -0.00 -159.33 Q 5.75 -29.64 38.31 -38.31 Q 29.64 -5.75 159.33 0.00 Z" fill="rgba(235,197,132,0.17)" transform="translate(244,260)"/>
+<path d="M 132.70 0.00 Q 18.85 2.93 24.40 24.40 Q 2.93 18.85 0.00 132.70 Q -2.93 18.85 -24.40 24.40 Q -18.85 2.93 -132.70 0.00 Q -18.85 -2.93 -24.40 -24.40 Q -2.93 -18.85 -0.00 -132.70 Q 2.93 -18.85 24.40 -24.40 Q 18.85 -2.93 132.70 0.00 Z" fill="#ebc584" transform="translate(244,260)"/>
+<path d="M 58.45 0.00 Q 10.03 1.85 13.23 13.23 Q 1.85 10.03 0.00 58.45 Q -1.85 10.03 -13.23 13.23 Q -10.03 1.85 -58.45 0.00 Q -10.03 -1.85 -13.23 -13.23 Q -1.85 -10.03 -0.00 -58.45 Q 1.85 -10.03 13.23 -13.23 Q 10.03 -1.85 58.45 0.00 Z" fill="#acd9c4" transform="translate(244,260)"/>
+<circle cx="363.52" cy="174.68" r="8.32" fill="#ebc584" fill-opacity="0.8"/>
+<circle cx="353.42" cy="368.25" r="5.82" fill="#ebc584" fill-opacity="0.8"/>
+<circle cx="144.36" cy="371.52" r="7.07" fill="#ebc584" fill-opacity="0.8"/>
+<circle cx="116.51" cy="176.76" r="4.99" fill="#ebc584" fill-opacity="0.8"/>
+<text x="517" y="293" font-family="Segoe UI Semibold" font-size="146" font-weight="600" fill="#000" fill-opacity="0.35">TeamSpark</text>
+<text x="514" y="290" font-family="Segoe UI Semibold" font-size="146" font-weight="600" fill="#ebc584">TeamSpark</text>
+<text x="520" y="388" font-family="Segoe UI Semibold" font-size="44" fill="#ebc584" fill-opacity="0.67">STUDIO</text>
+<text x="704" y="386" font-family="Segoe UI Semibold, Microsoft YaHei, sans-serif" font-size="44" fill="#ebc584" fill-opacity="0.75">· 山海驭兽录</text>
+</svg>
