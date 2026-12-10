@@ -8,18 +8,24 @@ const INK := Color("#142d2d")
 const NIGHT := Color("#0f2224")
 const ALERT := Color("#ffc1a0")
 
-static var interface_font: SystemFont
-static var display_font: SystemFont
+static var interface_font: Font
+static var display_font: Font
 static var interface_theme: Theme
 static var icon_cache: Dictionary[StringName, Texture2D] = {}
 
-static func font(display := false) -> SystemFont:
+static func font(display := false) -> Font:
 	if interface_font == null:
-		interface_font = SystemFont.new()
-		interface_font.font_names = PackedStringArray(["Microsoft YaHei UI","Noto Sans CJK SC","Microsoft YaHei"])
-		display_font = SystemFont.new()
-		display_font.font_names = PackedStringArray(["KaiTi","STKaiti","Microsoft YaHei UI"])
-		display_font.font_weight = 700
+		if OS.has_feature("web") and ResourceLoader.exists("res://assets/fonts/shanhai_ui.ttf"):
+			interface_font = load("res://assets/fonts/shanhai_ui.ttf") as Font
+			display_font = load("res://assets/fonts/shanhai_display.ttf") as Font if ResourceLoader.exists("res://assets/fonts/shanhai_display.ttf") else interface_font
+		else:
+			var sys_ui := SystemFont.new()
+			sys_ui.font_names = PackedStringArray(["Microsoft YaHei UI","Noto Sans CJK SC","Microsoft YaHei"])
+			interface_font = sys_ui
+			var sys_display := SystemFont.new()
+			sys_display.font_names = PackedStringArray(["KaiTi","STKaiti","Microsoft YaHei UI"])
+			sys_display.font_weight = 700
+			display_font = sys_display
 	return display_font if display else interface_font
 
 static func plate(fill: Color, edge: Color, radius: int, padding_x := 0, padding_y := 0) -> StyleBoxFlat:

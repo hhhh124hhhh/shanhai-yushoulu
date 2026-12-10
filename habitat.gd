@@ -9,7 +9,7 @@ const Frontier = preload("res://frontier.gd")
 const Beast = preload("res://beast.gd")
 const LABELS := {
 	"tree":"赤叶树","rock":"岩脉","brush":"伏地药丛","berry":"野果灌木","reed":"岸边芦苇",
-	"bed":"铺盖","bench":"手作台","fire":"灶火","kiln":"土炉","box":"储箱"
+	"bed":"铺盖","bench":"工作台","fire":"灶火","kiln":"土炉","box":"储箱"
 }
 const BED_REACH := 1.35
 const RESOURCE_ANCHORS := [
@@ -200,6 +200,20 @@ func make_station(kind: String, position: Vector3, region: int, parent: Node3D =
 				Form.beam(prop,a,dir+Vector3.UP*0.12,0.063,0.052,Color("#4c3b33"),5)
 			Form.oval(prop,Vector3.UP*0.13,Vector3(0.15,0.049,0.16),Color("#c56e3d"))
 	limit_draw_range(prop,54.0)
+	# Fixed station props are walked into on purpose, so they need a body disc or
+	# a mounted beast rides straight through the bed and hearth. The mobile camp
+	# (region -1) is excluded: it follows the player and a static disc there would
+	# trap the rider on top of its own camp.
+	if parent == null:
+		var radius := 0.62
+		match kind:
+			"bed":
+				radius = 0.72
+			"bench":
+				radius = 0.58
+			"fire":
+				radius = 0.46
+		host.register_obstacle(prop.position,radius)
 	stations.append({"kind":kind,"node":prop,"region":region})
 
 func batch_spheres(prop: Node3D) -> void:
@@ -431,7 +445,7 @@ func try_gather() -> bool:
 		host.notify("离开战斗并下鞍后再采集。")
 		return true
 	if kind == "tree" and not host.life.gear.has("axe"):
-		host.notify("到手作台制作石斧，或先拾取地上的枝木。")
+		host.notify("到工作台制作石斧，或先拾取地上的枝木。")
 		return true
 	if kind == "rock" and not host.life.gear.has("pick") and host.frontier.support() != 2:
 		host.notify("岩脉需要石镐或裂碑狰。")
@@ -451,7 +465,7 @@ func production_problem(key: String, quantity: int) -> String:
 	if life.gear.has(key) and key not in ["meal","dressing","seal"]:
 		return "已拥有"
 	if key in WorkshopItems.BENCH and station.get("kind","") != "bench":
-		return "在手作台加工"
+		return "在工作台加工"
 	if key in WorkshopItems.KILN and not work.at_workshop():
 		return "靠近已建的土炉"
 	if key == "reinforced" and not life.gear.has("staff"):
@@ -459,13 +473,13 @@ func production_problem(key: String, quantity: int) -> String:
 	if key == "meal" and not life.shelter(host):
 		return "需要营火"
 	if key == "carry_frame" and int(station.get("region",-1)) < 4:
-		return "需丹穴或后续地区手作台"
+		return "需丹穴或后续地区工作台"
 	if key == "pike_collar" and (int(station.get("region",-1)) < 5 or not life.gear.has("pike")):
-		return "需嵌铁枪头与鉴湖泽手作台"
+		return "需嵌铁枪头与鉴湖泽工作台"
 	if key == "jade_seal" and host.party.is_empty():
 		return "先结识一位伙伴"
 	if key in ["char","iron"] and not work.job.is_empty():
-		return "先取出本批产物"
+		return "先取出炉中成品"
 	if key == "iron" and life.weather() >= 2 and not work.roofed and work.support() != 0:
 		return "雨雪中需炉棚或烛尾狐"
 	if key == "collect" and (work.job.is_empty() or work.batch_progress() < 1.0):
@@ -647,7 +661,7 @@ func make(key: String, quantity := 1) -> String:
 		if not host.frontier.spend(2,1):
 			return "石斧需要枝木 2 和砾石 1。"
 		host.life.gear.axe = true
-		host.life.record("在手作台绑制石斧")
+		host.life.record("在工作台绑制石斧")
 		return "石斧已装入工具套，可砍取赤叶树的枝材。"
 	if key == "oilcloth":
 		if host.life.gear.has("oilcloth"):
@@ -669,13 +683,13 @@ func make(key: String, quantity := 1) -> String:
 func make_field_upgrade(key: String) -> String:
 	var bench := nearest_station(host.player.position)
 	if bench.get("kind","") != "bench":
-		return "靠近驿火的手作台再加工。"
+		return "靠近驿火的工作台再加工。"
 	if host.life.gear.has(key):
 		return "这件装备已经制成。"
 	var pike := key == "pike_collar"
 	var region := int(bench.get("region",-1))
 	if region < (5 if pike else 4):
-		return "到鉴湖泽或建木的手作台精磨石英。" if pike else "到丹穴的手作台组装驮材架。"
+		return "到鉴湖泽或建木的工作台精磨石英。" if pike else "到丹穴的工作台组装驮材架。"
 	if pike:
 		if quartz < 1 or host.frontier.ores < 1 or not host.life.gear.has("pike"):
 			return "需要长枪、石英 1 和铁矿 1。可在鉴湖泽岩脉采到后两种材料。"
@@ -696,7 +710,7 @@ func commission() -> String:
 		return "现有委托需先在储箱旁结算。"
 	var ally: int = host.frontier.support()
 	if ally not in [0,1,2,3,4,5]:
-		return "让同行异兽来到手作台附近。"
+		return "让同行异兽来到工作台附近。"
 	if host.life.inventory[3] < 1:
 		return "同行作业需准备浆果 1。"
 	if not host.frontier.at_workshop() and host.frontier.workshop.is_empty():

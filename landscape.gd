@@ -81,8 +81,8 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 		sun.light_color = Color("#ff9c55")
 		sun.light_energy = 1.58
 		sun.rotation_degrees = Vector3(-9,-104,0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 58 if journey else 74
+	sun.shadow_enabled = not OS.has_feature("web")
+	sun.directional_shadow_max_distance = 58.0 if journey else 74.0
 	if journey:
 		sun.shadow_opacity = 0.64
 	root.add_child(sun)
@@ -158,6 +158,11 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	var markers: Array[Node3D] = []
 	for i in range(SHRINES.size()):
 		var site := grounded(SHRINES[i])
+		var edge_max := site.y
+		for a in range(8):
+			var ang := float(a)*TAU/8.0
+			edge_max = maxf(edge_max,ground(site.x+cos(ang)*2.9,site.z+sin(ang)*2.9).y)
+		site.y = maxf(site.y,edge_max+0.02)
 		markers.append(shrine(root,site,i))
 		if journey:
 			root.register_obstacle(site,SHRINE_RADIUS)
@@ -1047,7 +1052,7 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 	var p := F.pivot(root,at)
 	var stone := Color("#475c5e")
 	var trim := Color("#bb9467")
-	F.beam(p,Vector3(0,-0.82 if sculpted else -0.24,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
+	F.beam(p,Vector3(0,-1.65 if sculpted else -0.85,0),Vector3(0,0.12,0),SHRINE_RADIUS,SHRINE_RADIUS-0.2,stone,12)
 	F.beam(p,Vector3(0,0.12,0),Vector3(0,0.28,0),2.75,2.63,trim,12)
 	for s in [-1.0,1.0]:
 		var a := Vector3(s*2.05,0.21,0)

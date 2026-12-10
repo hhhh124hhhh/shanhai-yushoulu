@@ -133,7 +133,11 @@ func try_act(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool, 
 				var protects_commit: bool = player_threat and world.combat.staff_age >= 0.0 and enemy.windup > 0.46
 				opportunity = not in_danger and flank and not player_lane and on_player and (recovery or protects_commit)
 		1:
-			opportunity = enemy.id == 8 and player_threat and close_to_hero < 4.55 and enemy.windup > 0.66
+			# Guard-type partner: answers a deep windup aimed at the player while
+			# staying close. Boss fights keep the lower gate; ordinary beasts need
+			# a longer commitment so the deer reads as protective, not aggressive.
+			var windup_gate := 0.66 if enemy.id == 8 else 0.78
+			opportunity = player_threat and close_to_hero < 4.55 and enemy.windup > windup_gate
 		2:
 			opportunity = enemy.id == 8 and enemy.guard_style == 2 and enemy.windup > 0.84
 		3:
@@ -235,7 +239,7 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 			draw = floor_pos+axis*(1.1 if enemy.windup <= 0.0 else 0.4)+sideways*side*2.75
 		_:
 			intent = Intent.SCREEN
-			draw = enemy.position+axis*clampf(distance-1.58,3.22,4.40)+sideways*side*2.15
+			draw = enemy.position+axis*clampf(distance-1.2,3.6,4.7)+sideways*side*2.65
 	if in_danger:
 		intent = Intent.EVADE
 		draw = partner.position+sideways*side*(3.65 if partner.kind == 0 else 2.72)+axis*0.66

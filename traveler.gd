@@ -216,7 +216,7 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	gait += delta*minf(18.0,speed*2.6)
 	var stride := clampf(speed*0.19,0,0.87)
 	var local_acceleration := global_basis.inverse()*steps.acceleration
-	var moving_load := Vector3(clampf(local_acceleration.z*0.012,-0.23,0.20),0,clampf(-local_acceleration.x*0.009,-0.16,0.16))
+	var moving_load := Vector3(clampf(local_acceleration.z*0.012,-0.20,0.01),0,clampf(-local_acceleration.x*0.009,-0.12,0.12))
 	brake_pose = brake_pose.lerp(moving_load,1.0-exp(-delta*16.0))
 	if last_evade >= 0.36 and dodge_weight < 0.36:
 		evasion_land = 1.0
@@ -241,16 +241,16 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	vault_landing = move_toward(vault_landing,0.0,delta*4.2)
 	upper.position = saddle_offset+Vector3.UP*(absf(sin(gait))*stride*lerpf(0.08,0.016,seated)-moving_attack*0.075)
 	upper.position += hip_pose+Vector3(impact_direction*counter_load*0.045,-counter_load*0.13-vault_landing*0.16-dodge_weight*0.18,0.04*counter_load)
-	upper.rotation.x = -stride*0.12+saddle_slope*0.63+recoil*0.26-moving_attack*0.16
+	upper.rotation.x = -0.025-stride*0.14+saddle_slope*0.63+recoil*0.26-moving_attack*0.16
 	upper.rotation.y = lerpf(0.0,lerpf(-0.55,0.64,sweep),moving_attack)
 	upper.rotation.z = saddle_bank*0.82+boarding_side*0.36*sin(PI*seated)-recoil*0.13+roll*(1.0-seated*0.86)
 	upper.rotation.x += dodge_weight*0.54-mount_weight*0.38+vault_landing*0.36+counter_load*0.25
 	upper.rotation.z += impact_direction*counter_load*0.17
 	var locomotion := (1.0-in_hand)*(1.0-seated)
 	var cushion := sin(evasion_land*PI*0.81)*locomotion
-	upper.position.y -= (0.048+stride*0.070+absf(brake_pose.x)*0.18+cushion*0.105)*locomotion
-	upper.position.z += brake_pose.x*0.31*locomotion
-	upper.rotation.x += (brake_pose.x+cushion*0.18)*locomotion
+	upper.position.y -= (stride*0.045+absf(brake_pose.x)*0.12+cushion*0.075)*locomotion
+	upper.position.z += clampf(brake_pose.x,-0.20,0.01)*0.20*locomotion
+	upper.rotation.x += (brake_pose.x+cushion*0.03)*locomotion
 	upper.rotation.z += (brake_pose.z+clampf(-steps.turn_rate*speed*0.010,-0.14,0.14))*locomotion
 	var pivot_load := smoothstep(0.8,4.0,absf(steps.turn_rate))*(1.0-smoothstep(0.5,2.5,speed))*locomotion
 	upper.position.y -= pivot_load*0.075
@@ -323,6 +323,13 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 			grip += Vector3(-0.12,0.02,-0.23)*thrust
 			stick_direction = stick_direction.lerp(Vector3.FORWARD,0.33*thrust).normalized()
 			support = grip+Vector3(-0.23,-0.02,0.18)
+	if seated > 0.35 and in_hand > 0.0:
+		# A saddle cut has to fall past the mount's neck and shoulders; keeping
+		# the standing shoulder-height arc made every mounted swing sail high.
+		var saddle_arc := seated*in_hand
+		stick_direction = (stick_direction+Vector3(0.0,-0.82,-0.20)*saddle_arc).normalized()
+		grip += Vector3(-0.02,-0.10,-0.10)*saddle_arc
+		support += Vector3(0.0,-0.06,-0.08)*saddle_arc
 	if pike_pose > 0.0:
 		var lunge := smoothstep(0.55,0.98,pike_pose)
 		var brace := smoothstep(0.0,0.32,pike_pose)
@@ -361,7 +368,8 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57+flex,1.24,seated)
 		var hand := Vector3(side*0.32,0.89,-step*0.38).lerp(Vector3(side*0.31,1.05,-0.39),seated)
 		if i == 1:
-			hand = staff.position
+			if staff.visible and (in_hand > 0.01 or guard_weight > 0.01 or dodge_weight > 0.01 or pike_pose > 0.01):
+				hand = hand.lerp(staff.position,maxf(maxf(in_hand,guard_weight),maxf(dodge_weight,pike_pose)))
 		else:
 			var two_handed := staff_style in [StaffStyle.RIPOSTE,StaffStyle.OVERHEAD,StaffStyle.COUNTER]
 			hand = hand.lerp(support,moving_attack*(0.94 if two_handed else 0.65))
@@ -409,6 +417,9 @@ func grounded_feet(delta: float, seated: float, attack_plant: float) -> void:
 	steps.place(self,feet,STRIDE_TIMING,delta,1.43,0.21,0.60,grounded)
 	footfalls = steps.contacts
 	var influence := lerpf(0.98,0.69,attack_plant)*(1.0-smoothstep(0.14,0.64,dodge_weight))
+	if grounded and steps.targets.size() == 2:
+		var slope_drop := clampf(global_position.y+feet[0].y-minf(steps.targets[0].y,steps.targets[1].y),0.0,0.08)
+		upper.position.y -= slope_drop*influence
 	for i in steps.targets.size():
 		var hip := legs[i].position
 		var angles := Steps.solve(knees[i].position,Vector3(0,-0.35,-0.08),upper.to_local(steps.targets[i])-hip,Vector3.FORWARD)

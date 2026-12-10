@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+	<title>$GODOT_PROJECT_NAME</title>
+	<style>
+		*, *::before, *::after { box-sizing: border-box; }
+		html, body, #canvas {
+			margin: 0;
+			padding: 0;
+			border: 0;
+			width: 100%;
+			height: 100%;
+		}
+		body {
+			color: #fff0d7;
+			background: #0d1f20;
+			overflow: hidden;
+			touch-action: none;
+			font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+		}
+		#canvas {
+			display: block;
+		}
+		#canvas:focus {
+			outline: none;
+		}
+
+		/* Shanhai Yushoulu atmospheric loading overlay */
+		#status {
+			position: fixed;
+			inset: 0;
+			display: flex;
+			flex-direction: column;
+			justify-content: center;
+			align-items: center;
+			background:
+				radial-gradient(ellipse at 50% 62%, rgba(235, 197, 132, 0.16) 0%, rgba(47, 92, 82, 0.42) 34%, rgba(15, 34, 36, 0.94) 72%, #091516 100%),
+				linear-gradient(180deg, #132b2e 0%, #1c3d3c 48%, #0d1f20 100%);
+			z-index: 10;
+			overflow: hidden;
+			transition: opacity 0.55s ease;
+		}
+		#status.fade-out {
+			opacity: 0;
+			pointer-events: none;
+		}
+
+		/* Live floating spirit motes canvas */
+		#shanhai-particles {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			pointer-events: none;
+			z-index: 1;
+		}
+
+		/* Low-poly stylized Shanhai landscape backdrop */
+		.shanhai-scene-svg {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+			pointer-events: none;
+			z-index: 0;
+		}
+		.shanhai-mist {
+			position: absolute;
+			left: -15%;
+			right: -15%;
+			bottom: 0;
+			height: 46%;
+			background:
+				radial-gradient(ellipse at 30% 80%, rgba(172, 217, 196, 0.12) 0%, transparent 60%),
+				radial-gradient(ellipse at 72% 75%, rgba(235, 197, 132, 0.11) 0%, transparent 55%);
+			filter: blur(18px);
+			animation: mist-drift 16s ease-in-out infinite alternate;
+			pointer-events: none;
+			z-index: 1;
+		}
+		@keyframes mist-drift {
+			0% { transform: translateX(-3%) translateY(0px); opacity: 0.75; }
+			100% { transform: translateX(3%) translateY(-10px); opacity: 1; }
+		}
+		.lantern-glow {
+			animation: lantern-pulse 3.2s ease-in-out infinite;
+			transform-origin: center;
+		}
+		@keyframes lantern-pulse {
+			0%, 100% { opacity: 0.55; transform: scale(1); }
+			50% { opacity: 0.95; transform: scale(1.08); }
+		}
+
+		/* Center UI Container (borderless atmospheric layout matching in-game title) */
+		.shanhai-stage {
+			position: relative;
+			z-index: 3;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			text-align: center;
+			padding: 28px 32px;
+			max-width: 600px;
+			width: calc(100% - 32px);
+		}
+
+		/* Animated Spirit Seal / Fox Crest */
+		.shanhai-seal-wrap {
+			position: relative;
+			width: 108px;
+			height: 108px;
+			margin-bottom: 18px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.shanhai-seal-halo {
+			position: absolute;
+			inset: -10px;
+			border-radius: 50%;
+			background: radial-gradient(circle, rgba(235, 197, 132, 0.28) 0%, rgba(172, 217, 196, 0.08) 48%, transparent 72%);
+			animation: halo-breathe 3.6s ease-in-out infinite;
+		}
+		@keyframes halo-breathe {
+			0%, 100% { transform: scale(0.94); opacity: 0.75; }
+			50% { transform: scale(1.08); opacity: 1; }
+		}
+		.shanhai-seal-ring {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			animation: seal-spin 28s linear infinite;
+		}
+		.shanhai-seal-core {
+			position: relative;
+			width: 72px;
+			height: 72px;
+			filter: drop-shadow(0 0 12px rgba(235, 197, 132, 0.38));
+		}
+		@keyframes seal-spin {
+			from { transform: rotate(0deg); }
+			to { transform: rotate(360deg); }
+		}
+
+		.shanhai-title {
+			margin: 0;
+			font-size: clamp(38px, 6vw, 56px);
+			font-weight: 700;
+			letter-spacing: 0.18em;
+			padding-left: 0.18em;
+			color: #fff0d7;
+			text-shadow:
+				0 4px 24px rgba(0, 0, 0, 0.65),
+				0 0 26px rgba(235, 197, 132, 0.32);
+			font-family: "KaiTi", "STKaiti", "Songti SC", "Microsoft YaHei UI", serif;
+		}
+		.shanhai-sub {
+			margin: 12px 0 26px;
+			font-size: 14px;
+			letter-spacing: 0.24em;
+			padding-left: 0.24em;
+			color: #ebc584;
+			text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+		}
+
+		/* Progress panel */
+		.shanhai-panel {
+			width: 100%;
+			max-width: 480px;
+			padding: 18px 24px 16px;
+			border-radius: 12px;
+			background: rgba(13, 30, 32, 0.72);
+			border: 1px solid rgba(235, 197, 132, 0.34);
+			box-shadow:
+				0 18px 48px rgba(0, 0, 0, 0.5),
+				inset 0 1px 0 rgba(255, 240, 215, 0.1);
+			backdrop-filter: blur(8px);
+		}
+		#status-progress-wrap {
+			width: 100%;
+			display: none;
+			flex-direction: column;
+			gap: 10px;
+		}
+		.progress-track {
+			position: relative;
+			width: 100%;
+			height: 9px;
+			border-radius: 999px;
+			background: rgba(8, 20, 21, 0.92);
+			border: 1px solid rgba(235, 197, 132, 0.3);
+			overflow: hidden;
+		}
+		.progress-fill {
+			position: relative;
+			height: 100%;
+			width: 0%;
+			border-radius: 999px;
+			background: linear-gradient(90deg, #8e6935 0%, #d8ac66 55%, #fff0d7 100%);
+			box-shadow: 0 0 14px rgba(235, 197, 132, 0.55);
+			transition: width 0.16s ease-out;
+		}
+		.progress-fill::after {
+			content: "";
+			position: absolute;
+			right: -2px;
+			top: 50%;
+			width: 12px;
+			height: 12px;
+			transform: translateY(-50%);
+			border-radius: 50%;
+			background: #fff8ea;
+			box-shadow: 0 0 10px #fff0d7, 0 0 20px #ebc584;
+		}
+		.progress-fill.indeterminate {
+			width: 34%;
+			animation: shanhai-slide 1.25s ease-in-out infinite;
+		}
+		@keyframes shanhai-slide {
+			0% { transform: translateX(-110%); }
+			100% { transform: translateX(310%); }
+		}
+		.progress-meta {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			font-size: 13px;
+			color: #d6e2d4;
+		}
+		#status-percent {
+			color: #ebc584;
+			font-variant-numeric: tabular-nums;
+			font-weight: 700;
+		}
+		.shanhai-lore {
+			margin-top: 14px;
+			min-height: 20px;
+			font-size: 12.5px;
+			line-height: 1.55;
+			color: #b5cac0;
+			transition: opacity 0.35s ease;
+		}
+		#status-notice {
+			display: none;
+			margin-top: 12px;
+			padding: 12px 14px;
+			border-radius: 8px;
+			background: rgba(91, 57, 67, 0.9);
+			border: 1px solid #c97a6b;
+			color: #fff0d7;
+			font-size: 13px;
+			line-height: 1.5;
+			text-align: left;
+			width: 100%;
+		}
+	</style>
+	<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+	<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas">
+		您的浏览器不支持 HTML5 Canvas，请使用最新版 Chrome 或 Edge 浏览器体验。
+	</canvas>
+
+	<noscript>
+		请启用 JavaScript 后再试。
+	</noscript>
+
+	<div id="status">
+		<!-- Low-poly stylized Qingqiu valley, stone torii gate, lantern & distant peaks -->
+		<svg class="shanhai-scene-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+			<defs>
+				<linearGradient id="skyWarm" x1="0.5" y1="0" x2="0.5" y2="1">
+					<stop offset="0%" stop-color="#12282b"/>
+					<stop offset="52%" stop-color="#224642"/>
+					<stop offset="85%" stop-color="#3c5e50"/>
+					<stop offset="100%" stop-color="#1b3432"/>
+				</linearGradient>
+				<radialGradient id="sunGlow" cx="0.5" cy="0.58" r="0.38">
+					<stop offset="0%" stop-color="#ebc584" stop-opacity="0.34"/>
+					<stop offset="45%" stop-color="#d79f59" stop-opacity="0.12"/>
+					<stop offset="100%" stop-color="#12282b" stop-opacity="0"/>
+				</radialGradient>
+				<radialGradient id="lanternAura" cx="0.5" cy="0.5" r="0.5">
+					<stop offset="0%" stop-color="#fff0d7" stop-opacity="0.85"/>
+					<stop offset="35%" stop-color="#ebc584" stop-opacity="0.36"/>
+					<stop offset="100%" stop-color="#ebc584" stop-opacity="0"/>
+				</radialGradient>
+			</defs>
+			<rect width="1280" height="720" fill="url(#skyWarm)"/>
+			<rect width="1280" height="720" fill="url(#sunGlow)"/>
+
+			<!-- Distant faceted peaks -->
+			<polygon points="-40,560 150,350 320,470 490,320 690,460 880,305 1070,445 1240,340 1320,460 1320,720 -40,720" fill="#183938" opacity="0.82"/>
+			<polygon points="150,350 235,410 190,480 60,520" fill="#234d4a" opacity="0.45"/>
+			<polygon points="880,305 975,375 910,470 770,440" fill="#25514d" opacity="0.45"/>
+
+			<!-- Midground valley slopes -->
+			<polygon points="-40,610 190,480 420,535 640,475 860,540 1100,475 1320,565 1320,720 -40,720" fill="#122c2c"/>
+
+			<!-- Ancient stone gateway silhouette on right ridge -->
+			<g fill="#193433" opacity="0.88">
+				<rect x="935" y="405" width="12" height="92"/>
+				<rect x="1008" y="405" width="12" height="92"/>
+				<polygon points="912,405 1043,405 1034,392 921,392"/>
+				<rect x="926" y="422" width="102" height="8"/>
+			</g>
+
+			<!-- Left foreground hill & warm waystation lantern -->
+			<polygon points="-40,640 240,545 520,620 790,595 1050,635 1320,585 1320,720 -40,720" fill="#0d2021"/>
+			<g transform="translate(210, 470)">
+				<circle class="lantern-glow" cx="14" cy="36" r="56" fill="url(#lanternAura)"/>
+				<rect x="10" y="56" width="8" height="82" fill="#231d19"/>
+				<polygon points="2,24 26,24 20,16 8,16" fill="#2f251f"/>
+				<rect x="6" y="24" width="16" height="24" rx="2" fill="#ffe6b8"/>
+				<rect x="4" y="48" width="20" height="6" fill="#231d19"/>
+			</g>
+
+			<!-- Stylized Beast / Candle Fox silhouette on right hill -->
+			<g transform="translate(990, 495)" fill="#102526" opacity="0.92">
+				<path d="M22,68 C26,46 42,36 58,34 L66,18 L73,30 L82,20 L80,35 C90,40 94,48 92,56 L78,60 L74,82 L64,82 L66,64 L44,64 L40,82 L30,82 Z"/>
+				<path d="M24,62 C4,52 -8,32 4,16 C12,24 14,34 24,44 C14,26 18,10 34,4 C34,18 32,32 34,46 Z" fill="#183636"/>
+				<circle cx="76" cy="40" r="2.2" fill="#ebc584"/>
+			</g>
+		</svg>
+
+		<div class="shanhai-mist"></div>
+		<canvas id="shanhai-particles"></canvas>
+
+		<div class="shanhai-stage">
+			<div class="shanhai-seal-wrap">
+				<div class="shanhai-seal-halo"></div>
+				<svg class="shanhai-seal-ring" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+					<circle cx="60" cy="60" r="54" stroke="#ebc584" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="6 4"/>
+					<circle cx="60" cy="60" r="46" stroke="#acd9c4" stroke-width="1" stroke-opacity="0.35" stroke-dasharray="2 6"/>
+					<polygon points="60,4 63,11 57,11" fill="#ebc584" fill-opacity="0.8"/>
+					<polygon points="60,116 63,109 57,109" fill="#ebc584" fill-opacity="0.8"/>
+					<polygon points="4,60 11,57 11,63" fill="#ebc584" fill-opacity="0.8"/>
+					<polygon points="116,60 109,57 109,63" fill="#ebc584" fill-opacity="0.8"/>
+				</svg>
+				<svg class="shanhai-seal-core" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+					<circle cx="40" cy="40" r="34" fill="rgba(16, 38, 39, 0.72)" stroke="#ebc584" stroke-width="1.5"/>
+					<path d="M18 52 L32 29 L41 42 L49 32 L62 52 Z" fill="rgba(235, 197, 132, 0.24)" stroke="#ebc584" stroke-width="1.6" stroke-linejoin="round"/>
+					<circle cx="52" cy="22" r="4" fill="#fff0d7"/>
+					<path d="M24 57 Q40 52 56 57" stroke="#acd9c4" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
+				</svg>
+			</div>
+
+			<h1 class="shanhai-title">山海驭兽录</h1>
+			<p class="shanhai-sub">以天地为居 · 以万物为材 · 以异兽为伴</p>
+
+			<div class="shanhai-panel">
+				<div id="status-progress-wrap">
+					<div class="progress-track">
+						<div id="status-progress-fill" class="progress-fill"></div>
+					</div>
+					<div class="progress-meta">
+						<span id="status-label">正在唤醒山海灵脉…</span>
+						<span id="status-percent">0%</span>
+					</div>
+				</div>
+
+				<div id="status-notice"></div>
+				<div id="shanhai-lore" class="shanhai-lore">WebGL 2.0 实机渲染 · 首次加载需编译着色器，完成后将自动步入青丘雾谷</div>
+			</div>
+		</div>
+	</div>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+if (window.devicePixelRatio && window.devicePixelRatio > 1) {
+	try {
+		Object.defineProperty(window, 'devicePixelRatio', { get: function () { return 1; } });
+	} catch (e) {}
+}
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const progressWrap = document.getElementById('status-progress-wrap');
+	const progressFill = document.getElementById('status-progress-fill');
+	const statusLabel = document.getElementById('status-label');
+	const statusPercent = document.getElementById('status-percent');
+	const statusNotice = document.getElementById('status-notice');
+	const loreEl = document.getElementById('shanhai-lore');
+	const particleCanvas = document.getElementById('shanhai-particles');
+
+	let initializing = true;
+	let statusMode = '';
+	let animRaf = 0;
+
+	// Lightweight floating spirit-mote particle animation
+	const ctx = particleCanvas ? particleCanvas.getContext('2d') : null;
+	const motes = [];
+	function resizeParticles() {
+		if (!particleCanvas) return;
+		particleCanvas.width = window.innerWidth;
+		particleCanvas.height = window.innerHeight;
+	}
+	if (ctx) {
+		resizeParticles();
+		window.addEventListener('resize', resizeParticles);
+		for (let i = 0; i < 42; i++) {
+			motes.push({
+				x: Math.random() * window.innerWidth,
+				y: Math.random() * window.innerHeight,
+				r: 1.2 + Math.random() * 2.6,
+				vy: 0.25 + Math.random() * 0.55,
+				vx: (Math.random() - 0.5) * 0.28,
+				phase: Math.random() * Math.PI * 2,
+				gold: Math.random() > 0.35
+			});
+		}
+		function tickParticles() {
+			if (!initializing || !ctx) return;
+			const w = particleCanvas.width;
+			const h = particleCanvas.height;
+			ctx.clearRect(0, 0, w, h);
+			const t = performance.now() * 0.001;
+			for (let i = 0; i < motes.length; i++) {
+				const m = motes[i];
+				m.y -= m.vy;
+				m.x += m.vx + Math.sin(t + m.phase) * 0.22;
+				if (m.y < -12) { m.y = h + 12; m.x = Math.random() * w; }
+				if (m.x < -12) m.x = w + 12;
+				if (m.x > w + 12) m.x = -12;
+				const alpha = 0.28 + 0.45 * (0.5 + 0.5 * Math.sin(t * 1.6 + m.phase));
+				ctx.beginPath();
+				ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+				ctx.fillStyle = m.gold
+					? `rgba(235, 197, 132, ${alpha.toFixed(3)})`
+					: `rgba(172, 217, 196, ${alpha.toFixed(3)})`;
+				ctx.fill();
+			}
+			animRaf = requestAnimationFrame(tickParticles);
+		}
+		animRaf = requestAnimationFrame(tickParticles);
+	}
+
+	// Rotating Shanhai tips while loading/compiling shaders
+	const tips = [
+		'右键锁定视角环视山海，WASD 漫步青丘，Shift 疾行穿林',
+		'削弱异兽或从侧后方潜行靠近，按 E 结下灵契收入同行名录',
+		'按 R 从异兽侧面上鞍骑乘，疾驰穿越青丘雾谷与高岭石阶',
+		'按 C 采集草木矿石，靠近驿火按 E 休整并查看山海手记',
+		'WebGL 2.0 实机渲染 · 首次加载需编译着色器，后续刷新可秒开'
+	];
+	let tipIdx = 0;
+	const tipTimer = setInterval(() => {
+		if (!initializing || !loreEl) {
+			clearInterval(tipTimer);
+			return;
+		}
+		tipIdx = (tipIdx + 1) % tips.length;
+		loreEl.style.opacity = '0';
+		setTimeout(() => {
+			if (!initializing || !loreEl) return;
+			loreEl.textContent = tips[tipIdx];
+			loreEl.style.opacity = '1';
+		}, 260);
+	}, 4500);
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			initializing = false;
+			clearInterval(tipTimer);
+			if (animRaf) cancelAnimationFrame(animRaf);
+			window.removeEventListener('resize', resizeParticles);
+			statusOverlay.classList.add('fade-out');
+			setTimeout(() => {
+				if (statusOverlay && statusOverlay.parentNode) {
+					statusOverlay.remove();
+				}
+			}, 560);
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		progressWrap.style.display = mode === 'progress' ? 'flex' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('发生未知错误，请刷新页面重试。');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			const missingMsg = '当前浏览器缺少运行所需特性：\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					const pct = Math.min(100, Math.round((current / total) * 100));
+					progressFill.classList.remove('indeterminate');
+					progressFill.style.width = pct + '%';
+					statusPercent.textContent = pct + '%';
+					if (pct >= 100) {
+						statusLabel.textContent = '资源已就绪 · 正在编译 WebGL 着色器（首次约需 30–60 秒，后续秒开）…';
+					} else {
+						const curMb = (current / (1024 * 1024)).toFixed(1);
+						const totMb = (total / (1024 * 1024)).toFixed(1);
+						statusLabel.textContent = `正在加载山海世界 (${curMb} / ${totMb} MB)…`;
+					}
+				} else {
+					progressFill.classList.add('indeterminate');
+					statusLabel.textContent = '正在唤醒山海灵脉…';
+					statusPercent.textContent = '';
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+	</script>
+</body>
+</html>

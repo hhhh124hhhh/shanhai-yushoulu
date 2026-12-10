@@ -32,6 +32,7 @@ const BondMoment = preload("res://bond_moment.gd")
 const Tutorial = preload("res://tutorial.gd")
 const Opening = preload("res://opening.gd")
 const TitleScene = preload("res://title_scene.gd")
+const Palette = preload("res://ui/shanhai_skin.gd")
 
 @onready var playtest: PlaytestLog = get_node("/root/Playtest")
 const SPAWNS = [
@@ -134,6 +135,11 @@ var hero_yaw := 0.0
 var hero_fov := 46.0
 var velocity := Vector3.ZERO
 var capture_on := false
+var right_held := false
+var right_dragged := false
+var right_press_pos := Vector2.ZERO
+var right_press_ms := 0
+var capture_grace_ms := 0
 var voices: Array[AudioStreamPlayer3D] = []
 var voice_index := 0
 var tones := {}
@@ -251,6 +257,7 @@ func _ready() -> void:
 	if ladder:
 		get_tree().remove_meta(ENTER_TUTORIAL)
 		fresh = true
+	var show_title := not demo_mode and not practice and not fresh and not get_tree().has_meta(&"page_test")
 	capture_round = int(get_tree().get_meta(CAPTURE_ROUND,0))
 	portrait = "--portrait" in args or "--portrait" in OS.get_cmdline_user_args()
 	if portrait:
@@ -275,21 +282,33 @@ func _ready() -> void:
 		framing.register_scene(self)
 	combat = Combat.new(self)
 	combat.guardian.controlled_drill = combat_demo or guardian_demo or partner_demo
-	player = Traveler.new()
-	add_child(player)
-	player.build()
-	player.position = L.grounded(L.START)
-	player.rotation.y = 0
-	hud = Hud.new()
-	add_child(hud)
-	hud.build(portrait)
-	hud.promo = "--promo-hud" in args
-	pages = Pages.new()
-	add_child(pages)
-	pages.build(portrait)
-	pages.action_requested.connect(page_action)
-	pages.volume_changed.connect(change_volume)
-	pages.fullscreen_changed.connect(change_fullscreen)
+	if player == null:
+		player = Traveler.new()
+		add_child(player)
+		player.build()
+		player.position = L.grounded(L.START)
+		player.rotation.y = 0
+	if hud == null:
+		hud = Hud.new()
+		add_child(hud)
+		hud.build(portrait)
+		hud.promo = "--promo-hud" in args
+	if pages == null:
+		pages = Pages.new()
+		add_child(pages)
+		pages.build(portrait)
+		pages.action_requested.connect(page_action)
+		pages.volume_changed.connect(change_volume)
+		pages.fullscreen_changed.connect(change_fullscreen)
+	if OS.has_feature("web") and DisplayServer.get_name() != "headless":
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+	if OS.has_feature("web") and fresh and not demo_mode and not get_tree().has_meta(&"page_test") and DisplayServer.get_name() != "headless":
+		var veil := build_embark_veil()
+		add_child(veil)
+		var tween := create_tween()
+		tween.tween_interval(0.18)
+		tween.tween_property(veil.get_child(0),"modulate:a",0.0,0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(veil.queue_free)
 	if not practice and not demo_mode and not get_tree().has_meta(&"page_test"):
 		life = Life.new()
 		life.build(self)
@@ -304,11 +323,12 @@ func _ready() -> void:
 			player.build_labor_tools()
 		hud.add_survival_readout()
 	load_settings()
-	camera = Camera3D.new()
-	camera.fov = 51 if portrait else 56
-	camera.far = 280
-	add_child(camera)
-	camera.current = true
+	if camera == null:
+		camera = Camera3D.new()
+		camera.fov = 51 if portrait else 56
+		camera.far = 280
+		add_child(camera)
+		camera.current = true
 	if DisplayServer.get_name() != "headless":
 		field_listener = AudioListener3D.new()
 		add_child(field_listener)
@@ -337,7 +357,8 @@ func _ready() -> void:
 		camera_distance = 6.8
 	spawn_world(duel_demo)
 	set_companion(active)
-	update_camera(0.0,true)
+	if show_title:
+		open_page(&"title")
 	if demo_mode and not menu_capture:
 		if duel_demo:
 			showcase = DuelDemo.new()
@@ -352,10 +373,12 @@ func _ready() -> void:
 		showcase.start(self)
 		playtest.begin_play("showcase")
 	elif practice:
+		update_camera(0.0,true)
 		playtest_resume_pending = true
 		resume_play()
 		notify("归墟试战 · 步战开局，Q 唤异兽",3.0)
 	elif fresh:
+		update_camera(0.0,true)
 		playtest_resume_pending = true
 		resume_play()
 		if ladder:
@@ -366,8 +389,32 @@ func _ready() -> void:
 			if capture_round == 1:
 				showcase = Demo.new()
 				showcase.start(self)
-	else:
-		open_page(&"title")
+	elif not show_title:
+		update_camera(0.0,true)
+
+func reset_wild_beasts() -> void:
+	var by_id := {}
+	for beast in beasts:
+		if not is_instance_valid(beast) or claimed.has(beast.id):
+			if is_instance_valid(beast):
+				beast.queue_free()
+			continue
+		by_id[beast.id] = beast
+	beasts.clear()
+	for i in range(SPAWNS.size()):
+		if claimed.has(i):
+			continue
+		var beast: Beast = by_id.get(i)
+		if beast == null:
+			spawn_beast(i)
+			continue
+		var at: Vector3 = Vector3(-2.5,0,-3.4) if i == 0 and opening != null else SPAWNS[i]
+		beast.home = L.grounded(at)
+		beast.rotation.y = 2.15 if i == 0 else i*1.7
+		beast.seen = seen.has(beast.kind)
+		beast.rest_wild()
+		seat_beast(beast)
+		beasts.append(beast)
 
 func spawn_world(guardian_only := false) -> void:
 	for i in range(SPAWNS.size()):
@@ -440,9 +487,19 @@ func rest_beast(beast: Beast, at: Vector3) -> void:
 func _input(event: InputEvent) -> void:
 	if demo_mode or preparing_camera:
 		return
-	if event is InputEventMouseMotion and capture_on and not paused:
-		yaw -= event.relative.x*0.004
-		pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+	if event is InputEventMouseMotion and not paused:
+		if OS.has_feature("web"):
+			if right_held:
+				if (event.position - right_press_pos).length() >= 6.0 or Time.get_ticks_msec() - right_press_ms >= 220:
+					right_dragged = true
+				yaw -= event.relative.x*0.004
+				pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+			elif capture_on and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				yaw -= event.relative.x*0.004
+				pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
+		elif capture_on:
+			yaw -= event.relative.x*0.004
+			pitch = clampf(pitch+event.relative.y*0.003,0.05,0.92)
 	if contract != null and contract.active():
 		if event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -458,12 +515,32 @@ func _input(event: InputEvent) -> void:
 			elif event.physical_keycode == KEY_F5:
 				save_game(true,"manual_key")
 		return
-	if event is InputEventMouseButton and event.pressed and not paused:
+	if event is InputEventMouseButton and not paused:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
-			capture_on = not capture_on
-			playtest.emit("camera_input",{"mouse_capture":capture_on})
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
-		if event.button_index == MOUSE_BUTTON_LEFT:
+			if OS.has_feature("web"):
+				if event.pressed:
+					right_held = true
+					right_dragged = false
+					right_press_pos = event.position
+					right_press_ms = Time.get_ticks_msec()
+				else:
+					var was_drag := right_dragged or (Time.get_ticks_msec() - right_press_ms >= 250)
+					right_held = false
+					right_dragged = false
+					if was_drag:
+						capture_on = false
+						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+					else:
+						capture_on = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+						if capture_on:
+							capture_grace_ms = Time.get_ticks_msec() + 350
+						Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
+					playtest.emit("camera_input",{"mouse_capture":capture_on})
+			elif event.pressed:
+				capture_on = not capture_on
+				playtest.emit("camera_input",{"mouse_capture":capture_on})
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture_on else Input.MOUSE_MODE_VISIBLE
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			playtest.emit("input",{"action":"strike","device":"mouse"})
 			strike()
 	if event is InputEventKey and event.physical_keycode == KEY_H and tactics != null:
@@ -562,11 +639,18 @@ func playtest_input(action: String, execute: Callable) -> void:
 	execute.call()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		right_held = false
+		right_dragged = false
+		capture_on = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(pages) and not demo_mode and pages.current not in [&"title",&"failure"] and hp > 0.0:
 		save_game(false,"window_close")
 
 func _process(_delta: float) -> void:
-	if title_scene != null:
+	if OS.has_feature("web") and capture_on and not paused and Time.get_ticks_msec() > capture_grace_ms and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		capture_on = false
+	if title_scene != null and pages.current == &"title":
 		title_scene.tick(self,_delta)
 	if not game_audio.music.is_empty() and is_instance_valid(player):
 		update_soundscape(_delta)
@@ -800,8 +884,11 @@ func _physics_process(delta: float) -> void:
 	if life != null and not cinematic:
 		var was_hungry := life.hungry()
 		life.tick(self,delta,direction.length_squared() > 0.01,sprint)
+		if hp <= 0.0:
+			collapse()
+			return
 		if life.hungry() and not was_hungry:
-			notify("饱足耗尽 · 无法疾行，生命持续下降 · X 进食")
+			notify("饱足耗尽 · 无法疾行，生命持续下降，力竭即止 · X 进食")
 		if frontier != null:
 			frontier.tick(delta)
 		if habitat != null:
@@ -908,6 +995,8 @@ func heading(direction: Vector3) -> float:
 	return atan2(-direction.x,-direction.z)
 
 func update_camera(delta: float, instant := false) -> void:
+	if title_scene != null and pages.current == &"title":
+		return
 	if hero_shot and is_instance_valid(player):
 		update_hero_shot_camera(delta,instant)
 		return
@@ -1108,7 +1197,7 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 		else:
 			combat.advance_move(companion,floor_pos,delta)
 		presentation_yaw = companion.rotation.y
-		companion.bank = lerpf(companion.bank,clampf(angular_change*1.25,-0.17,0.17),1.0-exp(-delta*9.0))
+		companion.bank = lerpf(companion.bank,clampf(angular_change*0.85,-0.11,0.11),1.0-exp(-delta*6.5))
 		companion.moving = speed if companion.move_age < 0.0 or rushing else 0.0
 		update_beast_pose(companion,delta)
 		player.rotation.y = companion.rotation.y if combat.staff_age < 0.0 else player.rotation.y
@@ -1292,10 +1381,11 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float, sourc
 		enemy.pending_pose_hold = hold
 	else:
 		enemy.pose_hold = hold
-	var braced := enemy.kind == 2 and enemy.move_age >= 0.0
+	var braced := enemy.kind in [2,3,4] and enemy.move_age >= 0.0
 	if not braced and enemy.move_age < 0.0 and (enemy.id != 8 or force > 0.3):
-		enemy.stagger = 0.19+force*0.16
-		enemy.impulse = direction*(1.7+force*3.2)*(0.64 if enemy.kind == 2 else 1.0)
+		var heavy := 0.55 if enemy.kind in [2,4] else 1.0
+		enemy.stagger = (0.19+force*0.16)*heavy
+		enemy.impulse = direction*(1.7+force*3.2)*heavy
 	if enemy.hp <= 0:
 		playtest.emit("beast_defeated",{"target":enemy.id,"species":enemy.kind,"guardian":enemy.id == 8})
 		if enemy.id == 21:
@@ -1344,13 +1434,21 @@ func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move :
 			"target":"player","before":before,"after":maxf(0.0,hp),"amount":minf(before,amount),
 			"position":PlaytestLog.point(player.position),"direction":PlaytestLog.point(from)})
 	if hp <= 0.0:
-		if demo_mode and not menu_capture:
-			retreat()
-		else:
-			hp = 0.0
-			if playtest.enabled:
-				playtest.mark_death(playtest_state(),hit_seq)
-			open_page(&"failure")
+		collapse(hit_seq)
+
+# Starvation and wounds drain hp through Life.tick, outside take_hit. Both paths
+# must land on the same failure page, so the collapse decision lives here rather
+# than being duplicated at every place that can bring hp to zero.
+func collapse(hit_seq := 0) -> void:
+	if hp > 0.0:
+		return
+	if demo_mode and not menu_capture:
+		retreat()
+		return
+	hp = 0.0
+	if playtest.enabled:
+		playtest.mark_death(playtest_state(),hit_seq)
+	open_page(&"failure")
 
 func nearby_shrine() -> int:
 	if journey != null:
@@ -1971,6 +2069,7 @@ func update_hud(delta := 0.0) -> void:
 		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
 	elif combat_priority or is_instance_valid(target):
 		var focus_beast := combat_focus if combat_priority else target
+		focus_beast.hp_bar_hold = maxf(focus_beast.hp_bar_hold, 0.35)
 		var ratio: float = focus_beast.hp/Beast.HEALTH[focus_beast.kind]
 		var hint := "J 投石 · B 换行杖" if tactics != null and tactics.weapon == "sling" and not mounted else "J 杖击 · Shift＋J 重击"
 		var title: String = Beast.NAMES[focus_beast.kind]
@@ -2201,11 +2300,12 @@ func page_action(action: StringName) -> void:
 			get_tree().reload_current_scene()
 		&"new":
 			if pages.current == &"title" and not has_saved:
-				begin_creator()
+				start_new_journey()
 			else:
 				parent_page = pages.current
 				open_page(&"confirm")
-		&"restart": begin_creator()
+		&"customize": begin_creator()
+		&"restart": start_new_journey()
 		&"continue", &"resume": resume_play()
 		&"back": open_page(parent_page)
 		&"roster":
@@ -2239,7 +2339,10 @@ func page_action(action: StringName) -> void:
 				pages.feedback("保存失败。请留在当前旅程。")
 		&"quit":
 			if pages.current == &"title" or practice or save_game(false,"menu_quit"):
-				get_tree().quit()
+				if OS.has_feature("web"):
+					pages.feedback("进度已保存，可直接关闭浏览器标签页。")
+				else:
+					get_tree().quit()
 			else:
 				pages.feedback("保存失败，旅程仍在运行。")
 
@@ -2247,15 +2350,20 @@ func resume_play() -> void:
 	audio_title_family = false
 	if preparing_camera:
 		return
-	if title_scene != null:
-		title_scene.finish(self)
-		title_scene = null
+	# Compatibility renders compile GPU programs on first draw. Walk the entry
+	# camera's fade materials behind the loading veil so the first approach at
+	# the arch does not stall ~1.3s in front of the player. Restored after the
+	# call was lost during later edits; the orphaned preparing_camera guard below
+	# is the tell-tale of that regression.
 	if framing != null and not framing.entry_fades_prepared and not demo_mode \
 			and DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		preparing_camera = true
 		paused = true
 		await framing.prepare_entry_fades(camera)
 		preparing_camera = false
+	if title_scene != null:
+		title_scene.finish(self)
+		title_scene = null
 	var from_title := pages.current == &"title" or pages.current == &""
 	if from_title or playtest_resume_pending:
 		var reason := "practice" if practice and pages.current == &"" else ("continue" if pages.current == &"title" else ("retry" if pages.current == &"failure" else "new"))
@@ -2345,7 +2453,43 @@ func begin_creator() -> void:
 func cancel_creator() -> void:
 	open_page(creator_parent)
 
+func build_embark_veil(message := "正在凝聚青丘灵脉 · 踏入山海世界") -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(root)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.051,0.122,0.125,1.0)
+	root.add_child(bg)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation",14)
+	root.add_child(box)
+	var crest := Label.new()
+	crest.text = "山海驭兽录"
+	crest.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crest.add_theme_font_override("font",Palette.font(true))
+	crest.add_theme_font_size_override("font_size",44)
+	crest.add_theme_color_override("font_color",Palette.PAPER)
+	box.add_child(crest)
+	var sub := Label.new()
+	sub.text = message
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_override("font",Palette.font(false))
+	sub.add_theme_font_size_override("font_size",17)
+	sub.add_theme_color_override("font_color",Palette.GOLD)
+	box.add_child(sub)
+	return layer
+
 func start_new_journey(profile: Dictionary = {}) -> void:
+	if get_tree().has_meta(&"starting_journey"):
+		return
 	var data := {"version":1,"position":[L.START.x,L.START.z],"party":{},"seen":[],"claimed":[],
 		"seals":[0],"active":-1,"fruit":4,"tokens":6,"hp":100,"checkpoint":0,"victory":false}
 	if life != null:
@@ -2358,13 +2502,49 @@ func start_new_journey(profile: Dictionary = {}) -> void:
 		pages.feedback("无法创建旅程，当前存档仍保留。")
 		return
 	playtest.end_play("restart")
-	get_tree().set_meta(ENTER_FRESH,true)
-	if menu_capture:
-		get_tree().set_meta(CAPTURE_ROUND,capture_round+1)
-	var error := get_tree().reload_current_scene()
-	if error != OK:
-		get_tree().remove_meta(ENTER_FRESH)
+	if menu_capture or practice or demo_mode or life == null:
+		get_tree().set_meta(ENTER_FRESH,true)
+		if menu_capture:
+			get_tree().set_meta(CAPTURE_ROUND,capture_round+1)
+		if OS.has_feature("web") and not demo_mode and not get_tree().has_meta(&"page_test") and DisplayServer.get_name() != "headless":
+			get_tree().set_meta(&"starting_journey",true)
+			add_child(build_embark_veil())
+			await get_tree().process_frame
+			await get_tree().process_frame
+			get_tree().remove_meta(&"starting_journey")
+		var error := get_tree().reload_current_scene()
+		if error != OK:
+			get_tree().remove_meta(ENTER_FRESH)
+			pages.feedback("已保存新旅程，请从标题继续。")
+		return
+	if not load_game():
 		pages.feedback("已保存新旅程，请从标题继续。")
+		return
+	has_saved = true
+	begin_loaded_journey()
+
+func begin_loaded_journey() -> void:
+	reset_wild_beasts()
+	for entry in effects:
+		if is_instance_valid(entry.node):
+			entry.node.queue_free()
+	effects.clear()
+	target = null
+	gate_finish_pending = false
+	velocity = Vector3.ZERO
+	yaw = 0.0
+	pitch = 0.29
+	camera_distance = 7.5
+	set_companion(active)
+	if life != null:
+		life.sync(self)
+	if tactics != null:
+		tactics.sync()
+	if habitat != null:
+		habitat.refresh()
+	player.rotation.y = 0
+	playtest_resume_pending = true
+	resume_play()
 
 func advance_menu_capture(delta: float) -> void:
 	page_elapsed += delta
@@ -2668,13 +2848,26 @@ func observe_playtest_partner() -> void:
 		playtest.emit("partner_intent",{"species":active,"intent":intent,"target":enemy_id,"goal":PlaytestLog.point(combat.brain.goal),
 			"position":PlaytestLog.point(companion.position)})
 
+var effect_torus: TorusMesh
+
+func warm_combat_effects() -> void:
+	var at := camera.global_position+(-camera.global_transform.basis.z)*4.0
+	effect(at,Color(0.9,0.6,0.3),1.0,0.2,true)
+	projectile(at,at+Vector3.RIGHT,Color(0.9,0.6,0.3),0.2)
+	for style in range(6):
+		combat.vfx.contact_stamp(style,at,Vector3.FORWARD)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
 func effect(at: Vector3, hue: Color, radius: float, life: float, burst := true) -> void:
 	var node := F.pivot(self,at+Vector3.UP*0.10)
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.92
-	torus.outer_radius = 1.0
-	torus.rings = 32
-	torus.ring_segments = 9
+	if effect_torus == null:
+		effect_torus = TorusMesh.new()
+		effect_torus.inner_radius = 0.92
+		effect_torus.outer_radius = 1.0
+		effect_torus.rings = 32
+		effect_torus.ring_segments = 9
+	var torus: TorusMesh = effect_torus
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -2723,6 +2916,9 @@ func contact_feedback(style: int, at: Vector3, direction: Vector3) -> void:
 	camera_contact_style = style
 
 func prepare_audio() -> void:
+	# The first hit of a session must not pay for opening and decoding its one-shot.
+	for effect in ["strike","mine","hurt","dodge","forge","wood","ui","crafted","growth","bonded","chapter"]:
+		game_audio.load_audio("effects/" + effect)
 	var specs := {
 		"bond":[392.0,0.79,0.04,0.40], "step":[158.0,0.24,0.27,0.42],
 		"hoof":[102.0,0.15,0.42,0.26], "foot":[122.0,0.093,0.52,0.20],

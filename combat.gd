@@ -12,11 +12,11 @@ const Land = preload("res://landscape.gd")
 const Traveler = preload("res://traveler.gd")
 const Beast = preload("res://beast.gd")
 const WildEcology = preload("res://wild_ecology.gd")
-const IMPACT := [0.48,0.63,0.79,0.56,0.86,0.70]
-const FINISH := [0.90,1.15,1.46,1.08,1.55,1.30]
-const WIDTH := [0.68,0.76,2.25,0.92,1.85,1.35]
-const REACH := [2.85,7.25,1.37,4.35,1.1,5.8]
-const START_RANGE := [3.03,5.3,3.45,3.7,3.3,4.9]
+const IMPACT := [0.42,0.56,0.72,0.46,0.74,0.58]
+const FINISH := [0.76,0.98,1.24,0.88,1.32,1.06]
+const WIDTH := [0.74,0.84,2.35,1.06,2.05,1.35]
+const REACH := [3.15,7.6,1.45,4.65,1.1,6.4]
+const START_RANGE := [3.35,5.6,3.65,4.1,3.4,5.4]
 # A fox is kept HEAD_REACH+HEAD_RADIUS off the quarry by its own snout proxy, so the bite lane must reach the snout, not the torso.
 const FOX_BITE: float = Space.HEAD_REACH[0]+Space.HEAD_RADIUS[0]+WIDTH[0]
 const ALLY_START_RANGE := [3.75,5.3,4.65,4.4,4.3,5.0]
@@ -27,6 +27,9 @@ const ALLY_START_RANGE := [3.75,5.3,4.65,4.4,4.3,5.0]
 # yaw never follows the camera, so the swing sailed past a target the player was
 # looking straight at. Now the assist opens at whatever the strike can touch.
 const AIM_REACH := 4.2
+# From the saddle the mount's neck and shoulders sit between the rider and the
+# quarry, so the mounted cut aims past the body the foot version would stand in.
+const AIM_MOUNT_REACH := 5.6
 const AIM_BIAS := 0.25
 
 var world: Node3D
@@ -176,6 +179,15 @@ func move_beast(beast: Beast, goal: Vector3, delta: float) -> void:
 	beast.position = Land.grounded(moved)
 	beast.moving = Space.flat(moved-before).length()/maxf(delta,0.001)
 
+func separate_beast(beast: Beast, delta: float) -> void:
+	var push := Space.separation(beast.position,beast.rotation.y,beast.kind,bodies(beast.position,beast,true))
+	if push.length_squared() <= 0.0001:
+		return
+	var step := push.limit_length(minf(push.length(),maxf(delta,0.016)*6.5))
+	var goal := beast.position+Vector3(step.x,0,step.y)
+	var moved := body_move(beast.position,goal,beast.rotation.y,beast.kind,scenery(beast.position))
+	beast.position = Land.grounded(moved)
+
 func body_release(at: Vector3, yaw: float, kind: int, stone: Array[Vector3]) -> Vector2:
 	var apart := Vector2.ZERO
 	for sample in Space.body(at,yaw,kind):
@@ -215,12 +227,13 @@ func cancel_staff() -> void:
 func aim_yaw() -> float:
 	var pick: Beast = null
 	var best := INF
+	var reach := AIM_MOUNT_REACH if world.mounted else AIM_REACH
 	for enemy in world.beasts:
 		if enemy == null:
 			continue
 		var offset: Vector3 = (enemy.position-world.player.position).slide(Vector3.UP)
 		var gap := offset.length()
-		if gap < 0.01 or gap > AIM_REACH:
+		if gap < 0.01 or gap > reach:
 			continue
 		var weight := gap+(AIM_BIAS if enemy != world.target else 0.0)
 		if weight < best:
@@ -319,9 +332,10 @@ func report_whiff() -> void:
 			continue
 		var gap: float = (enemy.position-world.player.position).slide(Vector3.UP).length()
 		nearest = minf(nearest,gap)
+	var reach := AIM_MOUNT_REACH if world.mounted else AIM_REACH
 	if nearest == INF:
 		world.notify("挥空了 · 附近没有目标",1.6)
-	elif nearest > AIM_REACH:
+	elif nearest > reach:
 		world.notify("没打到 · 走近两步再出手",1.6)
 	else:
 		world.notify("被它让开了 · 等它落地再打",1.6)
@@ -354,9 +368,19 @@ func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3,
 	var nearest: Beast
 	var best := Vector3.INF
 	var distance := INF
+	var cull := 49.0 if world.mounted else 18.0
 	for enemy in world.beasts:
 		var offset: Vector3 = (enemy.position-world.player.position).slide(Vector3.UP)
-		if offset.length_squared() > 18.0 or direction.dot(offset) < -0.20:
+		if offset.length_squared() > cull or direction.dot(offset) < -0.20:
+			continue
+		if world.mounted:
+			var saddle_hit := mounted_contact(enemy,direction)
+			if saddle_hit != Vector3.INF:
+				var saddle_gap := base_start.distance_squared_to(saddle_hit)
+				if saddle_gap < distance:
+					nearest = enemy
+					best = saddle_hit
+					distance = saddle_gap
 			continue
 		for i in range(samples+1):
 			var ratio := float(i)/samples
@@ -390,6 +414,10 @@ func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3,
 	playtest.emit("staff_result",{"status":"hit","target":nearest.id,"marked":marked,"counter":special.y > 1.0})
 	if nearest.id == 8:
 		world.contact_feedback(signature,best,direction)
+	else:
+		vfx.contact_stamp(1 if marked else 0,best,direction)
+		world.camera_contact = 0.72 if marked else 0.45
+		world.camera_contact_style = 1 if marked else 0
 	nearest.ember_mark = 0.0
 	vfx.update_mark(nearest,0.0)
 	vfx.weapon_hit(best,direction,marked)
@@ -400,11 +428,17 @@ func staff_collision(base_start: Vector3, tip_start: Vector3, base_end: Vector3,
 	else:
 		var overhead: bool = world.player.staff_style == Traveler.StaffStyle.OVERHEAD
 		var braced: bool = nearest.windup > 0.0
-		var force := 1.0 if marked else (0.85 if overhead and not braced else 0.52)
-		if overhead:
+		var shell_block := nearest.kind == 4 and nearest.recovery <= 0.0 and (-nearest.global_basis.z).dot(-direction) > 0.34 and not marked
+		var force := 0.24 if shell_block else (1.0 if marked else (0.85 if overhead and not braced else 0.52))
+		if overhead and not shell_block:
 			recovery_hold = Motion.STOP[1]
 			world.player.impact_weight = maxf(world.player.impact_weight,0.25)
-		world.damage(nearest,(24.0 if world.mounted else 21.0)+(5.0 if world.active == 3 else 0.0)+(13.0 if marked else 0.0)+(4.0 if overhead else 0.0),direction,force)
+		var dmg := (24.0 if world.mounted else 21.0)+(5.0 if world.active == 3 else 0.0)+(13.0 if marked else 0.0)+(4.0 if overhead else 0.0)
+		if shell_block:
+			dmg *= 0.50
+			world.play_sound("staff_rock",best)
+			world.notify("旋龟玄甲护面 · 绕侧、长枪或等收势",1.1)
+		world.damage(nearest,dmg,direction,force)
 	if marked and special.y < 1.0:
 		world.notify("击破余烬 · 追击",1.2)
 
@@ -418,25 +452,84 @@ func target_contact(beast: Beast, from: Vector3, tip: Vector3) -> Vector3:
 	var point := Space.blade_contact(from,tip,head,top,radius*0.82)
 	return point if point != Vector3.INF else Space.blade_contact(from,tip,rear,top*0.81,radius)
 
+# The saddle puts the rider behind the mount's neck, and body separation holds a
+# quarry roughly a body length away. That is why a literal blade trace from the
+# rider missed everything below the staff tip. A mounted cut starts at the
+# mount's shoulder and reaches as far as the mount plus the arm and staff can.
+func mounted_contact(beast: Beast, direction: Vector3) -> Vector3:
+	var origin: Vector3 = world.companion.position
+	var offset := Space.flat(beast.position-origin)
+	if offset.length_squared() > 32.0 or absf(beast.position.y-origin.y) > 1.8:
+		return Vector3.INF
+	var facing := direction.normalized()
+	var plane := Vector2(facing.x,facing.z).normalized()
+	if offset.length_squared() > 0.0001 and plane.dot(offset.normalized()) < 0.15:
+		return Vector3.INF
+	var shoulder := origin+facing*minf(1.55,float(Space.HEAD_REACH[world.active])*0.82)
+	var reach: float = Traveler.STAFF_LENGTH+0.42
+	var point := Vector3.INF
+	var closest := INF
+	for shape in Space.body(beast.position,beast.rotation.y,beast.kind):
+		var gap := Space.flat(shape-shoulder).length()-float(shape.y)
+		if gap <= reach and gap < closest:
+			closest = gap
+			point = Vector3(shape.x,beast.position.y+minf(1.46,float(Space.HEAD_HEIGHT[beast.kind])*0.74),shape.z)
+	return point
+
 func request_art() -> void:
-	if not is_instance_valid(world.companion) or world.skill_cd > 0.0 or world.boarding():
-		playtest.emit("art_request",{"status":"blocked","reason":"partner_missing" if not is_instance_valid(world.companion) else ("boarding" if world.boarding() else "cooldown")})
+	if not is_instance_valid(world.companion):
+		playtest.emit("art_request",{"status":"blocked","reason":"partner_missing"})
+		world.notify("尚未结契同行伙伴 · 削弱异兽后按 E 结契")
 		return
-	if not is_instance_valid(world.target) or Space.flat(world.target.position-world.player.position).length() > 10.0:
+	if world.skill_cd > 0.0:
+		playtest.emit("art_request",{"status":"blocked","reason":"cooldown"})
+		world.notify("伙伴技冷却 · %d 秒" % ceili(world.skill_cd),1.1)
+		return
+	if world.boarding():
+		playtest.emit("art_request",{"status":"blocked","reason":"boarding"})
+		world.notify("上下鞍时无法发动伙伴技",1.2)
+		return
+	var partner: Beast = world.companion
+	if not is_instance_valid(world.target):
+		if world.mounted and partner.kind == 1:
+			cast_saddle_ward(partner)
+			return
 		playtest.emit("art_request",{"status":"blocked","reason":"target_out_of_range"})
 		world.notify("靠近异兽，再唤伙伴出招。")
 		return
-	var partner: Beast = world.companion
+	if Space.flat(world.target.position-world.player.position).length() > 10.0:
+		playtest.emit("art_request",{"status":"blocked","reason":"target_out_of_range"})
+		world.notify("靠近异兽，再唤伙伴出招。")
+		return
 	if partner.move_age >= 0.0 and not partner.autonomous_move:
 		playtest.emit("art_request",{"status":"blocked","reason":"partner_committed"})
+		world.notify(Beast.NAMES[partner.kind]+" · 正在行动",1.1)
 		return
 	var skill_wait: float = [3.0,3.8,4.5,3.6,5.0,4.2][partner.kind]
 	world.skill_cd = skill_wait
 	ally_target = world.target
-	ally_wait = 1.85
+	ally_wait = 2.6
 	playtest.emit("art_request",{"status":"accepted","species":partner.kind,"target":ally_target.id,"mounted":world.mounted})
 	if world.mounted:
 		start_move(partner,ally_target.position,ally_target)
+
+# 风枝回响 is a support art, so from the saddle it can answer even with no quarry
+# in sight. Without this the mounted deer's F was silent whenever nothing was
+# targeted, which reads as a dead key.
+func cast_saddle_ward(partner: Beast) -> void:
+	world.skill_cd = 3.8
+	var before: float = world.hp
+	world.hp = minf(100.0,world.hp+12.0)
+	var at := Land.grounded(world.companion.position)
+	var forward := Vector3.FORWARD.rotated(Vector3.UP,partner.rotation.y)
+	vfx.deer_wave(at-forward*1.9,at+forward*1.9,at)
+	world.play_sound("deer_ring",at)
+	playtest.emit("art_request",{"status":"accepted","species":partner.kind,"target":"self","mounted":true})
+	var gain := roundi(world.hp-before)
+	var line := "风枝回响 · 护持"
+	if gain > 0:
+		line = "风枝回响 · 生命 +%d" % gain
+	world.notify(line,1.5)
 
 func follow(partner: Beast, destination: Vector3, delta: float) -> void:
 	if partner.move_age >= 0.0:
@@ -464,6 +557,7 @@ func follow(partner: Beast, destination: Vector3, delta: float) -> void:
 	turn(partner,world.heading(path),delta)
 	var motion := minf(path.length(),minf(10.2,maxf(1.8,path.length()*4))*delta)
 	move_beast(partner,partner.position+path.normalized()*motion,delta)
+	separate_beast(partner,delta)
 
 func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	beast.cooldown = maxf(0.0,beast.cooldown-delta)
@@ -473,6 +567,7 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	vfx.update_mark(beast,beast.ember_mark)
 	if beast.id == 8:
 		guardian.update(beast,floor_pos,delta)
+		separate_beast(beast,delta)
 		return
 	var modern := world.habitat != null
 	if modern and world.frontier != null and world.frontier.casts.has(beast.id):
@@ -485,12 +580,18 @@ func update_wild(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		return
 	if beast.move_age >= 0.0:
 		advance_move(beast,floor_pos,delta)
+		if Space.flat(floor_pos-beast.position).length_squared() < 144.0:
+			separate_beast(beast,delta)
 		return
 	if beast.recovery > 0.0:
 		beast.moving = 0.0
+		if Space.flat(floor_pos-beast.position).length_squared() < 144.0:
+			separate_beast(beast,delta)
 		return
 	if modern:
 		wild.step(beast,floor_pos,delta)
+		if Space.flat(floor_pos-beast.position).length_squared() < 144.0:
+			separate_beast(beast,delta)
 		return
 	var to_player := (floor_pos-beast.position).slide(Vector3.UP)
 	var distance := to_player.length()
@@ -537,17 +638,21 @@ func start_move(beast: Beast, goal: Vector3, victim: Beast = null, autonomous :=
 	beast.move_phase = 0.0
 	beast.move_impact = false
 	beast.move_hit = false
-	beast.windup = IMPACT[beast.kind]
+	beast.windup = 0.38 if committed and beast.wild_close_push else float(IMPACT[beast.kind])
 	beast.move_from = beast.position
 	beast.move_end = Land.grounded(beast.position+direction*float(REACH[beast.kind]))
-	if committed and beast.kind == 4:
+	if committed and beast.wild_close_push:
+		beast.move_end = beast.move_from
+	elif committed and beast.kind == 4:
 		# The shell drives the ring through its forefeet while the body stays planted.
 		beast.move_end = Land.grounded(beast.move_from+direction*0.64) if group_attack else beast.move_from
 	beast.move_target = victim
 	beast.autonomous_move = autonomous
 	beast.moving = 0.0
 	if not beast.owned:
-		if committed and beast.kind == 4:
+		if committed and beast.wild_close_push:
+			vfx.ground_rim(beast.move_end,2.45,Color("#96e5d1") if beast.kind == 1 else Color("#f1d58a"),beast.windup,true,beast)
+		elif committed and beast.kind == 4:
 			vfx.ground_rim(beast.move_end,WIDTH[4],Color("#64cba8"),beast.windup,true,beast)
 		else:
 			vfx.tell(beast.kind,beast.move_from,beast.move_end,WIDTH[beast.kind],beast.windup,beast)
@@ -565,22 +670,24 @@ func mounted_rush(partner: Beast) -> Vector3:
 func advance_move(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 	var prev := beast.move_age
 	beast.move_age += delta
-	var impact: float = IMPACT[beast.kind]
-	var finish: float = FINISH[beast.kind]
+	var close_push := beast.wild_committed and beast.wild_close_push
+	var opening_fox: bool = beast.id == 0 and ((world.opening != null and not world.opening.departed) or world.tutorial != null)
+	var impact: float = 0.38 if close_push else (0.48 if opening_fox else float(IMPACT[beast.kind]))
+	var finish: float = 0.74 if close_push else (0.90 if opening_fox else float(FINISH[beast.kind]))
 	beast.windup = maxf(0.0,impact-beast.move_age)
 	beast.moving = 0.0
 	if beast.move_age < impact:
-		beast.move_phase = smoothstep(0.0,impact*0.72,beast.move_age)
+		beast.move_phase = pow(clampf(beast.move_age/maxf(0.01,impact*0.72),0.0,1.0),0.56)
 	else:
 		beast.move_phase = -(1.0-smoothstep(impact,finish,beast.move_age))
-	if beast.kind == 0 and beast.move_age >= 0.26 and prev < impact:
-		beast.flight = sin(PI*clampf((beast.move_age-0.26)/(impact-0.26),0.0,1.0))
+	if beast.kind == 0 and beast.move_age >= 0.22 and prev < impact:
+		beast.flight = sin(PI*clampf((beast.move_age-0.22)/(impact-0.22),0.0,1.0))
 		if not (beast.owned and world.mounted):
-			var progress := smoothstep(0.24,impact,beast.move_age)
+			var progress := smoothstep(0.20,impact,beast.move_age)
 			move_beast(beast,beast.move_from.lerp(beast.move_end,progress),delta)
 		beast.move_phase = -0.77
-	if beast.wild_committed and beast.kind == 3 and beast.move_age >= 0.23 and prev < impact:
-		var charge := smoothstep(0.23,impact,beast.move_age)*0.67
+	if beast.wild_committed and beast.kind == 3 and beast.move_age >= 0.19 and prev < impact:
+		var charge := smoothstep(0.19,impact,beast.move_age)*0.72
 		move_beast(beast,beast.move_from.lerp(beast.move_end,charge),delta)
 		beast.move_phase = -0.72
 	if not beast.move_impact and beast.move_age >= impact:
@@ -592,17 +699,42 @@ func advance_move(beast: Beast, floor_pos: Vector3, delta: float) -> void:
 		beast.move_age = -1.0
 		beast.move_phase = 0.0
 		beast.windup = 0.0
-		beast.cooldown = [1.25,1.7,1.45,1.35,1.9,1.55][beast.kind]
-		beast.recovery = 1.82 if beast.kind == 0 and not beast.owned else 0.16
+		var gap := Space.flat(floor_pos-beast.position).length()
+		beast.cooldown = 1.25 if opening_fox else float([0.78,1.05,1.10,0.82,1.25,0.95][beast.kind])
+		beast.recovery = 1.82 if opening_fox else (0.34 if beast.kind == 0 else 0.16)
+		if not beast.owned and not opening_fox:
+			if close_push:
+				beast.cooldown = 0.48
+				beast.recovery = 0.12
+			elif beast.kind == 3 and not beast.move_hit and beast.wild_chain == 0 and gap < 6.5:
+				beast.wild_chain = 1
+				beast.cooldown = 0.14
+				beast.recovery = 0.10
+				turn(beast,world.heading(floor_pos-beast.position),0.26,8.0)
+			elif beast.kind == 2 and not beast.move_hit and beast.wild_chain == 0 and gap < 3.9:
+				beast.wild_chain = 1
+				beast.cooldown = 0.24
+				beast.recovery = 0.14
+			elif beast.kind == 0 and beast.wild_chain == 0 and gap < 5.8:
+				beast.wild_chain = 1
+				beast.cooldown = 0.56
+				beast.recovery = 0.24
+			else:
+				if beast.wild_chain > 0:
+					beast.recovery = maxf(beast.recovery,0.48 if beast.kind == 0 else 0.55)
+				beast.wild_chain = 0
 		if beast.owned and not beast.autonomous_move:
 			ally_target = null
 			ally_wait = 0.0
 		beast.autonomous_move = false
 		beast.wild_committed = false
+		beast.wild_close_push = false
 
 func motion_contact(beast: Beast, at: Vector3, radius: float) -> bool:
 	if beast.wild_committed and not wild.line_clear(beast.position,Land.grounded(at)):
 		return false
+	if beast.wild_committed and beast.wild_close_push:
+		return Space.flat(at-beast.position).length_squared() <= pow(2.45+radius,2)
 	var facing := (beast.move_end-beast.move_from).slide(Vector3.UP).normalized()
 	if beast.wild_committed:
 		match beast.kind:
@@ -628,7 +760,10 @@ func contact(beast: Beast, floor_pos: Vector3) -> void:
 		0:
 			vfx.fox_rush(beast.move_from,beast.position+direction*FOX_BITE)
 		1:
-			vfx.deer_wave(beast.move_from,beast.move_end,world.player.position if beast.owned else Vector3.INF)
+			if beast.wild_committed and beast.wild_close_push:
+				vfx.ground_rim(beast.position,2.45,Color("#96e5d1"),0.28)
+			else:
+				vfx.deer_wave(beast.move_from,beast.move_end,world.player.position if beast.owned else Vector3.INF)
 		2:
 			sound_at = beast.move_end
 			vfx.stone_slam(sound_at,WIDTH[2])
@@ -642,7 +777,10 @@ func contact(beast: Beast, floor_pos: Vector3) -> void:
 				vfx.ground_rim(sound_at,WIDTH[4],Color("#7ce1bf"),0.28)
 		5:
 			if beast.wild_committed:
-				world.projectile(beast.move_from+Vector3.UP*1.3,beast.move_end+Vector3.UP*1.0,Color("#f2d58f"),0.20)
+				if beast.wild_close_push:
+					vfx.ground_rim(beast.position,2.45,Color("#f1d58a"),0.28)
+				else:
+					world.projectile(beast.move_from+Vector3.UP*1.3,beast.move_end+Vector3.UP*1.0,Color("#f2d58f"),0.20)
 	world.play_sound(["fox_slice","deer_ring","stone_slam","pounce_hit","wind_contact","ward_catch"][beast.kind],sound_at)
 	if beast.owned:
 		resolve_ally_art(beast,direction)
@@ -652,9 +790,9 @@ func contact(beast: Beast, floor_pos: Vector3) -> void:
 		var move := "wild_art"
 		if beast.wild_committed:
 			move = ["wild_lunge","wild_gust","wild_stomp","wild_charge","wild_ring","wild_ray"][beast.kind]
-		if direction.length_squared() < 0.01:
+		if beast.wild_close_push or direction.length_squared() < 0.01:
 			direction = (floor_pos-beast.position).slide(Vector3.UP).normalized()
-		world.take_hit([13.0,13.0,22.0,17.0,19.0,18.0][beast.kind],direction,beast.kind,beast.id,move)
+		world.take_hit([13.0,14.0,24.0,19.0,22.0,19.0][beast.kind],direction,beast.kind,beast.id,move)
 	else:
 		avoided[beast.kind] += 1
 		playtest.emit("beast_attack",{"actor":beast.id,"species":beast.kind,"owned":false,"phase":"result",

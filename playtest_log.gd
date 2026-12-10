@@ -64,6 +64,8 @@ func _ready() -> void:
 					break
 		if not source in ["vision_ai","state_ai","scripted_ai"]:
 			ai_run = ""
+	if OS.has_feature("web") and not test:
+		return
 	if DisplayServer.get_name() == "headless" and not test and (ai_run.is_empty() or "--ai-transport=game_events" not in args):
 		return
 	build_id = str(ProjectSettings.get_setting("application/config/version","unversioned"))

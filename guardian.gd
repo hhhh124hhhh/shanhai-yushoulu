@@ -9,9 +9,9 @@ const CUE := [0.71, 0.87, 1.32]
 const END := [1.15, 1.28, 1.77]
 const RECOVERY := [0.85, 1.04, 1.32]
 const RANGE := [6.1, 4.45, 7.7]
-const DUEL_CUE := [0.66,0.75,1.14]
-const DUEL_END := [1.04,1.10,1.52]
-const DUEL_RECOVERY := [0.58,0.46,0.64]
+const DUEL_CUE := [0.58,0.66,1.02]
+const DUEL_END := [0.94,1.02,1.40]
+const DUEL_RECOVERY := [0.46,0.40,0.52]
 const HALF_ARC := 1.08
 const SWEEP_REACH := 3.85
 const QUAKE_RADIUS := 2.33
@@ -77,6 +77,7 @@ var fox_velocity := Vector3.ZERO
 var target_switches := 0
 var fox_openings := 0
 var observed_maneuver := ""
+var combo_chain := 0
 
 func nearby() -> bool:
 	return not controlled_drill and is_instance_valid(guardian_body) and not guardian_body.owned and guardian_body.hp > 0 and Space.flat(world.player.position-guardian_body.position).length() < 12.5
@@ -95,6 +96,7 @@ func reset_transient() -> void:
 	maneuver_time = 0.0
 	maneuver_hold = 0.0
 	escape_time = 0.0
+	combo_chain = 0
 
 func fox_pressure(enemy: Beast, partner: Beast) -> void:
 	if controlled_drill or world.mounted or Space.flat(world.player.position-partner.position).length() < 2.4:
@@ -167,18 +169,18 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		return
 	var direction := difference.normalized()
 	var retreat := velocity.dot(direction)
-	# Only lead ordinary movement a little. A roll is readable and must still beat a committed attack.
-	var lead := Vector3.ZERO if not tracking_fox and world.dodge_time > 0.0 else (velocity*0.16).limit_length(0.72)
+	# Lead movement naturally; keep lead mild during a roll so a well-timed dodge still beats a lunge.
+	var lead := (velocity*0.06).limit_length(0.25) if not tracking_fox and world.dodge_time > 0.0 else (velocity*0.22).limit_length(0.82)
 	var aim := focus+lead
 	var desired: float = world.heading(aim-enemy.position)
-	combat.turn(enemy,desired,delta*1.45)
+	combat.turn(enemy,desired,delta*(1.75 if enemy.hp <= 105.0 else 1.55))
 	var next := duel_attack(enemy,focus,aim,retreat,committed,tracking_fox)
 	var close_after_quake := next == 2 and last_attack == 2 and gap > 4.28 and gap < 5.65
 	if close_after_quake:
 		var probe: Vector3 = combat.body_move(enemy.position,enemy.position+direction*0.42,enemy.rotation.y,enemy.kind,combat.blockers(enemy.position,enemy))
 		if Space.flat(probe-enemy.position).dot(Space.flat(direction)) > 0.20:
 			next = -1
-	if next >= 0 and enemy.cooldown <= 0.0 and (tracking_fox or world.dodge_time < 0.12) and (world.habitat == null or combat.wild.slot_open(enemy,floor_pos,combat.wild.rivals(enemy,floor_pos))):
+	if next >= 0 and enemy.cooldown <= 0.0 and (world.habitat == null or combat.wild.slot_open(enemy,floor_pos,combat.wild.rivals(enemy,floor_pos))):
 		planned_tells[next] += 1
 		if first_commit < 0.0:
 			first_commit = world.t
@@ -190,7 +192,7 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 		return
 	var facing_error := angle_difference(enemy.rotation.y,desired)
 	var course := direction
-	var gait := 4.6 if enemy.hp <= 82.0 else 3.85
+	var gait := 5.25 if enemy.hp <= 105.0 else 4.45
 	var mount_room: float = combat.mount_approach_room(enemy.position)*0.30 if not tracking_fox else 0.0
 	if gap < 3.05+mount_room or (gap < 5.2 and absf(facing_error) > 0.52):
 		observe_maneuver(enemy,"orbit")
@@ -199,7 +201,7 @@ func update(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 			plan_side = signf(facing_error)
 			maneuver_hold = 0.28
 		course = (-direction*0.68+direction.rotated(Vector3.UP,plan_side*PI*0.5)).normalized()
-		gait = 3.1
+		gait = 3.65
 		maneuver_time += delta
 	elif next >= 0 or (gap < 4.15+mount_room and absf(facing_error) < 0.35):
 		observe_maneuver(enemy,"hold")
@@ -333,7 +335,7 @@ func duel_attack(enemy: Beast, focus: Vector3, aim: Vector3, radial_speed: float
 					continue
 				score = 3.4-absf(gap-5.55)*0.53+clampf(radial_speed,-2.0,2.0)*0.32
 			1:
-				if alignment < 0.57:
+				if alignment < (0.18 if gap <= 4.1 else 0.57):
 					continue
 				score = 3.65-absf(gap-3.25)*0.32+clampf(-radial_speed,0.0,2.0)*0.35
 			2:
@@ -425,10 +427,20 @@ func advance(enemy: Beast, floor_pos: Vector3, delta: float) -> void:
 			enemy.cooldown = enemy.recovery+0.52
 		else:
 			var rest: float = DUEL_RECOVERY[attack]
+			var can_combo := opening <= 0.0 and combo_chain < (2 if enemy.hp <= 105.0 else 1) and Space.flat(floor_pos-enemy.position).length() < 6.4
 			if opening > 0.0:
+				combo_chain = 0
 				rest = maxf(rest,opening*0.72)
-			enemy.recovery = maxf(enemy.recovery,rest)
-			enemy.cooldown = enemy.recovery+(0.31 if enemy.hp > 82.0 else 0.14)
+				enemy.recovery = maxf(enemy.recovery,rest)
+				enemy.cooldown = enemy.recovery+(0.14 if enemy.hp > 105.0 else 0.05)
+			elif can_combo:
+				combo_chain += 1
+				enemy.recovery = 0.06
+				enemy.cooldown = 0.08
+			else:
+				combo_chain = 0
+				enemy.recovery = maxf(enemy.recovery,rest)
+				enemy.cooldown = enemy.recovery+(0.14 if enemy.hp > 105.0 else 0.05)
 		enemy.guard_style = -1
 
 func covers(enemy: Beast, point: Vector3, radius: float, forecast := false) -> bool:
@@ -598,6 +610,7 @@ func add_posture(enemy: Beast, amount: float) -> void:
 		return
 	posture = 0.0
 	exposed = 2.35
+	combo_chain = 0
 	breaks += 1
 	playtest.emit("guardian_break",{"attack_id":turn_index,"target":enemy.id,"exposed":exposed})
 	enemy.move_age = -1.0

@@ -4,17 +4,17 @@ const Beast = preload("res://beast.gd")
 const Space = preload("res://combat_space.gd")
 const Land = preload("res://landscape.gd")
 
-const VISION := [10.5,12.0,13.5,11.6,7.2,13.0]
-const LEASH := [13.0,15.0,12.2,17.0,8.4,14.5]
-const TURN := [3.75,3.0,2.45,2.7,1.75,2.7]
-const WALK := [2.55,2.35,3.30,2.55,1.90,2.30]
-const CONTACT := [3.05,6.2,3.35,4.15,2.85,5.0]
-const BUFFER := [2.8,5.2,2.75,3.7,1.65,4.4]
-const NOTICE := [0.38,0.52,0.64,0.51,0.72,0.63]
-const RESET_DELAY := [2.2,2.8,2.14,2.15,2.75,2.45]
+const VISION := [11.5,13.5,15.0,14.0,8.8,14.5]
+const LEASH := [17.5,19.5,17.0,21.5,12.0,19.0]
+const TURN := [3.95,3.60,3.25,3.85,2.45,3.50]
+const WALK := [3.85,3.15,3.85,4.15,2.35,3.10]
+const CONTACT := [3.35,6.8,3.65,4.55,3.05,5.8]
+const BUFFER := [2.4,5.2,2.6,3.4,1.85,4.5]
+const NOTICE := [0.35,0.28,0.22,0.18,0.44,0.30]
+const RESET_DELAY := [4.0,4.2,4.5,4.8,3.6,4.5]
 # Standoff distance while another beast owns the approach. The ranged species
 # work from the outer ring; the shell beast closes only to land its water ring.
-const STAGING := [4.8,5.8,4.9,5.5,4.5,4.9]
+const STAGING := [4.2,5.6,4.4,4.7,4.1,4.8]
 const CUES := [
 	"压身收尾 · 留意扑击","角间蓄风 · 横离风线","前足扬起 · 退开落点",
 	"独角压低 · 避开直线","鳞甲合拢 · 离开水环","金瞳聚光 · 横离光路",
@@ -54,14 +54,27 @@ func senses(beast: Beast, at: Vector3, pace: float) -> bool:
 	if host.tactics != null:
 		vision = host.tactics.alert_range(beast.kind,vision)
 	var in_cone := gap < vision and -beast.global_basis.z.normalized().dot(offset.normalized()) > (0.15 if beast.wild_engaged else 0.50)
-	var heard := gap <= (4.2 if pace > 3.35 else 1.55)
+	var heard := gap <= (4.5 if beast.wild_engaged else (4.2 if pace > 3.35 else 1.55))
 	return (in_cone or heard) and line_clear(beast.position,at)
+
+func is_opening_fox(beast: Beast) -> bool:
+	return beast.id == 0 and ((host.opening != null and not host.opening.departed) or host.tutorial != null)
 
 func territorial(beast: Beast, at: Vector3) -> bool:
 	if beast.kind == 2:
 		return true
-	if beast.kind in [3,4] and float(host.t) > 6.0:
-		return Space.flat(at-beast.home).length_squared() < (32.0 if beast.kind == 3 else 10.0)
+	if beast.kind == 5 and beast.id == 21:
+		return true
+	if float(host.t) > 2.0:
+		match beast.kind:
+			1:
+				return Space.flat(at-beast.position).length_squared() < 28.0
+			3:
+				return Space.flat(at-beast.home).length_squared() < 110.0
+			4:
+				return Space.flat(at-beast.home).length_squared() < 42.0
+			5:
+				return Space.flat(at-beast.home).length_squared() < 90.0
 	return false
 
 func is_foe(beast: Beast, at: Vector3) -> bool:
@@ -81,18 +94,24 @@ func ranged(beast: Beast) -> bool:
 	return beast.kind in [1,5]
 
 func slot_open(beast: Beast, at: Vector3, group: Array[Beast] = []) -> bool:
+	var beast_ranged := ranged(beast)
 	for rival: Beast in host.beasts:
 		if rival == beast or rival.hp <= 0.0 or rival.position.distance_squared_to(at) > 150.0:
 			continue
-		# A ranged tell can begin during another beast's follow-through, after
-		# the impact window. Never stack two active tells or two melee advances.
-		if rival.windup > 0.0 or (rival.move_age >= 0.0 and (group.is_empty() or not ranged(beast) or not rival.move_impact or rival.move_hit)):
+		var rival_ranged: bool = ranged(rival) or (host.frontier != null and host.frontier.casts.has(rival.id))
+		# Allow one ranged beast (or volley) to pressure concurrently with a melee beast,
+		# while keeping two melee commits or two ranged casts from stacking at the exact same moment.
+		if beast_ranged:
+			if rival_ranged and (rival.windup > 0.0 or (rival.move_age >= 0.0 and not rival.move_impact)):
+				return false
+			continue
+		if rival_ranged:
+			continue
+		if rival.windup > 0.0 or (rival.move_age >= 0.0 and (group.is_empty() or not rival.move_impact or rival.move_hit)):
 			return false
-		if host.frontier != null and host.frontier.casts.has(rival.id):
-			return false
-	if not group.is_empty() and last_commit == beast.id and host.t-last_commit_time < 3.4:
+	if not group.is_empty() and last_commit == beast.id and host.t-last_commit_time < 1.1:
 		for rival in group:
-			if rival.cooldown <= 0.30 and rival.recovery <= 0.18 and attack_position(rival,at):
+			if ranged(rival) == beast_ranged and rival.cooldown <= 0.15 and rival.recovery <= 0.10 and attack_position(rival,at):
 				return false
 	return true
 
@@ -106,7 +125,7 @@ func attack_position(beast: Beast, at: Vector3) -> bool:
 	var reach := float(CONTACT[beast.kind])
 	if beast.id == 8:
 		reach = 5.1
-	return gap <= reach and (not ranged(beast) or gap > 2.5) and line_clear(beast.position,at)
+	return gap <= reach and line_clear(beast.position,at)
 
 func firing_lane(beast: Beast, at: Vector3, group: Array[Beast]) -> bool:
 	for rival in group:
@@ -161,8 +180,9 @@ func group_step(beast: Beast, at: Vector3, forward: Vector3, delta: float, group
 		destination = beast.position+route
 	var distance := Space.flat(destination-beast.position).length()
 	if distance < 0.30:
-		shift(beast,"brace")
-		beast.moving = 0.0
+		var orbit := (forward.cross(Vector3.UP)*beast.wild_side+forward*0.18).normalized()
+		shift(beast,"flank")
+		stride(beast,orbit,float(WALK[k])*0.58,delta,false)
 		return
 	shift(beast,"flank")
 	var course := route.normalized()
@@ -186,6 +206,11 @@ func step(beast: Beast, at: Vector3, delta: float) -> void:
 		beast.wild_memory = RESET_DELAY[k]
 		if hurt:
 			beast.wild_provoked = true
+		elif k == 0 and not is_opening_fox(beast):
+			for ally: Beast in host.beasts:
+				if ally != beast and ally.hp > 0.0 and not ally.owned and ally.wild_engaged and ally.position.distance_squared_to(beast.position) < 72.0:
+					beast.wild_provoked = true
+					break
 		if beast.wild_provoked or territorial(beast,at) or (k == 0 and beast.hp <= Beast.HEALTH[0]*0.43 and gap < 4.5):
 			beast.wild_notice = minf(1.0,beast.wild_notice+delta/float(NOTICE[k]))
 	else:
@@ -195,10 +220,12 @@ func step(beast: Beast, at: Vector3, delta: float) -> void:
 		beast.wild_engaged = false
 		beast.wild_provoked = false
 		beast.wild_notice = 0.0
+		beast.wild_chain = 0
+		beast.wild_close_push = false
 		var home := (beast.home-beast.position).slide(Vector3.UP)
 		if home.length() > 3.1:
 			shift(beast,"return")
-			stride(beast,home.normalized(),1.9,delta)
+			stride(beast,home.normalized(),2.6,delta)
 		else:
 			roam(beast,at,gap,delta)
 		return
@@ -206,39 +233,49 @@ func step(beast: Beast, at: Vector3, delta: float) -> void:
 	if not beast.wild_engaged:
 		shift(beast,"watch")
 		beast.moving = 0.0
-		face(beast,to_hero,delta*0.62)
+		face(beast,to_hero,delta*0.75)
 		return
 	var path := (beast.wild_known-beast.position).slide(Vector3.UP)
 	var group := rivals(beast,at)
 	if not visible and not hurt and path.length() > 1.4 and group.is_empty():
 		shift(beast,"pursue")
-		stride(beast,path.normalized(),float(WALK[k])*0.88,delta)
+		stride(beast,path.normalized(),float(WALK[k])*0.95,delta)
 		return
 	if gap <= 0.05:
 		beast.moving = 0.0
 		return
 	var forward := to_hero/gap
-	face(beast,forward,delta)
+	var opening_fox := is_opening_fox(beast)
+	face(beast,forward,delta*(1.0 if opening_fox else 1.45))
 	var aligned := -beast.global_basis.z.normalized().dot(forward)
 	var contact_gap: float = combat.player_gap(beast.position,at,gap)
-	var attack_range := float(CONTACT[k])
+	var attack_range := 3.05 if opening_fox else float(CONTACT[k])
 	var clear := line_clear(beast.position,at)
 	var cornered_fox := k == 0 and beast.hp <= Beast.HEALTH[0]*0.43 and contact_gap <= attack_range
-	var angle_ok := k == 4 or aligned > (0.62 if cornered_fox else 0.945)
-	var aware := visible or ((k == 4 or cornered_fox) and gap < 3.1)
+	var min_align := 0.55 if k in [2,4] else (0.62 if cornered_fox else (0.945 if opening_fox else (0.84 if k in [1,5] else 0.78)))
+	var angle_ok := k == 4 or aligned > min_align
+	var aware := visible or ((k == 4 or cornered_fox) and gap < 3.6)
 	var can_commit := aware and clear and angle_ok and beast.cooldown <= 0.0 and slot_open(beast,at,group)
 	if can_commit and not group.is_empty():
-		var volley_lane := k == 0 and gap >= 5.0 and firing_lane(beast,at,group)
-		can_commit = volley_lane or (attack_position(beast,at) and (not ranged(beast) or firing_lane(beast,at,group)))
+		var volley_lane := k in [0,3] and gap >= 4.4 and firing_lane(beast,at,group)
+		can_commit = volley_lane or (attack_position(beast,at) and (not ranged(beast) or contact_gap < 2.35 or firing_lane(beast,at,group)))
 		if k == 4:
-			can_commit = can_commit and aligned > 0.80
-	if can_commit and k == 0 and gap >= 5.0 and host.frontier != null and host.frontier.wild_volley(beast,gap,delta,true):
+			can_commit = can_commit and aligned > 0.65
+	if can_commit and k in [0,3] and not opening_fox and gap >= (4.4 if k == 0 else 5.0) and host.frontier != null and host.frontier.wild_volley(beast,gap,delta,true):
 		shift(beast,"cast")
 		note_commit(beast)
 		return
-	if can_commit and contact_gap <= attack_range and (k not in [1,5] or contact_gap >= 2.0):
+	if can_commit and contact_gap <= attack_range:
+		var aim_at := at
+		if not opening_fox:
+			var lead: Vector3 = host.velocity.slide(Vector3.UP)*(0.15 if k in [1,5] else 0.22)
+			var candidate := Land.grounded(at+lead.limit_length(1.15))
+			if line_clear(beast.position,candidate):
+				aim_at = candidate
+				face(beast,(aim_at-beast.position).slide(Vector3.UP).normalized(),delta*4.0)
+		beast.wild_close_push = not opening_fox and k in [1,5] and contact_gap < 2.35
 		shift(beast,"commit")
-		combat.start_move(beast,at,null,false,true,not group.is_empty())
+		combat.start_move(beast,aim_at,null,false,true,not group.is_empty())
 		note_commit(beast)
 		return
 	if not group.is_empty():
@@ -247,23 +284,26 @@ func step(beast: Beast, at: Vector3, delta: float) -> void:
 	if not visible and path.length() <= 1.4:
 		shift(beast,"search")
 		beast.moving = 0.0
-		face(beast,-beast.global_basis.z.rotated(Vector3.UP,beast.wild_side*0.55),delta*0.55)
+		face(beast,-beast.global_basis.z.rotated(Vector3.UP,beast.wild_side*0.55),delta*0.75)
 		return
 	var tangent := forward.cross(Vector3.UP)*beast.wild_side
 	var desired := forward
-	var speed := float(WALK[k])
+	var speed := 2.55 if opening_fox else float(WALK[k])
 	if not clear or beast.wild_blocked > 0.28:
 		desired = (forward*0.47+tangent).normalized()
-	elif contact_gap < float(BUFFER[k])*0.65 and k in [0,1,5]:
+	elif opening_fox and contact_gap < 1.82:
 		desired = (-forward*0.74+tangent*0.67).normalized()
 		speed *= 0.69
+	elif contact_gap < float(BUFFER[k])*0.65 and k in [1,5]:
+		desired = (-forward*0.74+tangent*0.67).normalized()
+		speed *= 0.85
 	elif contact_gap <= attack_range:
-		if k in [2,4] and aligned > 0.80 and beast.cooldown > 0.0:
-			shift(beast,"brace")
-			beast.moving = 0.0
-			return
-		desired = (tangent+forward*0.17).normalized()
-		speed *= 0.69
+		if opening_fox:
+			desired = (tangent+forward*0.17).normalized()
+			speed *= 0.69
+		else:
+			desired = (tangent*0.86+forward*0.32).normalized()
+			speed *= 0.82
 	shift(beast,"pursue" if contact_gap > attack_range else "flank")
 	stride(beast,desired,speed,delta,false)
 
