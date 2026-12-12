@@ -5,7 +5,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="gallery-assets/teamspark-logo.png">
-    <img src="gallery-assets/teamspark-logo-light-bg.png" alt="TeamSpark" height="86">
+    <img src="gallery-assets/teamspark-logo-light-bg.png" alt="TeamSpark" height="220">
   </picture>
 </p>
 
