@@ -257,7 +257,7 @@ func _ready() -> void:
 	if ladder:
 		get_tree().remove_meta(ENTER_TUTORIAL)
 		fresh = true
-	var show_title := not demo_mode and not practice and not fresh and not get_tree().has_meta(&"page_test")
+	var show_title := not demo_mode and not practice and not fresh and (not get_tree().has_meta(&"page_test") or get_tree().has_meta(&"test_title_flow"))
 	capture_round = int(get_tree().get_meta(CAPTURE_ROUND,0))
 	portrait = "--portrait" in args or "--portrait" in OS.get_cmdline_user_args()
 	if portrait:

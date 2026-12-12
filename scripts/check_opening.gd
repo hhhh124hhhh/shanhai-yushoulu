@@ -17,13 +17,13 @@ func _run() -> void:
 	if filming:
 		await ticks(168)
 	await pick(&"new")
-	await pick(&"create_begin")
+	# New Journey enters directly. Customize uses create_begin.
 	for i in range(650):
 		if is_instance_valid(current_scene) and current_scene.get("opening") != null and not current_scene.paused:
 			break
 		await process_frame
 	game = current_scene
-	if not check(is_instance_valid(game) and game.opening != null and not game.paused,"character creation enters the formal journey"):
+	if not check(is_instance_valid(game) and game.opening != null and not game.paused,"New Journey enters the formal journey"):
 		await report()
 		return
 	if not filming:

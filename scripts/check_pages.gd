@@ -13,6 +13,7 @@ func run_check() -> void:
 		stop("Page check requires a fresh test profile")
 		return
 	set_meta(&"page_test",true)
+	set_meta(&"test_title_flow",true)
 	change_scene_to_file(SCENE)
 	await scene_changed
 	var game := current_scene
