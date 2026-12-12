@@ -3,7 +3,10 @@
 </p>
 
 <p align="center">
-  <img src="gallery-assets/teamspark-logo.png" alt="TeamSpark" height="86">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="gallery-assets/teamspark-logo.png">
+    <img src="gallery-assets/teamspark-logo-light-bg.png" alt="TeamSpark" height="86">
+  </picture>
 </p>
 
 <p align="center">
