@@ -3013,7 +3013,14 @@ func play_sound(key: String, at := Vector3.INF) -> void:
 	voice.bus = &"Foley" if foley else &"Combat"
 	voice.unit_size = 2.6 if foley else 4.6
 	voice.max_distance = 16.0 if foley else 30.0
-	voice.volume_db = -11.0 if key in ["foot", "hoof"] else (-8.0 if foley else -5.0)
+	# Preserve headroom for clustered hits and quiet background loops.
+	voice.volume_db = -8.0 if foley else -5.0
+	match key:
+		"foot": voice.volume_db = -5.0
+		"hoof": voice.volume_db = -3.0
+		"saddle", "vault_land": voice.volume_db = -4.0
+		"staff_hit", "dodge": voice.volume_db = -3.0
+		"chop_tree", "mine_rock", "forge_strike": voice.volume_db = -5.0
 	# Nearby sources keep their authored level when the listener is at the traveler.
 	voice.max_db = voice.volume_db
 	voice.pitch_scale = game_audio.rng.randf_range(0.93, 1.07)

@@ -108,11 +108,11 @@ func sculpt(body: int, hips: int) -> void:
 		[Vector3(0,1.94,-0.86), Vector2(0.08,0.085), skull],
 		[Vector3(0,1.95,-1.06), Vector2(0.42,0.32), skull],
 		[Vector3(0,1.93,-1.34), Vector2(0.36,0.28), skull],
-		[Vector3(0,1.82,-1.57), Vector2(0.22,0.16), skull],
-		[Vector3(0,1.77,-1.88), Vector2(0.12,0.09), skull],
-		[Vector3(0,1.79,-1.98), Vector2(0.065,0.05), skull],
+		[Vector3(0,1.83,-1.57), Vector2(0.22,0.16), skull],
+		[Vector3(0,1.78,-1.84), Vector2(0.12,0.09), skull],
+		[Vector3(0,1.79,-1.91), Vector2(0.065,0.05), skull],
 	], [MANE, CREAM], 24)
-	oval(Vector3(0,1.805,-1.931), Vector3(0.135,0.077,0.097), skull, SOOT)
+	oval(Vector3(0,1.805,-1.889), Vector3(0.107,0.066,0.081), skull, SOOT)
 	for side in [-1.0, 1.0]:
 		loft([
 			[Vector3(side*0.25,2.08,-1.09), Vector2(0.22,0.15), skull],
@@ -128,6 +128,24 @@ func sculpt(body: int, hips: int) -> void:
 		oval(Vector3(side*0.358,2.002,-1.523), Vector3(0.038,0.057,0.075), skull, BRASS)
 		oval(Vector3(side*0.386,2.009,-1.537), Vector3(0.008,0.05,0.025), skull, SOOT)
 		oval(Vector3(side*0.391,2.031,-1.566), Vector3(0.009,0.014,0.014), skull, Color("#fff0cd"))
+		# Brow streak and cheek ruff share the head bone and the existing skin.
+		loft([
+			[Vector3(side*0.155,2.074,-1.445),Vector2(0.012,0.012),skull],
+			[Vector3(side*0.248,2.116,-1.357),Vector2(0.048,0.03),skull],
+			[Vector3(side*0.32,2.117,-1.274),Vector2(0.004,0.006),skull],
+		],[CREAM],10)
+		for i in 2:
+			loft([
+				[Vector3(side*0.22,1.9-i*0.078,-1.46),Vector2(0.042,0.039),skull],
+				[Vector3(side*0.335,1.882-i*0.08,-1.28),Vector2(0.102,0.087),skull],
+				[Vector3(side*(0.55-i*0.042),1.99-i*0.165,-1.05),Vector2(0.005,0.005),skull],
+			],[CREAM],12)
+		# A tapered flame strip along the cheek, in the skinned surface.
+		loft([
+			[Vector3(side*.267,1.93,-1.452),Vector2(.006,.006),skull],
+			[Vector3(side*.395,1.922,-1.294),Vector2(.038,.028),skull],
+			[Vector3(side*.498,1.982,-1.107),Vector2(.003,.003),skull],
+		],[COAT],10)
 		for tuft in range(3):
 			var root := Vector3(side*(0.29+tuft*0.038),1.64+tuft*0.11,-1.03-tuft*0.035)
 			loft([
@@ -164,7 +182,7 @@ func sculpt(body: int, hips: int) -> void:
 			[c, Vector2(0.09,0.075), pair.z],
 			[c+(c-b)*0.17, Vector2(0.037,0.034), pair.z],
 			[c+(c-b)*0.29, Vector2(0.006,0.006), pair.z],
-		], [COAT, MANE, BRASS], 16)
+		], [COAT, MANE, BRASS], 20)
 
 func oval(at: Vector3, size: Vector3, bone: int, color: Color) -> void:
 	var rings := []
@@ -191,7 +209,11 @@ func loft(rings: Array, colors: Array, sides: int, up := Vector3.UP) -> void:
 				tint = tint.lerp(colors[1],smoothstep(0.15,0.76,-sin(angle)+0.06*cos(angle*5.0)))
 			elif colors.size() == 3:
 				tint = tint.lerp(colors[1],smoothstep(0.22,0.72,along))
-				tint = tint.lerp(colors[2],smoothstep(0.69,1.0,along+cos(angle*3.0)*0.026))
+				tint = tint.lerp(colors[2],smoothstep(0.61,0.84,along+cos(angle*3.0)*0.041))
+			if colors.size() == 3 and colors[2] == BRASS:
+				var edge := along+cos(angle*3.0)*0.041
+				tint = tint.lerp(CREAM,smoothstep(0.78,0.96,edge))
+				tint = tint.darkened(0.26*(1.0-smoothstep(0.0,0.082,absf(edge-0.59))))
 			tint.a = smoothstep(0.70,1.0,along) if colors.size() == 3 and colors[2] == BRASS else 0.0
 			shades.append(tint)
 			points.append(ring[0]+across*cos(angle)*ring[1].x+vertical*sin(angle)*ring[1].y)

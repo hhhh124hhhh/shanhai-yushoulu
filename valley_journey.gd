@@ -17,6 +17,7 @@ const APPROACH := Vector3(6,0,-81)
 const STONE_GATE := Vector3(-29,0,-43)
 const STONE_HALF_WIDTH := 2.02
 const STONE_HALF_DEPTH := 0.80
+const TRACE_SIZE := Vector3(0.11,0.17,0.11)
 const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47),Vector3(13,0,-123),Vector3(30,0,-148),Vector3(-12,0,-159),Vector3(-29,0,-187),Vector3(15,0,-201),Vector3(-5,0,-217)]
 const TRACE_NAMES := ["苔上的尾火","石缝余烬","渡泽铃结","鹿角引风","守岩爪痕","岩隙里的玉牒","丹穴赤果","驳的虎纹战痕","怪水鸟羽","旋龟浅滩甲片","建木金叶","白泽无字碑"]
 const TRACE_TEXT := ["焦痕绕开湿苔，停在山茶根下。狐就在前面。","余烬留在背风面。狐一直走这条近路。","旧铃系在泽岸。顺着迷榖的光，就能望见听岚台。","风把祝余压向西边。鹿踏着坡脊上行，蹄印仍朝向风口。","前方的石柱有同样的白痕。守兽曾在这里巡界。","碑背青色矿脉间嵌着一枚玉牒。雾谷的巡山人把回路刻在这里。","赤果只在丹穴火林下成熟。果香引来驳，也引来觊觎者。","独角挑开了仿虎的石靶。驳并非嗜斗，它在练习守护栖地。","鸟首旋龟换下的羽毛贴着水线，指向一处安全浅滩。","甲片上的涟漪仍缓慢转动。玄甲能替同行旅人卸去冲击。","金叶指向树冠更高处。建木年轮记录着每一次结契。","碑上没有文字。白泽等待的不是答案，而是你一路作出的选择。"]
@@ -78,7 +79,7 @@ func build(world: Node3D) -> void:
 		var mark := F.pivot(deck_root,at)
 		F.beam(mark,Vector3(0,0.05,0),Vector3(0,0.20,0),0.53,0.44,STONE,7)
 		F.beam(mark,Vector3(0,0.14,0),Vector3(0.08,0.77,0.06),0.25,0.15,hue.darkened(0.43),5)
-		var mote := glow(mark,Vector3(0,0.89,0),Vector3(0.11,0.17,0.11),hue,1.0)
+		var mote := glow(mark,Vector3(0,0.89,0),TRACE_SIZE,hue,1.0)
 		trace_nodes.append(mote)
 		for n in range(4):
 			var angle := TAU*n/4.0+i
@@ -337,7 +338,11 @@ func look_out(world: Node3D, beast: Node3D, floor_pos: Vector3, delta: float) ->
 
 func update(world: Node3D, from: Vector3, at: Vector3, delta: float) -> void:
 	caption_time = maxf(0.0,caption_time-delta)
+	# Reveal scales the existing wisp, including after a companion or region change.
+	var reveal: bool = world.active == 5 and is_instance_valid(world.companion) and world.player.position.z < -101.0
 	for i in range(trace_nodes.size()):
+		var pulse: float = 1.8+0.25*sin(world.t*4.0+i) if reveal and not trail_notes.has(i) else 1.0
+		trace_nodes[i].scale = TRACE_SIZE*pulse
 		trace_nodes[i].visible = not trail_notes.has(i) and (i != 5 or opened_stone)
 		trace_nodes[i].position.y = 0.89+sin(world.t*2.4+i)*0.15
 	for signpost in signs:

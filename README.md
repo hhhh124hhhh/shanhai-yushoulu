@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Godot-4.7.1-ebc584?style=flat-square&labelColor=142d2d" alt="Godot 4.7.1">
-  <img src="https://img.shields.io/badge/Version-1.0.1-ebc584?style=flat-square&labelColor=142d2d" alt="V1.0.1">
+  <img src="https://img.shields.io/badge/Version-1.0.2-ebc584?style=flat-square&labelColor=142d2d" alt="V1.0.2">
   <img src="https://img.shields.io/badge/Platform-Windows-ebc584?style=flat-square&labelColor=142d2d" alt="Windows">
   <img src="https://img.shields.io/badge/License-Proprietary-ebc584?style=flat-square&labelColor=142d2d" alt="License">
 </p>
@@ -32,7 +32,7 @@
 - **实时战斗：** 结合近战、远程攻击、闪避及伙伴技能，根据不同敌人的特点选择战术。
 - **动态世界：** 通过昼夜、天气、生存状态和资源需求的变化，让探索、成长与战斗相互驱动。
 
-当前版本为 V1.0.1（V1.0 正式发布后的首个补丁）。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
+当前版本为 V1.0.2（场景、镜头、界面与音效优化，修复兽迹光球异常放大）。标题页使用实时 3D 驿火渡场景，正式旅程从营地穿过林间进入赤叶坡。制作、工坊与结契说明见 [制作与结契](WORKSHOP_RITUAL_V093.md)。
 
 ## 团队与创作过程
 

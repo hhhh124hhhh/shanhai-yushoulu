@@ -89,7 +89,7 @@ func label(parent: Control, size: int, color := CREAM) -> Label:
 
 func block(rect: Vector4, offset: Vector4, alignment := Backdrop.LEFT) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",Palette.panel(0.76 if alignment == Backdrop.CENTER else 0.84,19 if alignment == Backdrop.PILL else 13))
+	panel.add_theme_stylebox_override("panel",Palette.panel(0.84 if alignment == Backdrop.CENTER else 0.9,19 if alignment == Backdrop.PILL else 13))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view.add_child(panel)
 	panel.anchor_left = rect.x
@@ -114,9 +114,9 @@ func block(rect: Vector4, offset: Vector4, alignment := Backdrop.LEFT) -> VBoxCo
 func bar(parent: Control, color: Color, width: int) -> ProgressBar:
 	var node := ProgressBar.new()
 	node.show_percentage = false
-	node.custom_minimum_size = Vector2(width,6)
+	node.custom_minimum_size = Vector2(width,9)
 	node.add_theme_stylebox_override("background",style(Color(INK,0.62),Color("#678175",0.65),3))
-	node.add_theme_stylebox_override("fill",style(color,color,3))
+	node.add_theme_stylebox_override("fill",style(color,color.lightened(0.19),4))
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(node)
 	return node
@@ -135,7 +135,7 @@ func build(is_portrait: bool) -> void:
 	lesson_caption.add_child(Palette.emblem(&"book",21))
 	lesson_caption_text = label(lesson_caption,14,GOLD)
 	lesson_caption.hide()
-	goal_display = label(header,19)
+	goal_display = label(header,20,GOLD)
 	goal_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	goal_display.custom_minimum_size.x = 230 if portrait else 212
 	objective = label(view,19)

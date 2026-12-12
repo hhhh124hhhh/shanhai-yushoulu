@@ -17,7 +17,7 @@ const ENTRY_FADE_VIEWS := [
 # Local lift keeps the path and landmark in view without taking over the orbit.
 const ZONES := [
 	[Vector2(2,7),6.0,1.00],
-	[Vector2(Routes.EMBER_GAP.x,Routes.EMBER_GAP.z),7.0,0.85],
+	[Vector2(Routes.EMBER_GAP.x,Routes.EMBER_GAP.z),8.5,1.15],
 	[Vector2(Journey.CAMP.x,Journey.CAMP.z),8.0,0.58],
 	[Vector2(0,-96),6.5,0.68],
 ]
@@ -259,7 +259,12 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var attention := smoothstep(-0.02,0.65,heading.dot(separation.normalized()))
 	var anticipating := (lookout != null or fight and is_instance_valid(world.target)) and attention > 0.12
 	var lead: Vector3 = world.player.steps.velocity.limit_length(5.0)*lerpf(0.07,0.105,ride)
+	# Ease forward only while travelling along the view direction.
+	var forward_speed := maxf(0.0,lead.dot(heading))
+	var travel := smoothstep(0.04,0.51,forward_speed)*(1.0-encounter_mix)
+	lead += heading*travel*lerpf(0.32,0.82,ride)
 	var desired_aim := chest+Vector3.UP*lerpf(0.38,0.17,encounter_mix)+lead*(1.0-encounter_mix*0.55)
+	desired_aim += Vector3.UP*travel*0.18
 	desired_aim += separation.limit_length(7.3)*((0.29 if lookout != null else 0.10)*encounter_mix*attention)
 	if group_tell:
 		# Shift composition within the requested view. Rear threats never steal the orbit.
@@ -278,7 +283,7 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var best := INF
 	var best_angle := shoulder
 	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift+0.78*fox_lift
-	var camera_orbit := orbit*lerpf(1.0,1.27,ride)
+	var camera_orbit := orbit*lerpf(1.0,1.27-0.09*(1.0-encounter_mix),ride)
 	var angles := [shoulder]
 	angles.append_array(ANGLES)
 	var nominal_eye := aim+camera_orbit.rotated(Vector3.UP,world.yaw)+Vector3.UP*lift_amount
@@ -421,6 +426,8 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 				mesh.material_override = entry.original
 			wild_fox_fade.erase(mesh)
 		else:
+			# Keep the flanks visible when one wild tail crosses the traveller.
+			entry.material.set_shader_parameter("rider_focus",Vector4(chest.x,chest.y+0.18,chest.z,1.0))
 			entry.material.set_shader_parameter("camera_cut_depth",cut_depth)
 			entry.material.set_shader_parameter("camera_cut_strength",entry.blend)
 	if wild_cut and delta > 0.0:
@@ -584,6 +591,7 @@ func cut_partner(ally: Node3D, points: PackedVector3Array, chest: Vector3, face:
 		fox_blend = lerpf(fox_blend,1.0 if cut else 0.0,weight(delta,28.0 if cut else 6.0,instant))
 		if fox_blend > 0.009:
 			fox_mesh.material_override = fox_material
+			fox_material.set_shader_parameter("rider_focus",Vector4(chest.x,chest.y+0.18,chest.z,1.0-encounter_mix))
 			fox_material.set_shader_parameter("camera_cut_depth",last_fox_depth)
 			fox_material.set_shader_parameter("camera_cut_strength",fox_blend)
 		else:

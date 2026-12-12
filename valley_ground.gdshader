@@ -63,10 +63,16 @@ void fragment() {
 		float boundary = smoothstep(-82.0, -78.0, p.y);
 		vec3 colors = mix(ALBEDO, vec3(0.39, 0.235, 0.142) * flecks, red_path * boundary * 0.88);
 		colors = mix(colors, vec3(0.335, 0.323, 0.279) * flecks, old_path * boundary * 0.85);
+		// Warm gravel on the fox trail, cool slate on the bell path.
+		float grit = smoothstep(0.60, 0.82, grain) * detail_weight * boundary;
+		colors += grit * (vec3(0.07,0.045,0.023)*red_path + vec3(0.06,0.085,0.09)*old_path);
+		// Broad worn tracks follow the trail edges without a tiled texture.
+		float tread = smoothstep(0.55,0.94,red_path) * (1.0-smoothstep(0.94,1.0,red_path));
+		colors *= 1.0 - 0.18*tread*boundary;
 		float path_coverage = max(max(red_path, old_path), wind);
 		float bank = 1.0 - smoothstep(0.60, 1.28, length((p - vec2(10.0, -33.0)) / vec2(12.0, 9.0)));
 		float drift = smoothstep(0.24, 0.80, texture_noise(p * 0.19) * 0.8 + 0.2 * mottling);
-		vec3 loam = mix(vec3(0.17, 0.265, 0.228), vec3(0.30, 0.345, 0.241), drift) * flecks;
+		vec3 loam = mix(vec3(0.115, 0.242, 0.201), vec3(0.318, 0.382, 0.218), drift) * flecks;
 		loam = mix(loam, vec3(0.24, 0.40, 0.34) * (0.7 + dust * 0.35), bank * 0.65);
 		float exposure = smoothstep(0.12, 0.54, 1.0 - abs(dot(normalize(NORMAL), normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));
 		ROUGHNESS = mix(ROUGHNESS, 0.75, max(exposure, old_path * 0.58));
@@ -74,6 +80,10 @@ void fragment() {
 		loam = mix(loam, mix(vec3(0.28, 0.33, 0.36), vec3(0.43, 0.41, 0.38), grain_band) * flecks, exposure * 0.78);
 		colors = mix(colors, loam, (1.0 - path_coverage) * boundary * 0.84);
 		ALBEDO = mix(colors, vec3(0.31, 0.385, 0.34) * flecks, wind * boundary * 0.83);
+	}
+	if (journey) {
+		float breakup = smoothstep(0.28,0.78,mottling*0.68+dust*0.32);
+		ALBEDO *= mix(vec3(0.82,0.88,0.91),vec3(1.06,1.03,0.96),breakup);
 	}
 	if (season_index == 1) {
 		ALBEDO *= vec3(0.94,1.06,0.91);

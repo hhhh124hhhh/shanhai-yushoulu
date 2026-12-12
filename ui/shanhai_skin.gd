@@ -44,7 +44,7 @@ static func plate(fill: Color, edge: Color, radius: int, padding_x := 0, padding
 static func panel(opacity := 0.86, roundness := 14) -> StyleBoxFlat:
 	var box := plate(Color(INK,opacity),Color(GOLD,0.63),roundness)
 	box.shadow_color = Color(NIGHT,0.22)
-	box.shadow_size = 5
+	box.shadow_size = 8
 	box.shadow_offset = Vector2(0,2)
 	return box
 
@@ -61,7 +61,7 @@ static func theme() -> Theme:
 	base.set_color("font_pressed_color","Button",PAPER)
 	base.set_color("font_disabled_color","Button",Color(MUTED,0.52))
 	base.set_stylebox("normal","Button",plate(Color("#203b38"),Color(GOLD,0.24),8,13,7))
-	base.set_stylebox("hover","Button",plate(Color("#36534b"),Color(GOLD,0.73),8,13,7))
+	base.set_stylebox("hover","Button",plate(Color("#376150"),Color(GOLD,0.94),8,13,7))
 	base.set_stylebox("pressed","Button",plate(Color("#182e2c"),Color(GOLD,0.85),8,13,7))
 	base.set_stylebox("disabled","Button",plate(Color("#1a3030"),Color(GOLD,0.13),8,13,7))
 	base.set_stylebox("focus","Button",plate(Color.TRANSPARENT,JADE,8))
@@ -152,6 +152,8 @@ static func primary(button: Button) -> void:
 		button.add_theme_stylebox_override(state,plate(fill,Color("#ffde9e"),8,13,7))
 	for state in ["font_color","font_hover_color","font_focus_color","font_pressed_color"]:
 		button.add_theme_color_override(state,NIGHT)
+	for state in ["icon_normal_color","icon_focus_color","icon_hover_color","icon_pressed_color"]:
+		button.add_theme_color_override(state,NIGHT)
 	var focus := plate(Color.TRANSPARENT,Color("#fff3cb"),8)
 	focus.set_border_width_all(2)
 	button.add_theme_stylebox_override("focus",focus)
@@ -165,6 +167,9 @@ static func icon(id: StringName) -> Texture2D:
 		&"book": art = '<path d="M3 5q5-2 9 2v13q-4-4-9-2zM21 5q-5-2-9 2v13q4-4 9-2zM6 8l3 1m-3 3 3 1m9-5-3 1m3 3-3 1"/>'
 		&"pin": art = '<path d="M12 22s-6-7-6-13a6 6 0 1 1 12 0c0 6-6 13-6 13z"/><circle cx="12" cy="9" r="2.3"/>'
 		&"seal": art = '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="7"/><path d="m8 12 4-4 4 4-4 4z"/>'
+		&"wood": art = '<path d="m4 15 11-11q6-1 6 6L10 21" fill="#92633e"/><circle cx="7" cy="18" r="4" fill="#dca05d"/><path d="m10 14 8-8M7 18h1"/>'
+		&"stone": art = '<path d="m2 16 5-10 9-2 6 11-6 5H6z" fill="#809ca1" stroke="#bed4dc"/><path d="m7 6 6 7 3-9m-3 9 9 2M13 13l-7 7" stroke="#d5e7eb"/>'
+		&"herb": art = '<path d="M12 20Q0 18 3 6q10 3 9 14M12 16Q9 3 21 2q1 12-9 14" fill="#65ad81" stroke="#b4df9b"/><path d="m11 22 6-14m-6 11-5-8"/>'
 		&"fruit": art = '<path d="M12 8c-3-4-9-1-9 4 0 6 4 9 9 6 4 3 9 0 9-6 0-5-6-8-9-4z" fill="#d87d58" stroke="#efb58b"/><path d="M12 8q0-5 5-6m-5 3Q8 2 7 3"/>'
 		&"traveler": art = '<path d="m2 10 9-7 11 7-11 3z" fill="#efcb86"/><path d="M7 13q0 5 5 6m-7 3c0-3 2-5 5-5m3-4q3 3 8 3m-8 1q3 3 8 4"/>'
 		&"beast": art = '<path d="m3 3 7 5 4 0 7-5-2 12-7 6-7-6z"/><path d="m7 12 2 1m6 0 2-1m-6 5h2"/>'

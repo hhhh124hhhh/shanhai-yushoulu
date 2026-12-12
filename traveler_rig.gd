@@ -60,6 +60,10 @@ func build(upper: Node3D, head: Node3D, arms: Array[Node3D], forearms: Array[Nod
 		ring(Vector3(0,.75,.014),.308,.168,hips,waist,0.12),
 		ring(Vector3(0,.79,.014),.313,.175,hips,waist,0.17),
 	])
+	tube("IndigoBorder",undercoat,Vector3.UP,[
+		ring(Vector3(0,.79,.014),.313,.175,hips,waist,0.17),
+		ring(Vector3(0,.842,.014),.314,.182,hips,waist,0.23),
+	])
 	tube("UnderTunic",undercoat,Vector3.UP,[
 		ring(Vector3(0,.69,.014),.216,.132,hips,waist),
 		ring(Vector3(0,.80,.014),.283,.159,hips,waist,0.18),
@@ -83,6 +87,11 @@ func build(upper: Node3D, head: Node3D, arms: Array[Node3D], forearms: Array[Nod
 			ring(elbow,.084,.087,arm.x,arm.y,0.50),
 			ring(elbow+Vector3.DOWN*.092,.081,.077,arm.x,arm.y,0.87),
 			ring(wrist+Vector3.UP*.043,.064,.067,arm.y,arm.z,0.10),
+		])
+		tube("FoldedCuff"+SIDES[side],undercoat,Vector3.DOWN,[
+			ring(wrist+Vector3.UP*.146,.084,.082,arm.x,arm.y,.95),
+			ring(wrist+Vector3.UP*.099,.078,.078,arm.y,arm.z,.01),
+			ring(wrist+Vector3.UP*.069,.072,.074,arm.y,arm.z,.05),
 		])
 		tube("SleeveBinding"+SIDES[side],hem,Vector3.DOWN,[
 			ring(wrist+Vector3.UP*.070,.073,.074,arm.y,arm.z,0.05),

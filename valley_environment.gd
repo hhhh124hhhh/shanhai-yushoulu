@@ -37,6 +37,10 @@ func build(world: Node3D) -> void:
 		var size: Vector3 = site[1]
 		var at := Land.ground(raw.x,raw.y)
 		# Consume the same random stream for downstream scenery and keep each obstacle center.
+		var ravine := raw.distance_to(Topography.FOX_LANE) < 6.0
+		var obstacle_radius := minf(size.x,size.z)*0.60
+		if ravine:
+			size *= Vector3(0.69,0.58,0.74)
 		var rebuilt := Land.in_art_sample(at)
 		rock(scene,rng,at,size,site[2],not rebuilt)
 		if rebuilt:
@@ -48,7 +52,7 @@ func build(world: Node3D) -> void:
 			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(0.93,0.59,0.87)),at+Vector3.UP*size.y*0.25))
 		else:
 			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(1.03,0.88,1.04)),at+Vector3.UP*size.y*0.41))
-		world.register_obstacle(at,minf(size.x,size.z)*0.60)
+		world.register_obstacle(at,obstacle_radius)
 	sacred_tree(scene,Land.ground(13.8,-40.8),rng)
 	sacred_tree(scene,Land.ground(-31.3,-48.3),rng)
 	waystones(scene,rng)
@@ -75,13 +79,19 @@ func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3
 		angles.append(TAU*i/count+a+rng.randf_range(-0.16,0.16))
 	for i in range(6):
 		var ring := PackedVector3Array()
-		var factor: float = [1.02,0.91,0.88,0.74,0.67,0.35][i]
+		var factor: float = [1.04,0.95,0.79,0.84,0.65,0.36][i]
 		var height: float = [-0.21,0.10,0.31,0.48,0.76,1.0][i]
-		hues.append(tint.lightened(0.16 if i == 3 else i*0.015))
+		var band := tint.lerp(Color("#334758"),0.46).lightened(0.085 if i == 3 else i*0.012)
+		hues.append(band.lerp(Color("#758059"),0.68) if i == 5 else band)
 		for j in range(count):
 			var f := factor*rng.randf_range(0.82,1.12)
 			var point := Vector3(cos(angles[j])*f,height+sin(angles[j]-a)*0.10,sin(angles[j])*f)
-			ring.append((point+Vector3(i*0.038,0,i*-0.021))*size)
+			var local := (point+Vector3(i*0.038,0,i*-0.021))*size
+			if i == 0 and render:
+				local.y = minf(local.y,Land.elevation(at.x+local.x,at.z+local.z)-at.y-0.85)
+				if Vector2(at.x,at.z).distance_to(Topography.FOX_LANE) < 6.0:
+					local.y = minf(local.y,-4.6)
+			ring.append(local)
 		rings.append(ring)
 	if not render:
 		return
@@ -102,7 +112,7 @@ func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3
 	material.albedo_texture = rock_grain()
 	material.uv1_triplanar = true
 	material.uv1_world_triplanar = true
-	material.uv1_scale = Vector3(0.46,0.72,0.46)
+	material.uv1_scale = Vector3(0.31,0.26,0.31)
 	material.roughness = 0.96
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	cliff.material_override = material
@@ -243,7 +253,12 @@ func float_lights(scene: Node3D) -> void:
 	var batch := MultiMesh.new()
 	batch.mesh = mesh
 	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.instance_count = 36
+	batch.use_colors = true
+	batch.instance_count = 48
+	material.vertex_color_use_as_albedo = true
+	material.albedo_color = Color.WHITE
+	for i in batch.instance_count:
+		batch.set_instance_color(i,JADE.lerp(AMBER,0.5+0.5*sin(i*1.75)))
 	pollen.multimesh = batch
 	scene.add_child(pollen)
 
@@ -259,5 +274,5 @@ func update(at: Vector3, time: float) -> void:
 		var spread := float(i%9)/8.0
 		var center := Vector3(13.7,2.1,-40.8)
 		var offset := Vector3(cos(phase+time*0.18)*(1.0+spread*5.2),sin(time*0.90+phase)*0.75+spread*2.8,sin(phase+time*0.21)*(1.0+spread*4.8))
-		var size := 0.49+0.41*sin(time*1.72+phase)
+		var size := 0.51+0.38*sin(time*(1.18+0.48*spread)+phase)
 		pollen.multimesh.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ONE*size),center+offset))

@@ -111,7 +111,11 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	anchor.resized.connect(fit_page)
 	match page:
 		&"title":
-			text(body,"山海驭兽录",58 if portrait else 72,PAPER,true)
+			var title := text(body,"山海驭兽录",54 if portrait else 72,PAPER,true)
+			title.add_theme_color_override("font_shadow_color",Color("#091e24"))
+			title.add_theme_constant_override("shadow_offset_y",4)
+			title.add_theme_constant_override("shadow_outline_size",4)
+			text(body,"踏入青丘雾谷，与异兽结契同行",18,BRASS)
 			divider(body)
 			var saved := bool(data.get("saved",false))
 			if saved:
@@ -209,8 +213,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 			button(body,"返回",&"back",true)
 		&"journal":
 			header(body,"异兽图鉴",String(data.get("progress","")))
-			for entry in data.get("discovered",[]):
-				text(body,String(entry),18,PAPER)
+			show_beast_book(body,data.get("discovered",[]))
 			var traces: Array = data.get("traces",[])
 			if not traces.is_empty():
 				text(body,"兽迹 %d / 12" % traces.size(),16,BRASS)
@@ -293,6 +296,64 @@ func fit_page() -> void:
 		roster_controls.columns = 1 if scroll.custom_minimum_size.x < 400.0 else 2
 	scroll.custom_minimum_size.y = minf(menu_body.get_combined_minimum_size().y,maxf(160.0,available.y-108.0))
 
+const BookSpecies = preload("res://beast.gd")
+const BOOK_IMAGES = [preload("res://assets/codex_beasts/0.png"),preload("res://assets/codex_beasts/1.png"),preload("res://assets/codex_beasts/2.png"),preload("res://assets/codex_beasts/3.png"),preload("res://assets/codex_beasts/4.png"),preload("res://assets/codex_beasts/5.png")]
+
+func show_beast_book(body: VBoxContainer, entries: Array) -> void:
+	var spread := BoxContainer.new()
+	spread.vertical = portrait or view.size.x < 740
+	spread.add_theme_constant_override("separation",16)
+	body.add_child(spread)
+	var index := GridContainer.new()
+	index.columns = 2 if spread.vertical else 1
+	index.custom_minimum_size.x = 160
+	spread.add_child(index)
+	var detail := VBoxContainer.new()
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spread.add_child(detail)
+	var art := TextureRect.new()
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.custom_minimum_size.y = 166 if spread.vertical else 228
+	detail.add_child(art)
+	var heading := text(detail,"",23,BRASS,true)
+	var story := text(detail,"",17,PAPER)
+	story.custom_minimum_size.y = 58
+	var first := -1
+	var group := ButtonGroup.new()
+	for k in mini(6,entries.size()):
+		var known := String(entries[k]).begins_with(BookSpecies.NAMES[k])
+		var tab := Button.new()
+		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tab.text = BookSpecies.NAMES[k] if known else "未发现"
+		tab.disabled = not known
+		tab.icon = BOOK_IMAGES[k] if known else Palette.icon(&"beast")
+		tab.expand_icon = true
+		tab.add_theme_constant_override("icon_max_width",48 if known and not spread.vertical else 20)
+		tab.custom_minimum_size.y = 46
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.toggle_mode = true
+		tab.button_group = group
+		tab.add_theme_stylebox_override("pressed",Palette.plate(Color("#31574b"),BRASS,6,10,6))
+		tab.add_theme_color_override("font_pressed_color",BRASS)
+		index.add_child(tab)
+		if known:
+			var select_entry := func() -> void:
+				art.texture = BOOK_IMAGES[k]
+				heading.text = BookSpecies.NAMES[k]+"   "+BookSpecies.TITLES[k]
+				heading.add_theme_color_override("font_color",BookSpecies.COLORS[k])
+				story.text = BookSpecies.LORE[k]
+			tab.pressed.connect(select_entry)
+			if first < 0:
+				buttons.append(tab)
+				first = k
+				tab.button_pressed = true
+				select_entry.call()
+	if first < 0:
+		art.hide()
+		heading.text = "初入山海"
+		story.text = "靠近野外的异兽，就能在这里查看它的形貌和来历。"
+
 func show_creator(body: VBoxContainer, profile: Dictionary) -> void:
 	profile_values = Life.normalize_profile(profile)
 	var heading := HBoxContainer.new()
@@ -367,9 +428,11 @@ func show_valley_body(body: VBoxContainer, page: StringName, data: Dictionary) -
 			text(body,life.condition(),17,MINT)
 			var stocks := GridContainer.new()
 			stocks.columns = 2
+			stocks.add_theme_constant_override("h_separation",10)
+			stocks.add_theme_constant_override("v_separation",8)
 			body.add_child(stocks)
 			for i in range(Life.MATERIALS.size()):
-				stat_tile(stocks,Life.MATERIALS[i],str(life.inventory[i]),[&"tool",&"seal",&"food",&"fruit"][i])
+				stat_tile(stocks,Life.MATERIALS[i],str(life.inventory[i]),[&"wood",&"stone",&"herb",&"fruit"][i])
 			text(body,"芦纤 %d　松脂 %d　烤莓团 %d" % [habitat.reeds,habitat.resin,life.meals],16,SUBTLE)
 			text(body,"铁矿 %d　木炭 %d　熟铁 %d　铁弹 %d" % [work.ores,work.charcoal,work.iron,work.sharp],16,SUBTLE)
 			if habitat.shale > 0 or habitat.quartz > 0:
@@ -712,6 +775,11 @@ func show_roster(body: VBoxContainer, data: Dictionary) -> void:
 	body.add_child(grid)
 	for species in data.entries.size():
 		button(grid,"%d  %s" % [species+1,data.entries[species]],StringName("roster_%d" % species))
+		if species == data.selected and data.owned:
+			var chosen: Button = buttons.back()
+			chosen.icon = BOOK_IMAGES[species]
+			chosen.expand_icon = true
+			chosen.add_theme_constant_override("icon_max_width",42)
 		if species == data.selected:
 			buttons.back().theme_type_variation = &"SelectedButton"
 		buttons.back().size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -782,16 +850,16 @@ func divider(body: VBoxContainer) -> void:
 
 func stat_tile(parent: Container, caption: String, amount: String, glyph: StringName) -> void:
 	var tile := PanelContainer.new()
-	tile.add_theme_stylebox_override("panel",Palette.plate(Color("#203b38"),Color(BRASS,0.23),8,9,5))
+	tile.add_theme_stylebox_override("panel",Palette.plate(Color("#203e3c"),Color(BRASS,0.38),7,12,8))
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(tile)
 	var line := HBoxContainer.new()
 	tile.add_child(line)
-	line.add_child(Palette.emblem(glyph,20))
-	var title := text(line,caption,15,SUBTLE)
+	line.add_child(Palette.emblem(glyph,26))
+	var title := text(line,caption,17,PAPER)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var value := text(line,amount,19,PAPER)
+	var value := text(line,amount,21,BRASS)
 	value.autowrap_mode = TextServer.AUTOWRAP_OFF
 	value.custom_minimum_size.x = 38
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -811,13 +879,13 @@ func button(body: Container, value: String, key: StringName, primary := false) -
 	var control := Button.new()
 	control.text = value
 	control.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	control.custom_minimum_size.y = 39 if portrait else 36
+	control.custom_minimum_size.y = 48 if current == &"title" else (39 if portrait else 36)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	control.add_theme_font_size_override("font_size",16 if portrait else 17)
+	control.add_theme_font_size_override("font_size",20 if current == &"title" else (16 if portrait else 17))
 	control.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	control.tooltip_text = value
 	var glyph: StringName = {
-		&"continue":&"pin",&"new":&"traveler",&"tutorial":&"book",&"practice":&"sword",&"guide":&"book",
+		&"customize":&"traveler",&"quit":&"back",&"continue":&"pin",&"new":&"traveler",&"tutorial":&"book",&"practice":&"sword",&"guide":&"book",
 		&"settings":&"gear",&"life":&"bag",&"equipment":&"sword",&"craft":&"tool",&"construction":&"camp",
 		&"workshop":&"tool",&"roster":&"beast",&"journal":&"book",&"trail":&"pin",&"resume":&"back",&"back":&"back"
 	}.get(key,&"")
@@ -829,6 +897,11 @@ func button(body: Container, value: String, key: StringName, primary := false) -
 		Palette.primary(control)
 	elif key in [&"resume",&"back",&"create_cancel",&"title"]:
 		control.theme_type_variation = &"QuietButton"
+	if current == &"title":
+		control.mouse_entered.connect(func() -> void:
+			control.create_tween().tween_property(control,"self_modulate",Color(1.13,1.10,1.04),0.12))
+		control.mouse_exited.connect(func() -> void:
+			control.create_tween().tween_property(control,"self_modulate",Color.WHITE,0.14))
 	control.pressed.connect(func() -> void: action_requested.emit(key))
 	body.add_child(control)
 	buttons.append(control)

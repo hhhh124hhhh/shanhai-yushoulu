@@ -116,10 +116,6 @@ func update(world: Node3D, delta: float) -> void:
 		lake_charge = 0.0
 	reveal_clock = maxf(0.0,reveal_clock-delta)
 	update_trial(world,delta)
-	if world.active == 5 and is_instance_valid(world.companion):
-		for i in range(world.journey.trace_nodes.size()):
-			if not world.journey.trail_notes.has(i):
-				world.journey.trace_nodes[i].scale = Vector3.ONE*(1.8+0.25*sin(world.t*4.0+i))
 	if world.active == 5 and is_instance_valid(world.companion) and reveal_clock <= 0.0:
 		reveal_clock = 18.0
 		world.playtest.emit("partner_passive",{"species":5,"effect":"trace_reveal"})

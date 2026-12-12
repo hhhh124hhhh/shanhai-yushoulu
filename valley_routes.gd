@@ -20,6 +20,9 @@ static func build(world: Node3D) -> void:
 		var post := L.grounded(EMBER_GAP+Vector3(side*1.30,0,0))
 		F.beam(world,post,post+Vector3.UP*1.42,0.19,0.14,Color("#7c4538"))
 		F.oval(world,post+Vector3.UP*1.54,Vector3(0.22,0.27,0.22),Color("#f6ae59"))
+		for h in [1.31,1.77]:
+			F.beam(world,post+Vector3.UP*(h-0.04),post+Vector3.UP*(h+0.04),0.23,0.19,Color("#48353a"),8)
+		F.beam(world,post+Vector3.UP*1.81,post+Vector3.UP*1.97,0.29,0.055,Color("#40545a"),8)
 		var lantern := OmniLight3D.new()
 		lantern.position = post+Vector3.UP*1.64
 		lantern.light_color = Color("#ff945b")

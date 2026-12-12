@@ -12,7 +12,7 @@ const HOLDS := {"boss": 5.0, "battle": 3.6, "danger": 2.5}
 const INTENSITY := {"danger": 1, "battle": 2, "boss": 3}
 const INTERMITTENT := ["valley", "heights", "night", "rain", "camp", "workshop"]
 const GAPS := {"valley": 25.0, "heights": 20.0, "night": 32.0, "rain": 31.0, "camp": 18.0, "workshop": 30.0}
-const BED_DB := {"wind": -23.0, "rain": -18.0, "water": -18.0, "night": -23.0}
+const BED_DB := {"wind": -22.0, "rain": -18.0, "water": -16.0, "night": -21.0}
 const BED_LAYERS := ["wind", "rain", "water", "night"]
 const BIRD_FILES := ["bird_1", "bird_2", "bird_3"]
 const TRACKS := {
@@ -213,6 +213,8 @@ func play_call(key: String, point: Vector3) -> void:
 		return
 	for call in calls:
 		if not call.playing:
+			call.volume_db = -9.0 if key == "beast" else -13.0
+			call.max_db = call.volume_db
 			call.global_position = point
 			call.stream = stream
 			call.pitch_scale = rng.randf_range(0.91, 1.09)

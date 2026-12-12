@@ -39,7 +39,9 @@ func tick() -> void:
 	gathered = gathered or (int(host.life.inventory[0]) >= 2 and int(host.life.inventory[1]) >= 1)
 	var fox := first_fox()
 	if is_instance_valid(fox):
-		met = met or at.distance_squared_to(fox.position) < 64.0
+		if not met and at.distance_squared_to(fox.position) < 64.0:
+			met = true
+			host.game_audio.play_call("beast",fox.position)
 		# A wounded fox can recover on reload. Keep the hint tied to its live state.
 		weakened = fox.hp <= Beast.HEALTH[0]*0.43
 	rode = rode or host.mounted

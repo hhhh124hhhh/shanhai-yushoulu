@@ -48,6 +48,8 @@ var face_mesh: MeshInstance3D
 var hair_mesh: MeshInstance3D
 var hanging_hair: Array[MeshInstance3D] = []
 var hat: Node3D
+var face_detail: Node3D
+var side_locks: Array[MeshInstance3D] = []
 var eyes: Array[MeshInstance3D] = []
 var cloak: MeshInstance3D
 var eyes_base: Array[Vector3] = []
@@ -71,6 +73,16 @@ func build() -> void:
 	head_control = F.pivot(upper,Vector3(0,1.50,0))
 	face_mesh = F.oval(head_control,Vector3(0,0.15,-0.03),Vector3(0.172,0.216,0.158),face)
 	hair_mesh = F.oval(head_control,Vector3(0,0.28,0.03),Vector3(0.184,0.156,0.169),ink)
+	face_detail = F.pivot(head_control,face_mesh.position)
+	# Feature positions follow the face shape, without scaling the iris twice.
+	for sign_x: float in [-1.0,1.0]:
+		var brow := F.oval(face_detail,Vector3(sign_x*.064,.057,-.139),Vector3(.036,.007,.008),ink)
+		brow.rotation.y = -sign_x*.38
+		brow.rotation.z = sign_x*.13
+		var fringe := F.oval(head_control,Vector3(sign_x*.143,.205,-.094),Vector3(.033,.093,.043),ink)
+		fringe.rotation.z = sign_x*.20
+		side_locks.append(fringe)
+	F.arc(face_detail,[Vector3(-.028,-.048,-.152),Vector3(0,-.054,-.155),Vector3(.028,-.048,-.152)],.0055,Color("#873f38"))
 	for side: float in [-1.0,1.0]:
 		var lock := F.oval(head_control,Vector3(side*.139,.182,.058),Vector3(.060,.155,.089),ink)
 		lock.rotation.z = side*-.19
@@ -80,24 +92,37 @@ func build() -> void:
 	cloak = F.oval(upper,Vector3(0,1.06,0.25),Vector3(0.35,0.48,0.10),Color("#736247"))
 	cloak.hide()
 	for side in [-1.0,1.0]:
-		var eye := F.oval(head_control,Vector3(side*0.066,0.169,-0.172),Vector3(0.024,0.009,0.012),ink)
+		var eye := F.oval(head_control,Vector3(side*0.066,0.169,-0.172),Vector3(0.019,0.022,0.012),ink)
+		F.oval(eye,Vector3(-.26,.29,-.86),Vector3(.25,.23,.23),Color("#fff5e4"))
 		eye.hide()
 		eyes.append(eye)
 		eyes_base.append(eye.scale)
-	F.beam(hat,Vector3(0,0.278,0),Vector3(0,0.455,0),0.367,0.12,Color("#bc8961"),16)
-	F.beam(hat,Vector3(0,0.258,0),Vector3(0,0.286,0),0.391,0.367,silk,16)
+	F.beam(hat,Vector3(0,0.278,0),Vector3(0,0.455,0),0.367,0.12,Color("#b77c46"),32)
+	F.beam(hat,Vector3(0,0.258,0),Vector3(0,0.286,0),0.391,0.367,silk,32)
+	F.beam(hat,Vector3(0,0.413,0),Vector3(0,0.45,0),0.186,0.132,ink,32)
+	F.beam(hat,Vector3(0,0.45,0),Vector3(0,0.465,0),0.135,0.113,silk,32)
+	F.oval(hat,Vector3(0,0.467,0),Vector3(0.043,0.028,0.043),red)
 	for row in range(4):
 		var radius := 0.353-row*0.051
 		var y := 0.292+row*0.035
 		var weave: Array[Vector3] = []
-		for k in range(17):
-			var a := TAU*k/16
+		for k in range(33):
+			var a := TAU*k/32
 			weave.append(Vector3(sin(a)*radius,y,cos(a)*radius))
 		F.arc(hat,weave,0.0065,Color("#80563e"))
+	# Cross collar and a narrow edge on the sash.
+	F.arc(upper,[Vector3(-.14,1.425,-.135),Vector3(.012,1.316,-.174),Vector3(.114,1.219,-.165),Vector3(.139,1.045,-.139)],.022,ink)
+	F.arc(upper,[Vector3(.14,1.431,-.135),Vector3(.037,1.345,-.173),Vector3(-.129,1.179,-.161),Vector3(-.158,1.035,-.133)],.018,silk)
 	F.oval(upper,Vector3(0,1.452,0),Vector3(0.177,0.084,0.141),red)
 	scarf = F.pivot(upper,Vector3(0.118,1.47,0.119))
 	F.arc(scarf,[Vector3.ZERO,Vector3(0.065,-0.085,0.245),Vector3(0.118,-0.14,0.42),Vector3(0.143,-0.21,0.57)],0.073,red)
+	F.arc(scarf,[Vector3.ZERO,Vector3(0.016,-0.125,0.18),Vector3(-0.025,-0.207,0.29),Vector3(-0.08,-0.24,0.415)],0.049,red.darkened(0.17))
 	F.oval(upper,Vector3(0.01,1.18,0.185),Vector3(0.181,0.211,0.098),Color("#906046"))
+	# Fold-over flap, binding and jade clasp on the travel pouch.
+	F.oval(upper,Vector3(0.01,1.245,0.23),Vector3(0.186,0.108,0.076),Color("#633c2e"))
+	F.arc(upper,[Vector3(-0.144,1.22,0.264),Vector3(0.01,1.149,0.292),Vector3(0.164,1.22,0.264)],0.011,silk)
+	F.oval(upper,Vector3(0.01,1.173,0.304),Vector3(0.048,0.054,0.014),silk)
+	F.oval(upper,Vector3(0.01,1.173,0.318),Vector3(0.032,0.037,0.011),Color("#257769"))
 	staff = F.pivot(upper,Vector3(0.0,1.2,0.24))
 	F.beam(staff,Vector3.DOWN*0.42,Vector3.UP*STAFF_LENGTH,0.036,0.044,Color("#ad7d54"))
 	F.beam(staff,Vector3.DOWN*0.30,Vector3.UP*0.105,0.044,0.041,Color("#594b3a"),12)
@@ -178,6 +203,10 @@ func customize(profile: Dictionary, equipped: bool, reinforced: bool, warm: bool
 	var height: float = [1.0,1.085,.945][profile.body]+float(profile.get("stature",0.0))*.075
 	upper.scale = Vector3(width,height,1.0)
 	face_mesh.scale = Appearance.face_scale(profile.face)
+	face_detail.scale = face_mesh.scale / Vector3(.172,.216,.158)
+	for fringe in side_locks:
+		fringe.visible = profile.hair == 0 or profile.hair == 3
+		paint(fringe,hair)
 	hair_mesh.scale = Appearance.hair_scale(profile.hair)
 	hair_mesh.position.y = .32 if profile.hair == 1 else .28
 	hair_mesh.position.z = .03
@@ -195,7 +224,7 @@ func customize(profile: Dictionary, equipped: bool, reinforced: bool, warm: bool
 		eyes[i].show()
 		eyes[i].scale.y = eyes_base[i].y*[1.0,1.85,.85,.72][profile.eyes]
 		eyes[i].rotation.z = (-.30 if i == 0 else .30) if profile.eyes == 2 else 0.0
-		eyes[i].position.z = -.172
+		eyes[i].position = face_mesh.position + Vector3(-.066 if i == 0 else .066,.019,-.145)*face_detail.scale
 		paint(eyes[i],eyes_color)
 	rig.coat.albedo_color = coat.lightened(0.09)
 	rig.skin_tone.albedo_color = skin

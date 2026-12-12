@@ -108,8 +108,8 @@ func build(species: int, companion := false) -> void:
 		return
 	# The stone beast used to be lilac, which read as a plush toy instead of the
 	# duel boss. Basalt body, raw-stone underside, cinnabar accents.
-	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#343a3e"),Color("#d7d1bd"),Color("#315c58"),Color("#e1d5ac")][kind]
-	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#a89684"),Color("#f5e7cd"),Color("#85b9a0"),Color("#fff1c9")][kind]
+	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#343a3e"),Color("#a59a87"),Color("#315c58"),Color("#d6c48e")][kind]
+	var pale: Color = [Color("#ffdfaf"),Color("#e4ffe5"),Color("#a89684"),Color("#efe1c5"),Color("#85b9a0"),Color("#fff1c9")][kind]
 	var dark: Color = [Color("#4a2632"),Color("#234350"),Color("#20242a"),Color("#252c36"),Color("#173b3c"),Color("#65533c")][kind]
 	var gold: Color = COLORS[kind]
 	if kind == 2 and owned:
@@ -134,22 +134,35 @@ func build(species: int, companion := false) -> void:
 	for side in [-1.0,1.0]:
 		F.oval(head, Vector3(0.43*side*slim,-0.13,-0.36), Vector3(0.15*slim,0.18,0.29), pale)
 		F.oval(head, Vector3(0.40*side,0.10,-0.46), Vector3(0.15,0.105,0.12), dark)
+		# Angled brows give the guardian and deer different expressions at a distance.
+		var brow := F.oval(head,Vector3(0.36*side*slim,0.205,-0.445),Vector3(0.143,0.033,0.047),gold if kind in [2,5] else pale)
+		brow.rotation.y = -side*0.56
+		brow.rotation.z = side*(0.41 if kind == 2 else 0.13)
 		F.oval(head, Vector3(0.45*side,0.113,-0.52), Vector3(0.067,0.072,0.063), gold)
-		F.oval(head, Vector3(0.46*side,0.133,-0.555), Vector3(0.026,0.03,0.023), Color.WHITE)
+		F.oval(head, Vector3(0.479*side,0.108,-0.566),Vector3(0.032,0.052,0.034),Color("#161927"))
+		F.oval(head, Vector3(0.478*side,0.139,-0.594), Vector3(0.018,0.018,0.017), Color.WHITE)
 		var ear := F.oval(head, Vector3(side*0.41,0.43,0.05), Vector3(0.14,0.38 if kind == 0 else 0.22,0.13), dark)
 		ear.rotation.z = -side*0.47
 		F.oval(head, Vector3(side*0.46,0.47,-0.053), Vector3(0.07,0.17,0.046), pale).rotation.z = -side*0.47
 		if kind == 1:
+			# Leaf-shaped ears and a tapered tine beyond the existing antler branches.
+			F.oval(head,Vector3(side*.571,.375,.082),Vector3(.105,.34,.113),fur).rotation.z = -side*1.02
 			for offset in [0.0,0.29]:
 				var base := Vector3(side*(0.21+offset*0.5),0.23,offset)
 				F.arc(head,[base,base+Vector3(side*0.18,0.38,0.11),base+Vector3(side*0.35,0.72,0.22),base+Vector3(side*0.33,1.11,0.28)],0.092,gold)
 				F.arc(head,[base+Vector3(side*0.21,0.42,0.12),base+Vector3(side*0.51,0.59,0.04),base+Vector3(side*0.58,0.82,-0.11)],0.059,pale)
+				F.beam(head,base+Vector3(side*.33,1.11,.28),base+Vector3(side*.26,1.34,.37),.052,.004,gold,9)
+		if kind == 3:
+			for strand in range(3):
+				F.oval(head,Vector3(side*.18,.32-strand*.17,.30+strand*.108),Vector3(.105,.26,.29),Color("#833f30")).rotation.x = -.7
+		if kind == 4:
+			F.oval(head,Vector3(side*.39,.22,-.295),Vector3(.217,.081,.207),dark).rotation.z = side*.23
 		for rear in [-1.0,1.0]:
 			var leg := F.pivot(rig, Vector3(0.37*side,tall-0.10,rear*0.60))
 			var length := tall-0.18
 			F.oval(leg, Vector3(0,-length*0.29,0), Vector3(0.22,0.41,0.25),fur)
 			var knee := F.pivot(leg,Vector3(0,-length*0.42,0.10))
-			F.beam(knee,Vector3(0,-length*0.45,-0.04),Vector3.ZERO,0.10,0.16,dark)
+			F.beam(knee,Vector3(0,-length*0.57,-0.13),Vector3.ZERO,0.094,0.153,dark,12)
 			F.oval(knee,Vector3(0,-length*0.58,-0.16),Vector3(0.15,0.12,0.23),dark)
 			foot_neutral.append(leg.position+Vector3(0,-leg.position.y+0.105,-0.055))
 			knees.append(knee)
@@ -161,20 +174,36 @@ func build(species: int, companion := false) -> void:
 		# A narrower horn raked forward keeps the single-horn silhouette.
 		F.arc(head,[Vector3(0,0.24,-0.50),Vector3(0,0.57,-0.72),Vector3(0,0.84,-0.90)],0.10,gold)
 	elif kind == 3:
-		F.arc(head,[Vector3(0,0.24,-0.46),Vector3(0,0.54,-0.61),Vector3(0,0.79,-0.72)],0.16,gold)
+		F.beam(head,Vector3(0,.24,-.46),Vector3(0,.55,-.64),.154,.088,dark,10)
+		F.beam(head,Vector3(0,.55,-.64),Vector3(0,.92,-.88),.09,.005,gold,10)
 	elif kind == 5:
-		F.arc(head,[Vector3(0,0.25,-0.46),Vector3(0,0.63,-0.48),Vector3(0,0.97,-0.23)],0.21,gold)
+		F.arc(head,[Vector3(0,0.25,-0.46),Vector3(0,0.57,-0.48),Vector3(0,0.76,-0.23)],0.15,gold)
 	if kind in [2,3,5]:
+		# Tapered dorsal plates, a swept mane and a layered ruff, respectively.
 		for i in range(5):
-			F.arc(rig,[Vector3(0,tall+0.40,-0.5+i*0.28),Vector3(0,tall+0.78,-0.34+i*0.28),Vector3(0,tall+0.94,-0.09+i*0.28)],0.19,pale)
+			var base_z := -0.55+i*0.27
+			if kind == 2:
+				F.beam(rig,Vector3(0,tall+0.37,base_z),Vector3(0,tall+1.04-i*0.085,base_z+0.31),0.214,0.038,pale,5)
+			elif kind == 3:
+				F.oval(rig,Vector3(0,tall+0.80-i*0.071,base_z-0.04),Vector3(0.145,0.42-i*0.044,0.15),dark).rotation.x = 0.86
+			else:
+				F.oval(rig,Vector3(0,tall+0.69-i*0.035,base_z),Vector3(0.222,0.38,0.218),pale).rotation.x = 0.92
+		if kind == 5:
+			for side in [-1.0,1.0]:
+				for i in 3:
+					F.oval(head,Vector3(side*(0.47+0.045*i),0.09-0.18*i,-0.04),Vector3(0.156,0.18,0.43),pale).rotation.z = -side*0.5
+
 	if kind == 4:
-		F.oval(rig,Vector3(0,tall+0.28,0.16),Vector3(0.92,0.40,1.16),dark)
+		F.oval(rig,Vector3(0,tall+0.19,0.16),Vector3(0.98,0.16,1.21),gold.darkened(0.32))
+		F.oval(rig,Vector3(0,tall+0.28,0.16),Vector3(0.96,0.49,1.16),dark)
 		for i in range(7):
 			var a := TAU*i/7.0
-			F.oval(rig,Vector3(cos(a)*0.48,tall+0.57,sin(a)*0.57+0.12),Vector3(0.28,0.08,0.31),gold.darkened(0.25))
+			F.oval(rig,Vector3(cos(a)*0.48,tall+0.655,sin(a)*0.57+0.12),Vector3(0.28,0.08,0.31),gold.darkened(0.25))
 	if kind == 5:
 		for side in [-1.0,1.0]:
 			F.arc(head,[Vector3(side*0.3,0.2,0),Vector3(side*0.65,0.75,0.1),Vector3(side*0.82,1.2,0.3)],0.12,gold)
+			F.beam(head,Vector3(side*0.82,1.2,0.3),Vector3(side*0.71,1.43,0.44),0.061,0.006,gold,10)
+			F.arc(head,[Vector3(side*0.2,-0.20,-0.68),Vector3(side*0.51,-0.31,-0.72),Vector3(side*0.78,-0.27,-0.6),Vector3(side*0.93,-0.09,-0.33)],0.038,pale)
 	var tail_count: int = [9,1,5,1,1,3][kind]
 	for i in range(tail_count):
 		var spread := i-(tail_count-1)*0.5
@@ -182,6 +211,8 @@ func build(species: int, companion := false) -> void:
 		tail.rotation.y = -spread*0.18
 		var length: float = [2.45,0.78,1.94,1.45,1.05,2.1][kind]-absf(spread)*0.13
 		var lift := 0.65+0.20*(1+cos(i*1.8))
+		if kind == 4:
+			lift = -0.41
 		if kind == 2:
 			tail.rotation.y = -spread*0.115
 			lift = 0.26+0.27*(1.0-absf(spread)*0.32)
