@@ -1327,6 +1327,16 @@ func update_wild(delta: float, floor_pos: Vector3) -> void:
 				imminent_threat = beast
 		update_beast_pose(beast,delta)
 
+func unarmed_hint() -> String:
+	if mounted:
+		return "F 伙伴技 · R 下鞍"
+	var cost: Array = Life.RECIPES["staff"].cost
+	var wood := mini(int(life.inventory[0]),cost[0])
+	var stone := mini(int(life.inventory[1]),cost[1])
+	if wood == cost[0] and stone == cost[1]:
+		return "I 打开行囊 · 制作行木杖"
+	return "C 采集 · 枝木%d/%d 砾石%d/%d" % [wood,cost[0],stone,cost[1]]
+
 func strike() -> void:
 	if hero_recovery > 0.0:
 		return
@@ -1339,11 +1349,8 @@ func strike() -> void:
 			tactics.shoot()
 			return
 		tactics.stop_guard()
-		if not life.gear.has("staff"):
-			notify("用 F 发动骑乘伙伴技，或下鞍后用藤索。" if mounted else "空手 · C 采集，I 制作行木杖或藤索。")
-			return
-	if life != null and not mounted and not life.gear.has("staff"):
-		notify("空手 · C 采集枝木和砾石，I 打开行囊制杖。")
+	if life != null and not life.gear.has("staff") and (not mounted or tactics != null):
+		notify("空手 · "+unarmed_hint())
 		return
 	combat.start_staff(not demo_mode,Input.is_physical_key_pressed(KEY_SHIFT))
 
@@ -2071,7 +2078,9 @@ func update_hud(delta := 0.0) -> void:
 		var focus_beast := combat_focus if combat_priority else target
 		focus_beast.hp_bar_hold = maxf(focus_beast.hp_bar_hold, 0.35)
 		var ratio: float = focus_beast.hp/Beast.HEALTH[focus_beast.kind]
-		var hint := "J 投石 · B 换行杖" if tactics != null and tactics.weapon == "sling" and not mounted else "J 杖击 · Shift＋J 重击"
+		var sling_ready := tactics != null and tactics.weapon == "sling" and not mounted
+		var has_staff := life == null or life.gear.has("staff")
+		var hint := "J 杖击 · Shift＋J 重击"
 		var title: String = Beast.NAMES[focus_beast.kind]
 		if focus_beast.ember_mark > 0.0:
 			hint = "J  杖击引爆余烬"
@@ -2087,12 +2096,20 @@ func update_hud(delta := 0.0) -> void:
 				hint = combat.WildEcology.CUES[focus_beast.kind]
 			elif focus_beast.wild_intent == "watch" and focus_beast.wild_notice > 0.1:
 				hint = "受到注视 · 放慢脚步或绕开"
-		if verb == &"bond":
+		# Keep danger cues and actionable bonding ahead of equipment guidance.
+		var incoming: bool = focus_beast.windup > 0.0 or (frontier != null and frontier.casts.has(focus_beast.id))
+		if not incoming:
+			if sling_ready:
+				hint = "J 投石 · B 换行杖" if has_staff else "J 投石"
+			elif not has_staff:
+				title = Beast.NAMES[focus_beast.kind]+" · 你正空手"
+				hint = unarmed_hint()
+		if verb == &"bond" and not incoming:
 			if focus.problem.is_empty():
 				hint = "E 结契 · %s %d%%" % ["青玉" if use_jade_seal else "木纹",roundi(ContractRitual.chance(self,focus_beast,use_jade_seal)*100.0)]
-			elif ratio <= 0.43 and focus_beast.windup <= 0.0 and focus_beast.id != 8:
+			elif (has_staff or sling_ready) and ratio <= 0.43 and focus_beast.id != 8:
 				hint = focus.problem
-		hud.show_target(title,hint,ratio,focus_beast.windup > 0.0 and verb != &"bond")
+		hud.show_target(title,hint,ratio,incoming)
 	else:
 		hud.show_target("","",-1)
 	if habitat != null:
