@@ -1,5 +1,6 @@
 extends RefCounted
 
+const THEME: Theme = preload("res://assets/ui/shanhai_theme.tres")
 const PAPER := Color("#fff0d7")
 const GOLD := Color("#ebc584")
 const MUTED := Color("#c0cec1")
@@ -41,17 +42,18 @@ static func plate(fill: Color, edge: Color, radius: int, padding_x := 0, padding
 	box.content_margin_bottom = padding_y
 	return box
 
-static func panel(opacity := 0.86, roundness := 14) -> StyleBoxFlat:
-	var box := plate(Color(INK,opacity),Color(GOLD,0.63),roundness)
-	box.shadow_color = Color(NIGHT,0.22)
-	box.shadow_size = 8
-	box.shadow_offset = Vector2(0,2)
+static func panel(padding_x := 0, padding_y := 0) -> StyleBoxFlat:
+	var box := THEME.get_stylebox("panel","PanelContainer").duplicate() as StyleBoxFlat
+	box.content_margin_left = padding_x
+	box.content_margin_right = padding_x
+	box.content_margin_top = padding_y
+	box.content_margin_bottom = padding_y
 	return box
 
 static func theme() -> Theme:
 	if interface_theme != null:
 		return interface_theme
-	var base := Theme.new()
+	var base := THEME.duplicate() as Theme
 	base.default_font = font()
 	base.default_font_size = 17
 	base.set_color("font_color","Label",PAPER)
@@ -60,21 +62,12 @@ static func theme() -> Theme:
 	base.set_color("font_focus_color","Button",PAPER)
 	base.set_color("font_pressed_color","Button",PAPER)
 	base.set_color("font_disabled_color","Button",Color(MUTED,0.52))
-	base.set_stylebox("normal","Button",plate(Color("#203b38"),Color(GOLD,0.24),8,13,7))
-	base.set_stylebox("hover","Button",plate(Color("#376150"),Color(GOLD,0.94),8,13,7))
-	base.set_stylebox("pressed","Button",plate(Color("#182e2c"),Color(GOLD,0.85),8,13,7))
-	base.set_stylebox("disabled","Button",plate(Color("#1a3030"),Color(GOLD,0.13),8,13,7))
-	base.set_stylebox("focus","Button",plate(Color.TRANSPARENT,JADE,8))
-	base.set_stylebox("hover_pressed","Button",plate(Color("#29443e"),Color(GOLD,0.85),8,13,7))
 	base.set_type_variation("SelectedButton","Button")
-	base.set_stylebox("normal","SelectedButton",plate(Color("#2b4940"),GOLD,8,13,7))
+	base.set_stylebox("normal","SelectedButton",plate(Color("#2b4940"),GOLD,6,13,7))
 	base.set_color("font_color","SelectedButton",GOLD)
 	base.set_type_variation("QuietButton","Button")
-	base.set_stylebox("normal","QuietButton",plate(Color(NIGHT,0.43),Color(GOLD,0.20),8,13,7))
+	base.set_stylebox("normal","QuietButton",plate(Color(NIGHT,0.43),Color(GOLD,0.20),6,13,7))
 	base.set_color("font_color","QuietButton",MUTED)
-	base.set_stylebox("normal","LineEdit",plate(NIGHT,Color(GOLD,0.40),7,9,5))
-	base.set_stylebox("read_only","LineEdit",plate(Color("#1a3030"),Color(GOLD,0.16),7,9,5))
-	base.set_stylebox("focus","LineEdit",plate(Color.TRANSPARENT,JADE,7))
 	base.set_color("font_color","LineEdit",PAPER)
 	base.set_color("font_uneditable_color","LineEdit",MUTED)
 	base.set_color("font_placeholder_color","LineEdit",MUTED)
@@ -84,8 +77,6 @@ static func theme() -> Theme:
 	base.set_icon("arrow","OptionButton",control_icon("arrow",GOLD))
 	base.set_constant("modulate_arrow","OptionButton",1)
 	base.set_constant("arrow_margin","OptionButton",12)
-	base.set_stylebox("panel","PopupMenu",plate(NIGHT,Color(GOLD,0.68),8,5,5))
-	base.set_stylebox("hover","PopupMenu",plate(Color("#36534b"),Color(GOLD,0.57),5,6,3))
 	base.set_color("font_color","PopupMenu",PAPER)
 	base.set_color("font_hover_color","PopupMenu",GOLD)
 	base.set_color("font_disabled_color","PopupMenu",Color(MUTED,0.52))
@@ -104,7 +95,6 @@ static func theme() -> Theme:
 		base.set_icon("grabber",kind,control_icon("handle",GOLD))
 		base.set_icon("grabber_highlight",kind,control_icon("handle",PAPER))
 		base.set_icon("grabber_disabled",kind,control_icon("handle",Color(MUTED,0.50)))
-	base.set_stylebox("panel","TooltipPanel",plate(NIGHT,Color(GOLD,0.67),7,11,7))
 	base.set_color("font_color","TooltipLabel",PAPER)
 	base.set_font_size("font_size","TooltipLabel",15)
 	base.set_stylebox("background","ProgressBar",plate(NIGHT,Color(GOLD,0.32),5,3,3))
@@ -149,12 +139,12 @@ static func control_icon(id: String, color: Color) -> Texture2D:
 static func primary(button: Button) -> void:
 	for state in ["normal","hover","pressed","hover_pressed"]:
 		var fill: Color = {"normal":Color("#e0b775"),"hover":Color("#f6d397"),"pressed":Color("#bf975c"),"hover_pressed":Color("#cba36a")}[state]
-		button.add_theme_stylebox_override(state,plate(fill,Color("#ffde9e"),8,13,7))
+		button.add_theme_stylebox_override(state,plate(fill,Color("#ffde9e"),6,13,7))
 	for state in ["font_color","font_hover_color","font_focus_color","font_pressed_color"]:
 		button.add_theme_color_override(state,NIGHT)
 	for state in ["icon_normal_color","icon_focus_color","icon_hover_color","icon_pressed_color"]:
 		button.add_theme_color_override(state,NIGHT)
-	var focus := plate(Color.TRANSPARENT,Color("#fff3cb"),8)
+	var focus := plate(Color.TRANSPARENT,Color("#fff3cb"),6)
 	focus.set_border_width_all(2)
 	button.add_theme_stylebox_override("focus",focus)
 
@@ -164,6 +154,7 @@ static func icon(id: StringName) -> Texture2D:
 	var ink := "#efcb86"
 	var art: String
 	match id:
+		&"summit": art = '<path fill="#be3927" stroke="#83261c" stroke-width=".5" d="M1 1L22.8.8 23 23 1.1 22.8Z"/><g stroke="#ffe0a1"><rect x="2.7" y="2.7" width="18.6" height="18.6" stroke-width=".7"/><path d="M5.8 7v6.5h12.4V7M12 5v8.5M8.9 10.6V8.5m6.2 2.1V8.5M5.5 18q3-3 6.5-1t6.5-1" stroke-width="1.5"/></g>'
 		&"book": art = '<path d="M3 5q5-2 9 2v13q-4-4-9-2zM21 5q-5-2-9 2v13q4-4 9-2zM6 8l3 1m-3 3 3 1m9-5-3 1m3 3-3 1"/>'
 		&"pin": art = '<path d="M12 22s-6-7-6-13a6 6 0 1 1 12 0c0 6-6 13-6 13z"/><circle cx="12" cy="9" r="2.3"/>'
 		&"seal": art = '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="7"/><path d="m8 12 4-4 4 4-4 4z"/>'

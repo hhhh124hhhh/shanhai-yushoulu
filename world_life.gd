@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Nature := preload("res://qingqiu_nature.gd")
 const Land = preload("res://landscape.gd")
 const Form = preload("res://forms.gd")
 const SEASONS := ["春","夏","秋","冬"]
@@ -193,8 +194,9 @@ func build(world: Node3D) -> void:
 					Form.beam(marker,Vector3(-0.35,0.09,-0.09),Vector3(0.36,0.12,0.16),0.07,0.05,color)
 					Form.beam(marker,Vector3(-0.22,0.09,0.28),Vector3(0.18,0.15,-0.18),0.062,0.04,color.darkened(0.17))
 				1:
-					Form.oval(marker,Vector3(0.04,0.12,-0.05),Vector3(0.31,0.18,0.23),color)
-					Form.oval(marker,Vector3(-0.24,0.06,0.1),Vector3(0.17,0.11,0.14),color.darkened(0.27))
+					var rock_color := Color("#817b68").lerp(Color("#748354"),float(index%4)*0.18)
+					Form.shape(marker,Nature.pebble(),Vector3(0.04,0.055,-0.05),Vector3(0.31,0.28,0.23),rock_color)
+					Form.shape(marker,Nature.pebble(),Vector3(-0.24,0.033,0.1),Vector3(0.17,0.17,0.14),rock_color.darkened(0.22))
 				_:
 					for stem in range(5):
 						var tip := Vector3((stem-2)*0.12,0.33+sin(stem*2.0)*0.09,sin(stem*3.0)*0.16)
@@ -261,19 +263,22 @@ func update_world(world: Node3D) -> void:
 		sky.set_shader_parameter("cloud_cover",0.0 if wet == 0 else (0.4 if wet == 1 else 0.75))
 	if sun != null:
 		sun.rotation_degrees = sun_rotation.lerp(Vector3(-19.0,-106.0,0.0),dusk)
+		if ground_material != null:
+			ground_material.set_shader_parameter("sunward",sun.global_basis.z.normalized())
 		sun.light_energy = lerpf(sun_energy,1.06,dusk)*lerpf(1.0 if wet == 0 else 0.64,0.19,dark)
 		var seasonal_tint: Color = [sun_color,Color("#ffe2ab"),Color("#efc29c"),Color("#cddef8")][season()]
 		sun.light_color = seasonal_tint.lerp(Color("#ffc08f"),dusk).lerp(Color("#819fdf"),dark)
 	if environment != null:
 		environment.ambient_light_color = ambient_color.lerp(Color("#a7bcd4"),dusk).lerp(Color("#8fa8df"),dark*0.8)
 		environment.ambient_light_energy = lerpf(ambient_energy,0.44,dusk)*lerpf(1.0,0.48,dark)
-		environment.fog_light_color = fog_color.lerp(Color("#a4b2be"),dusk).lerp(Color("#344a70"),dark*0.84)
 		if environment.fog_mode == Environment.FOG_MODE_DEPTH:
+			environment.fog_light_color = preload("res://lookdev_environment.gd").evening_fog(fog_color,dusk,dark)
 			environment.fog_density = preload("res://lookdev_environment.gd").fog_strength(fog_density, dusk, wet)
 			var procedural := environment.sky.sky_material as ProceduralSkyMaterial
 			if procedural != null:
 				preload("res://lookdev_environment.gd").recolor_sky(procedural, dark, dusk, wet)
 		else:
+			environment.fog_light_color = fog_color.lerp(Color("#a4b2be"),dusk).lerp(Color("#344a70"),dark*0.84)
 			environment.fog_density = lerpf(fog_density,0.0078,dusk)*(1.0 if wet == 0 else (1.69 if wet == 1 else 1.40))
 	if show_weather != wet:
 		show_weather = wet

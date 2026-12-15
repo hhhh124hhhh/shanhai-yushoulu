@@ -9,6 +9,7 @@ const PACE := [7.35, 5.55, 4.75, 6.25, 4.25, 5.15]
 const LEASH := [8.6, 5.0, 7.6, 6.4, 5.8, 7.2]
 const REACH := [3.74, 5.8, 4.72, 4.5, 4.5, 5.1]
 const FOX_FLANK_ANGLE := 1.25
+const LARGE_FOLLOW_GAP := Vector3(1.85,0.0,1.45)
 
 enum Intent { FOLLOW, WATCH, ORBIT, GUARD, SCREEN, EVADE, ACT }
 
@@ -180,12 +181,20 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 		var width := float(Space.BODY_RADIUS[partner.kind])
 		var offset := lateral*side*(2.25+width*0.95)
 		var trail := forward*(2.1 if mobile else 0.9)
+		# The active partner IS the mount. Reserve tail room only for free
+		# following, never steer an occupied saddle or change combat/guard lanes.
+		var relaxed: bool = not is_instance_valid(enemy) and world.studies.order(partner.kind) != Studies.Order.GUARD
+		var large_free: bool = relaxed and partner.kind in [2,4,5] and not world.mounted
+		if large_free:
+			# Gap is skin-to-skin: treating 1.85 as centre distance would
+			# actually shrink the old ~3.2 m lane for these large bodies.
+			var pace_mix := smoothstep(0.0,5.9,world.velocity.length())
+			offset = lateral*side*(LARGE_FOLLOW_GAP.x+Space.WALK_RADIUS+width+0.28*pace_mix)
+			trail = forward*(LARGE_FOLLOW_GAP.z+0.75*pace_mix)
 		var camera_eye: Vector3 = world.camera.position
 		var best := INF
 		goal = partner.position
-		# Only the relaxed fox follow formation changes. All obstacle tests,
-		# combat decisions, mount positions and fallback lanes remain shared.
-		var frame_fox: bool = partner.kind == 0 and not is_instance_valid(enemy) and world.studies.order(partner.kind) != Studies.Order.GUARD
+		var frame_fox: bool = partner.kind == 0 and relaxed
 		var fox_anchor := floor_pos + Vector3(1.15, 0.0, 0.65).rotated(Vector3.UP, heading)
 		var candidates := [floor_pos+offset-trail,floor_pos-offset-trail,floor_pos-forward*(3.1+width),floor_pos+offset+forward*1.25,floor_pos-offset+forward*1.25]
 		if frame_fox:
@@ -218,6 +227,10 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 					cost += 8.0
 			else:
 				cost += 0.9 if lateral.dot(spot-floor_pos)*side < 0.0 else 0.0
+				# Keep the front lanes for blocked paths, not the default:
+				# facing away up front would sweep the tail through the traveler.
+				if large_free and forward.dot(spot-floor_pos) > 0.0:
+					cost += 2.2
 			# Never take the strip between the camera and the traveler. The fox used
 			# to walk into that lane and either fill the frame or get its head cut
 			# by the screen edge while the player stood still.

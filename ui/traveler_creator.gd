@@ -41,7 +41,7 @@ func build(data: Dictionary, narrow: bool) -> void:
 	add_child(stage)
 	var frame_border := PanelContainer.new()
 	frame_border.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame_border.add_theme_stylebox_override("panel",Palette.plate(Color("#142a2a"),Color(Palette.GOLD,.45),4,1,1))
+	frame_border.add_theme_stylebox_override("panel",Palette.panel(1,1))
 	stage.add_child(frame_border)
 	frame = SubViewportContainer.new()
 	frame.custom_minimum_size = Vector2(300 if narrow else 430,328 if narrow else 455)
@@ -99,7 +99,7 @@ func build(data: Dictionary, narrow: bool) -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.x = 352
-	panel.add_theme_stylebox_override("panel",Palette.plate(Color("#19615a").darkened(.59),Color(Palette.GOLD,.33),9,13,12))
+	panel.add_theme_stylebox_override("panel",Palette.panel(13,12))
 	add_child(panel)
 	editor = VBoxContainer.new()
 	editor.add_theme_constant_override("separation",10)

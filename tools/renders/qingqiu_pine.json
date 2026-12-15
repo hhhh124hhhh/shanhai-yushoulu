@@ -1,0 +1,16 @@
+{
+  "tris": 5258,
+  "meshes": 1,
+  "primitives": 2,
+  "all_uv": true,
+  "all_vertex_ao": true,
+  "animations": [],
+  "skin_count": 0,
+  "ao_rays": 24,
+  "foot_z": 0,
+  "dimensions": [
+    7.524627208709717,
+    4.946075439453125,
+    5.318471908569336
+  ]
+}

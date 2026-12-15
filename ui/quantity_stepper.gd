@@ -43,7 +43,7 @@ func step_button(symbol: String, description: String, delta: int) -> Button:
 	button.text = symbol
 	button.tooltip_text = description
 	button.custom_minimum_size = Vector2(36,36)
-	button.add_theme_stylebox_override("normal",preload("res://ui/shanhai_skin.gd").plate(Color("#203b38"),Color("#77664b"),8,4,5))
+	button.add_theme_stylebox_override("normal",preload("res://ui/shanhai_skin.gd").panel(4,5))
 	button.pressed.connect(func() -> void: value += delta)
 	add_child(button)
 	return button

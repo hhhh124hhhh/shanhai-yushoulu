@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Nature := preload("res://qingqiu_nature.gd")
 const Props = preload("res://lookdev_props.gd")
 const Art = preload("res://assets/v09/stylized_meshes.gd")
 const F = preload("res://forms.gd")
@@ -10,7 +11,6 @@ static var practice_art := false
 # Capture-only sunset set. Gameplay keeps its daylight; the cover needs warm
 # light and long shadows that the flat noon never produces.
 static var golden_hour := false
-static var layered_crown: ArrayMesh
 static var cut_stone: ArrayMesh
 const START = Vector3(0,0,18)
 const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3(0,0,-96),Vector3(24,0,-139),Vector3(-24,0,-178),Vector3(0,0,-226)]
@@ -94,6 +94,7 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	var land_mat := ShaderMaterial.new()
 	land_mat.shader = preload("res://valley_ground.gdshader")
 	land_mat.set_shader_parameter("journey",journey)
+	land_mat.set_shader_parameter("sunward",sun.global_basis.z.normalized())
 	land.material_override = land_mat
 	preload("res://lookdev_ground.gd").apply(root, land_mat, journey, path_x, ground, clear_of_shrines)
 	var water := PlaneMesh.new()
@@ -240,8 +241,14 @@ static func set_dusk(root: Node3D, amount: float) -> void:
 			var sky_material: ShaderMaterial = env.sky.sky_material
 			dusk_baseline["night"] = sky_material.get_shader_parameter("night_amount")
 	var weight := clampf(amount,0.0,1.0)
-	env.fog_light_color = (dusk_baseline["fog"] as Color).lerp(Color("#a4b2be"),weight)
-	env.fog_density = lerpf(dusk_baseline["density"], 0.65 if env.fog_mode == Environment.FOG_MODE_DEPTH else 0.0078, weight)
+	if env.fog_mode == Environment.FOG_MODE_DEPTH:
+		env.fog_light_color = preload("res://lookdev_environment.gd").evening_fog(dusk_baseline["fog"],weight,0.0)
+		env.fog_density = preload("res://lookdev_environment.gd").fog_strength(dusk_baseline["density"],weight,0)
+		if env.sky.sky_material is ProceduralSkyMaterial:
+			preload("res://lookdev_environment.gd").recolor_sky(env.sky.sky_material,0.0,weight,0)
+	else:
+		env.fog_light_color = (dusk_baseline["fog"] as Color).lerp(Color("#a4b2be"),weight)
+		env.fog_density = lerpf(dusk_baseline["density"],0.0078,weight)
 	env.ambient_light_color = (dusk_baseline["ambient"] as Color).lerp(Color("#a7bcd4"),weight)
 	env.ambient_light_energy = lerpf(dusk_baseline["ambient_energy"],0.44,weight)
 	sun.light_color = (dusk_baseline["sun"] as Color).lerp(Color("#ffc08f"),weight)
@@ -293,21 +300,32 @@ static func new_tree_canopy(root: Node3D, id: String, at: Vector3, basis: Basis)
 	for center: Vector3 in centers[variant]:
 		root.register_camera_volume(Transform3D(basis.scaled_local(extents),at+basis*center),true)
 
-static func append_mesh(tool: SurfaceTool, mesh: ArrayMesh, at: Vector3, basis: Basis) -> void:
-	var data := mesh.surface_get_arrays(0)
-	var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
-	var colors: PackedColorArray = data[Mesh.ARRAY_COLOR]
-	for index: int in data[Mesh.ARRAY_INDEX]:
-		var leaf: Color = colors[index]
-		var sunlit := smoothstep(2.1,5.2,points[index].y)
-		tool.set_color(leaf.lerp(Color("#ffd99c"),sunlit*.15).darkened(.13*(1.-sunlit)))
-		tool.add_vertex(at+basis*points[index])
+# Match the same sampled triangles as terrain_mesh, not the continuous height
+# function: the difference can lift a small stem clear of the soil on a slope.
+static func surface_frame(at: Vector3, yaw: float, size: float) -> Transform3D:
+	var stride := 1.0 if sculpted else 2.0
+	var x := floorf(at.x/stride)*stride
+	var z := floorf(at.z/stride)*stride
+	var a := ground(x+stride,z)
+	var b := ground(x,z+stride)
+	var c := ground(x,z) if at.x-x+at.z-z <= stride else ground(x+stride,z+stride)
+	var normal := (a-c).cross(b-c).normalized()
+	if normal.y < 0:
+		normal = -normal
+	at.y = c.y - (normal.x*(at.x-c.x)+normal.z*(at.z-c.z))/normal.y
+	var basis := Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,yaw)
+	return Transform3D(basis.scaled_local(Vector3.ONE*size),at)
 
 static func station_verge(root: Node3D) -> void:
+	# Small groups tucked by the approach and the maple, never pickups.
+	for spot: Vector3 in [Vector3(-8.09,12.44,1.3),Vector3(-7.6,12.62,0.87),Vector3(-4.44,17.38,1.1),
+			Vector3(2.65,14.99,1.25),Vector3(3.08,14.70,0.71),Vector3(-2.85,9.52,0.90)]:
+		Nature.lingzhi(root,surface_frame(Vector3(spot.x,0,spot.y),spot.y*2.3,spot.z))
 	# Three grounded slabs lead the eye from the open road to the maple and shrine.
 	for i in 3:
 		var foot := ground(-10.15+i*0.77,13.1-i*0.77)
 		var slab := Art.place(root,"escarpment" if i == 0 else "slate",foot-Vector3.UP*0.13,Vector3(1.12,0.64,0.83)*(1.40-i*0.27))
+		slab.material_override = Props.stone()
 		slab.rotation.y = -0.47+i*0.78
 		root.register_obstacle(foot,0.91-i*0.18)
 	for i in 12:
@@ -347,35 +365,42 @@ static func stands(root: Node3D, rng: RandomNumberGenerator) -> void:
 				if absf(x) > 54.0 or not clear_of_path(x,zz,7.4) or not clear_of_shrines(x,zz,7.2) or not clear_of_clearings(x,zz,2.0):
 					continue
 				spots.append(Vector3(x,zz,rng.randf_range(0.58,1.38)))
-	var chunks: Dictionary[Vector2i, SurfaceTool] = {}
+	# Keep both imported material surfaces and their AO, sharing each species
+	# between cells instead of expanding thousands of copied vertex arrays.
+	var chunks := {}
 	for spot in spots:
 		var at := ground(spot.x,spot.y)
 		var tree_scale := spot.z
-		var key := Vector2i(floori(at.x/34.0),floori(at.z/34.0))
+		var id := tree_asset(at)
+		var key := Vector3i(floori(at.x/34.0),floori(at.z/34.0),int(id == "copper_maple"))
 		if not chunks.has(key):
-			var surface := SurfaceTool.new()
-			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-			surface.set_smooth_group(-1)
-			chunks[key] = surface
+			chunks[key] = []
 		var variation := seeded(int(spot.x*37.0+spot.y*91.0+7127.0))
+		var basis := Basis(Vector3.UP,variation.randf()*TAU)
 		if in_art_sample(at):
-			var id := tree_asset(at)
-			var basis := Basis(Vector3.UP,variation.randf()*TAU).scaled_local(Vector3(variation.randf_range(0.83,1.10),variation.randf_range(0.83,1.12),variation.randf_range(0.86,1.12))*tree_scale)
-			append_mesh(chunks[key],Art.mesh(id),at,basis)
+			basis = basis.scaled_local(Vector3(variation.randf_range(0.83,1.10),variation.randf_range(0.83,1.12),variation.randf_range(0.86,1.12))*tree_scale)
 			new_tree_canopy(root,id,at,basis)
 		else:
-			tree_into(chunks[key],variation,at,tree_scale)
+			basis = basis.scaled_local(Vector3.ONE*tree_scale)
 			root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(3.48,1.72,3.48)*tree_scale),at+Vector3(0,4.38*tree_scale,0)),true)
+		# Turn the station pine's low branch upslope so the fox's two high
+		# tail tips stay clear in the title. No change to the trunk or proxies.
+		if Vector2(at.x,at.z).distance_squared_to(Vector2(1.58,2.67)) < 0.09:
+			basis = Basis(Vector3.UP,2.70).scaled_local(Vector3(0.86,1.13,0.88))
+		chunks[key].append(Transform3D(basis,at))
 		root.register_obstacle(at,0.26*tree_scale)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.88
-	for surface in chunks.values():
-		surface.generate_normals()
-		var node := F.shape(root,surface.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
-		node.material_override = mat
+	for key: Vector3i in chunks:
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = Nature.tree_mesh(key.z == 1)
+		instances.instance_count = chunks[key].size()
+		for i in instances.instance_count:
+			instances.set_instance_transform(i,chunks[key][i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = instances
+		node.extra_cull_margin = 0.15
 		node.set_meta(&"landscape_batch",true)
+		root.add_child(node)
 	print("LANDSCAPE stands trees=%d meshes=%d" % [spots.size(),chunks.size()])
 
 # Ground the design keeps bare on purpose: the crosswind slope the deer rides
@@ -731,127 +756,25 @@ static func tree(root: Node3D, rng: RandomNumberGenerator, at: Vector3, s: float
 	t.set_meta(&"field_source","tree")
 	t.scale = Vector3.ONE*s
 	t.rotation.y = rng.randf()*TAU
+	var id := tree_asset(at)
+	Nature.plant(t,id == "copper_maple")
 	if in_art_sample(at):
-		var id := tree_asset(at)
-		Art.place(t,id).set_meta(&"landscape_batch",true)
 		new_tree_canopy(root,id,at,t.basis)
 		root.register_camera_volume(Transform3D(Basis.from_scale(Vector3(0.56,1.54,0.48)*s),t.to_global(Vector3(-0.22,1.35,0))))
 		return
 	var trunk := Transform3D(Basis.from_scale(Vector3(0.34,2.35,0.34)*s),t.to_global(Vector3(-0.18,2.12,0.04)))
 	root.register_camera_volume(trunk)
-	var bark := Color("#53443e")
-	var end := Vector3(0.36,4.45,0)
-	F.beam(t,Vector3.ZERO,Vector3(-0.44,2.25,0.12),0.34,0.22,bark)
-	F.beam(t,Vector3(-0.44,2.25,0.12),end,0.24,0.11,bark)
+	# Preserve R6's camera proxy transforms and the shared habitat RNG stream.
 	for i in range(5):
 		var angle := TAU*i/5.0
 		var v := Vector3(cos(angle)*rng.randf_range(1.4,2.5),rng.randf_range(3.3,5.4),sin(angle)*rng.randf_range(1.4,2.5))
-		F.beam(t,Vector3(-0.38,2.12+i*0.26,0),v,0.105,0.04,bark)
 		for n in range(3):
-			var hue := Color("#943d42").lerp(Color("#ff8f58"),rng.randf())
+			rng.randf() # former crown hue
 			var point := v+Vector3(rng.randf_range(-0.8,0.8),n*0.24,rng.randf_range(-0.8,0.8))
 			var span := Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54))
-			var crown: MeshInstance3D
-			if sculpted:
-				var copper := Color("#823435").lerp(Color("#d67a42"),clampf((hue.g-.22)*2.6+.08*n,0.,1.))
-				crown = F.shape(t,crown_mesh(),point,span,copper)
-				crown.rotation.y = angle+n*0.81
-				crown.rotation.z = 0.08*sin(n*1.8+i)
-			else:
-				crown = F.oval(t,point,span,hue)
-			root.register_camera_volume(crown.global_transform,sculpted)
-
-static var crown_vertices: PackedVector3Array
-
-static func crown_points() -> PackedVector3Array:
-	if crown_vertices.is_empty():
-		var arrays := crown_mesh().surface_get_arrays(0)
-		var raw: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		crown_vertices = raw
-	return crown_vertices
-
-static func push_cylinder(st: SurfaceTool, a: Vector3, b: Vector3, bottom: float, top: float, color: Color) -> void:
-	var axis := b-a
-	if axis.length_squared() < 0.0001:
-		return
-	axis = axis.normalized()
-	var guide := Vector3.UP if absf(axis.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
-	var right := axis.cross(guide).normalized()
-	var forward := right.cross(axis).normalized()
-	var sides := 8
-	st.set_color(color)
-	for i in range(sides):
-		var t0 := TAU*float(i)/float(sides)
-		var t1 := TAU*float(i+1)/float(sides)
-		var d0 := right*cos(t0)+forward*sin(t0)
-		var d1 := right*cos(t1)+forward*sin(t1)
-		for point in [a+d0*bottom, a+d1*bottom, b+d1*top, a+d0*bottom, b+d1*top, b+d0*top]:
-			st.add_vertex(point)
-
-static func push_crown(st: SurfaceTool, at: Vector3, basis: Basis, color: Color) -> void:
-	# Reuse the forest batch. Amber tips and shaded undersides follow local height.
-	var shade := color.lerp(Color("#532f39"),.46)
-	var highlight := color.lerp(Color("#ffbe68"),.47)
-	for point in crown_points():
-		st.set_color(shade.lerp(highlight,smoothstep(-.57,.94,point.y+.13*point.x)))
-		st.add_vertex(at+basis*point)
-
-static func tree_into(st: SurfaceTool, rng: RandomNumberGenerator, at: Vector3, s: float) -> void:
-	# Same silhouette as tree(), written straight into a shared surface. The yaw
-	# is baked per tree so a merged forest does not share one facing.
-	var yaw := Basis(Vector3.UP,rng.randf()*TAU)
-	var bark := Color("#51363e")
-	var place := func(p: Vector3) -> Vector3:
-		return at+yaw*(p*s)
-	for root_index in 3:
-		var axis := Vector3.RIGHT.rotated(Vector3.UP,root_index*TAU/3.0)
-		push_cylinder(st,place.call(Vector3(-.06,.49,0)),place.call(axis*.76-Vector3.UP*.14),.185*s,.052*s,bark)
-	push_cylinder(st,place.call(Vector3.ZERO),place.call(Vector3(-0.44,2.25,0.12)),0.34*s,0.22*s,bark)
-	push_cylinder(st,place.call(Vector3(-0.44,2.25,0.12)),place.call(Vector3(0.36,4.45,0)),0.24*s,0.11*s,bark)
-	for i in range(5):
-		var angle := TAU*float(i)/5.0
-		var v := Vector3(cos(angle)*rng.randf_range(1.4,2.5),rng.randf_range(3.3,5.4),sin(angle)*rng.randf_range(1.4,2.5))
-		push_cylinder(st,place.call(Vector3(-0.38,2.12+float(i)*0.26,0)),place.call(v),0.105*s,0.04*s,bark)
-		for n in range(3):
-			var hue := Color("#943d42").lerp(Color("#ff8f58"),rng.randf())
-			var point := v+Vector3(rng.randf_range(-0.8,0.8),float(n)*0.24,rng.randf_range(-0.8,0.8))
-			var span := Vector3(rng.randf_range(1.1,1.8),rng.randf_range(0.36,0.67),rng.randf_range(0.86,1.54))
-			var copper := Color("#7b3d35").lerp(Color("#ca824d"),hue.g)
-			var basis := yaw*Basis.from_euler(Vector3(0,angle+float(n)*0.81,0.08*sin(float(n)*1.8+float(i))))*Basis.from_scale(span*s)
-			push_crown(st,at+yaw*(point*s),basis,copper)
-
-static func crown_mesh() -> ArrayMesh:
-	if layered_crown != null:
-		return layered_crown
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings: Array[PackedVector3Array] = []
-	for level in range(4):
-		var ring := PackedVector3Array()
-		var width: float = [0.38,0.86,0.96,0.49][level]
-		var height: float = [-0.65,-0.24,0.25,0.76][level]
-		for i in range(16):
-			var a := TAU*i/16.0
-			var margin := width*(1.0+0.18*sin(a*5.0+level*0.45)+0.13*cos(a*3.0+level*0.9))
-			ring.append(Vector3(cos(a)*margin+height*0.15,height+0.13*sin(a*4.0+level),sin(a)*margin))
-		rings.append(ring)
-	for level in range(3):
-		for i in range(16):
-			var next := (i+1)%16
-			var low := rings[level]
-			var high := rings[level+1]
-			for point in [low[i],low[next],high[next],low[i],high[next],high[i]]:
-				st.add_vertex(point)
-	for i in range(16):
-		st.add_vertex(rings[3][i])
-		st.add_vertex(rings[3][(i+1)%16])
-		st.add_vertex(Vector3(0,0.98,0))
-		st.add_vertex(rings[0][(i+1)%16])
-		st.add_vertex(rings[0][i])
-		st.add_vertex(Vector3(0,-0.76,0))
-	st.generate_normals()
-	layered_crown = st.commit()
-	return layered_crown
+			var tilt := Vector3(0,angle+n*0.81,0.08*sin(n*1.8+i)) if sculpted else Vector3.ZERO
+			var proxy := Transform3D(Basis.from_euler(tilt).scaled_local(span),point)
+			root.register_camera_volume(t.global_transform*proxy,sculpted)
 
 static func cut_stone_mesh() -> ArrayMesh:
 	if cut_stone != null:
@@ -933,12 +856,7 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator) -> void:
 		if Vector2(x,z).distance_to(Vector2(START.x,START.z)) < 2.6:
 			return Vector3.ZERO
 		return ground(x,z)
-	var pebble_mesh := SphereMesh.new()
-	pebble_mesh.radial_segments = 6
-	pebble_mesh.rings = 4
-	pebble_mesh.radius = 1.0
-	pebble_mesh.height = 2.0
-	pebbles(root,rng,pebble_mesh,220,open)
+	pebbles(root,rng,Nature.pebble(),220,open)
 	var branch_mesh := CylinderMesh.new()
 	branch_mesh.bottom_radius = 0.055
 	branch_mesh.top_radius = 0.018
@@ -947,12 +865,7 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator) -> void:
 	branch_mesh.rings = 0
 	branches(root,rng,branch_mesh,130,open)
 	var shrub_mesh := tussock_mesh()
-	var flower_mesh := SphereMesh.new()
-	flower_mesh.radial_segments = 5
-	flower_mesh.rings = 3
-	flower_mesh.radius = 1.0
-	flower_mesh.height = 2.0
-	flowers(root,rng,flower_mesh,300,open)
+	flowers(root,rng,Art.mesh("wildflowers"),300,open)
 	shrubs(root,rng,shrub_mesh,320,open)
 	clumps(root,rng)
 
@@ -989,7 +902,7 @@ static func pebbles(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count:
 			var s := rng.randf_range(0.05,0.17)
 			var basis := Basis.from_scale(Vector3(s,s*0.58,s*0.84)).rotated(Vector3.UP,rng.randf()*TAU)
 			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*s*0.16))
-			mm.set_instance_color(placed,tint.lerp(Color("#8f9189"),rng.randf()*0.5))
+			mm.set_instance_color(placed,tint.lerp(Color("#82915c"),rng.randf()*0.85))
 			placed += 1
 		mm.visible_instance_count = placed)
 
@@ -1054,10 +967,11 @@ static func flowers(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, count:
 			var at: Vector3 = open.call()
 			if at == Vector3.ZERO:
 				continue
-			var s := rng.randf_range(0.028,0.055)
-			var lurched := rng.randf_range(0.12,0.3)
-			var basis := Basis.from_scale(Vector3(s,s*0.7,s)).rotated(Vector3.UP,rng.randf()*TAU)
-			mm.set_instance_transform(placed,Transform3D(basis,at+Vector3.UP*lurched))
+			var s := rng.randf_range(0.48,0.86)
+			var height := rng.randf_range(0.82,1.06)
+			var placement := surface_frame(at,rng.randf()*TAU,s)
+			placement.basis = placement.basis.scaled_local(Vector3(1,height,1))
+			mm.set_instance_transform(placed,placement)
 			mm.set_instance_color(placed,tint.lerp(Color("#ffd9a0"),rng.randf()*0.55))
 			placed += 1
 		mm.visible_instance_count = placed)
@@ -1075,15 +989,13 @@ static func clumps(root: Node3D, rng: RandomNumberGenerator) -> void:
 		for r in range(rng.randi_range(2,4)):
 			var s := rng.randf_range(0.22,0.58)
 			var position := Vector3(rng.randf_range(-0.7,0.7),s*0.28,rng.randf_range(-0.7,0.7))
-			var tint := Color("#5d6a70").lerp(Color("#8d8e82"),rng.randf()*0.5)
-			var stone: MeshInstance3D
-			if in_art_sample(at):
-				var point := node.to_global(position)
-				position.y = elevation(point.x,point.z)-at.y-0.025
-				stone = Art.place(node,"scree",position,Vector3(s,s*0.66,s*0.82))
-			else:
-				stone = F.oval(node,position,Vector3(s,s*0.58,s*0.82),tint)
+			var tint := Color("#655e59").lerp(Color("#788055"),rng.randf())
+			var point := node.to_global(position)
+			position.y = elevation(point.x,point.z)-at.y+s*0.18
+			var stone := F.shape(node,Nature.pebble(),position,Vector3(s,s*0.66,s*0.82),tint)
 			stone.rotation.y = rng.randf()*TAU
+		if i%2 == 0:
+			Nature.lingzhi(root,surface_frame(Vector3(x+0.53,0,z+0.52),z*1.37,0.92))
 		for b in range(rng.randi_range(1,2)):
 			var length := rng.randf_range(0.8,1.8)
 			var start := Vector3(rng.randf_range(-0.9,0.9),0.10,rng.randf_range(-0.9,0.9))
