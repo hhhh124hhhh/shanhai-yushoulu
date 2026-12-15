@@ -297,6 +297,7 @@ func fit_page() -> void:
 	scroll.custom_minimum_size.y = minf(menu_body.get_combined_minimum_size().y,maxf(160.0,available.y-108.0))
 
 const BookSpecies = preload("res://beast.gd")
+const BOOK_FORMS := ["","听风鹿","裂锦狰","丹驯狡","",""]
 const BOOK_IMAGES = [preload("res://assets/codex_beasts/0.png"),preload("res://assets/codex_beasts/1.png"),preload("res://assets/codex_beasts/2.png"),preload("res://assets/codex_beasts/3.png"),preload("res://assets/codex_beasts/4.png"),preload("res://assets/codex_beasts/5.png")]
 
 func show_beast_book(body: VBoxContainer, entries: Array) -> void:
@@ -341,6 +342,7 @@ func show_beast_book(body: VBoxContainer, entries: Array) -> void:
 			var select_entry := func() -> void:
 				art.texture = BOOK_IMAGES[k]
 				heading.text = BookSpecies.NAMES[k]+"   "+BookSpecies.TITLES[k]
+				if not BOOK_FORMS[k].is_empty(): heading.text += "  ·  "+BOOK_FORMS[k]
 				heading.add_theme_color_override("font_color",BookSpecies.COLORS[k])
 				story.text = BookSpecies.LORE[k]
 			tab.pressed.connect(select_entry)

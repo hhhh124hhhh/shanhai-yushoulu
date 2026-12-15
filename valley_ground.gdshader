@@ -1,6 +1,7 @@
 shader_type spatial;
 
 varying vec2 ground_point;
+uniform sampler2D micro_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform bool journey = false;
 uniform bool rain = false;
 uniform int season_index = 0;
@@ -95,6 +96,16 @@ void fragment() {
 		ALBEDO = mix(ALBEDO*vec3(0.86,0.94,1.07),vec3(0.48,0.56,0.58),frost*0.64);
 	}
 	ALBEDO *= 1.0 - max(contact_at(ground_point, traveler_contact), contact_at(ground_point, companion_contact));
+	// Terrain uses world-planar UVs, so construct the planar tangent frame explicitly.
+	vec3 n = normalize(NORMAL);
+	vec3 x_axis = (VIEW_MATRIX * vec4(1.0,0.0,0.0,0.0)).xyz;
+	vec3 z_axis = (VIEW_MATRIX * vec4(0.0,0.0,1.0,0.0)).xyz;
+	vec3 t = normalize(x_axis - n * dot(n,x_axis) + vec3(0.00001));
+	vec3 b = normalize(z_axis - n * dot(n,z_axis) - t * dot(t,z_axis) + vec3(0.00001));
+	vec2 micro_uv = ground_point * (24.0 / 7.0);
+	float micro_fade = 1.0 - smoothstep(0.12, 0.40, length(fwidth(micro_uv)));
+	vec2 micro = texture(micro_normal,micro_uv).xy * 2.0 - 1.0;
+	NORMAL = normalize(n + (t * micro.x - b * micro.y) * (0.39 * micro_fade));
 	if (rain) {
 		float wetness = 0.25 + 0.62 * mottling;
 		ALBEDO *= 1.0 - wetness * 0.19;

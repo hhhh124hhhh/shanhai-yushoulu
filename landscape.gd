@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Props = preload("res://lookdev_props.gd")
 const Art = preload("res://assets/v09/stylized_meshes.gd")
 const F = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
@@ -85,12 +86,16 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 	sun.directional_shadow_max_distance = 58.0 if journey else 74.0
 	if journey:
 		sun.shadow_opacity = 0.74
+	if journey and not golden_hour:
+		dusk_baseline.clear()
+		preload("res://lookdev_environment.gd").configure(env, sun)
 	root.add_child(sun)
 	var land := F.shape(root,terrain_mesh(journey),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var land_mat := ShaderMaterial.new()
 	land_mat.shader = preload("res://valley_ground.gdshader")
 	land_mat.set_shader_parameter("journey",journey)
 	land.material_override = land_mat
+	preload("res://lookdev_ground.gd").apply(root, land_mat, journey, path_x, ground, clear_of_shrines)
 	var water := PlaneMesh.new()
 	water.size = Vector2(490,490)
 	var pool := F.shape(root,water,Vector3(0,-2.4,-46),Vector3.ONE,Color.WHITE)
@@ -127,6 +132,7 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 		pillar(root,rng,Vector3(x,-3,z),width,height,rock_color,not rebuilt)
 		if rebuilt:
 			var ridge := Art.place(root,"valley_ridge",Vector3(x,-3,z),Vector3(width*2.7,height*0.88,width*1.42))
+			ridge.material_override = Props.stone()
 			ridge.rotation.y = 0.23*sin(i*1.71)+0.36
 			ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Every dressing pass draws from its own stream. Sharing one made the whole
@@ -143,7 +149,9 @@ static func make(root: Node3D, journey := false, practice := false) -> Array[Nod
 			var boulder := F.shape(root,cut_stone_mesh(),ground(x,z),Vector3(s,s*0.58,s*0.87),Color("#4a625f"))
 			if in_art_sample(ground(x,z)):
 				boulder.mesh = Art.mesh("slate" if s > 0.7 else "scree")
-				boulder.material_override = Art.material()
+				boulder.material_override = Props.stone()
+			else:
+				boulder.material_override = Props.stone(Color("#4a625f"))
 			boulder.rotation.y = rng.randf()*TAU
 			if s >= 0.75:
 				boulder.set_meta(&"field_source","rock")
@@ -233,7 +241,7 @@ static func set_dusk(root: Node3D, amount: float) -> void:
 			dusk_baseline["night"] = sky_material.get_shader_parameter("night_amount")
 	var weight := clampf(amount,0.0,1.0)
 	env.fog_light_color = (dusk_baseline["fog"] as Color).lerp(Color("#a4b2be"),weight)
-	env.fog_density = lerpf(dusk_baseline["density"],0.0078,weight)
+	env.fog_density = lerpf(dusk_baseline["density"], 0.65 if env.fog_mode == Environment.FOG_MODE_DEPTH else 0.0078, weight)
 	env.ambient_light_color = (dusk_baseline["ambient"] as Color).lerp(Color("#a7bcd4"),weight)
 	env.ambient_light_energy = lerpf(dusk_baseline["ambient_energy"],0.44,weight)
 	sun.light_color = (dusk_baseline["sun"] as Color).lerp(Color("#ffc08f"),weight)
@@ -450,6 +458,7 @@ static func boulders(root: Node3D, rng: RandomNumberGenerator) -> void:
 			# One shoulder-sized stone per group, the rest keep it company.
 			var s := rng.randf_range(0.62,1.08) if n == 0 else rng.randf_range(0.24,0.62)
 			var boulder := F.shape(root,weathered_stone(),ground(x,zz),Vector3(s,s*.60,s*.86),Color("#49626a"))
+			boulder.material_override = Props.stone(Color("#49626a"))
 			boulder.rotation.z = .14*sin(x*3.1+zz)
 			boulder.rotation.y = rng.randf()*TAU
 			if s >= 0.75:
@@ -1128,7 +1137,9 @@ static func shrine(root: Node3D, at: Vector3, i: int) -> Node3D:
 			F.beam(p,cap,cap+Vector3.UP*.045,.134,.133,trim,10)
 		F.beam(p,hook+Vector3.DOWN*.72,hook+Vector3.DOWN*.95,.022,.049,Color("#d99145"))
 	var orb := F.pivot(p,Vector3(0,1.83,0))
-	F.oval(orb,Vector3.ZERO,Vector3(0.31,0.53,0.31),Color("#8dffe0"))
+	var orb_core := F.oval(orb,Vector3.ZERO,Vector3(0.31,0.53,0.31),Color("#8dffe0"))
+	if i == 0:
+		Props.seal(orb,orb_core)
 	var light := OmniLight3D.new()
 	light.light_color = Color("#7fffe0")
 	light.omni_range = 7

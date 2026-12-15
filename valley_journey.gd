@@ -3,6 +3,7 @@ extends RefCounted
 const PlaytestLog = preload("res://playtest_log.gd")
 
 const Art = preload("res://assets/v09/stylized_meshes.gd")
+const Production = preload("res://production_assets.gd")
 const Land = preload("res://landscape.gd")
 const Routes = preload("res://valley_routes.gd")
 const Space = preload("res://combat_space.gd")
@@ -47,7 +48,7 @@ func build(world: Node3D) -> void:
 	deck_root = F.pivot(world,Vector3.ZERO)
 	deck_root.name = "ValleyLandmarks"
 	station_gate()
-	arch(FORK,6.2,4.4,Color("#814860"),AMBER)
+	arch(FORK,6.2,4.4,Color("#7A261E"),AMBER)
 	opening_landmarks()
 	arch(Vector3(-2,0,-32),3.60,3.5,STONE,JADE)
 	arch(Vector3(15,0,-51.5),3.60,4.1,STONE,JADE)
@@ -191,6 +192,8 @@ func opening_landmarks() -> void:
 func station_gate() -> void:
 	var host := deck_root.get_parent()
 	var at := Land.ground(0,12)
+	if Production.gate(deck_root,at,host):
+		return
 	var gate := F.pivot(deck_root,at)
 	var span := 1.13
 	var headroom := 0.52

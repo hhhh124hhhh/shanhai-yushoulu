@@ -1,7 +1,7 @@
 extends Skeleton3D
 
 const SIDES := ["L","R"]
-const RADIAL_SEGMENTS := 16
+const RADIAL_SEGMENTS := 24
 const Land = preload("res://landscape.gd")
 
 var source_nodes: Array[Node3D] = []
@@ -47,22 +47,31 @@ func build(upper: Node3D, head: Node3D, arms: Array[Node3D], forearms: Array[Nod
 	var boot := dyed(Color("#443732"))
 	var hem := dyed(Color("#ae8557"))
 	var undercoat := dyed(Color("#203e4c"))
+	var lapel := dyed(Color("#6d5541"))
+	var leather_edge := dyed(Color("#785c45"))
+
 	tube("TailoredTunic",coat,Vector3.UP,[
-		ring(Vector3(0,.73,.014),.303,.164,hips,waist,0.10),
-		ring(Vector3(0,.87,.014),.308,.181,hips,waist,0.27),
+		ring(Vector3(0,.73,.014),.351,.185,hips,waist,0.10),
+		ring(Vector3(0,.87,.014),.325,.189,hips,waist,0.27),
 		ring(Vector3(0,1.02,.006),.238,.166,hips,waist,0.86),
 		ring(Vector3(0,1.15,.014),.249,.178,waist,chest,0.48),
-		ring(Vector3(0,1.32,.016),.295,.176,waist,chest,0.92),
-		ring(Vector3(0,1.42,.010),.274,.155,chest,collar,0.12),
+		ring(Vector3(0,1.32,.016),.314,.184,waist,chest,0.92),
+		ring(Vector3(0,1.42,.010),.289,.161,chest,collar,0.12),
 		ring(Vector3(0,1.50,.008),.134,.101,chest,collar,0.83),
 	])
+	tube("LinedWaistWrap",lapel,Vector3.UP,[
+		ring(Vector3(0,.986,.011),.271,.179,hips,waist,.72),
+		ring(Vector3(0,1.007,.010),.264,.181,hips,waist,.82),
+		ring(Vector3(0,1.047,.010),.260,.181,hips,waist,.92),
+		ring(Vector3(0,1.061,.010),.261,.182,hips,waist,.94),
+	])
 	tube("WovenHem",hem,Vector3.UP,[
-		ring(Vector3(0,.75,.014),.308,.168,hips,waist,0.12),
-		ring(Vector3(0,.79,.014),.313,.175,hips,waist,0.17),
+		ring(Vector3(0,.75,.014),.350,.191,hips,waist,0.12),
+		ring(Vector3(0,.79,.014),.343,.196,hips,waist,0.17),
 	])
 	tube("IndigoBorder",undercoat,Vector3.UP,[
-		ring(Vector3(0,.79,.014),.313,.175,hips,waist,0.17),
-		ring(Vector3(0,.842,.014),.314,.182,hips,waist,0.23),
+		ring(Vector3(0,.79,.014),.343,.196,hips,waist,0.17),
+		ring(Vector3(0,.842,.014),.334,.198,hips,waist,0.23),
 	])
 	tube("UnderTunic",undercoat,Vector3.UP,[
 		ring(Vector3(0,.69,.014),.216,.132,hips,waist),
@@ -87,6 +96,12 @@ func build(upper: Node3D, head: Node3D, arms: Array[Node3D], forearms: Array[Nod
 			ring(elbow,.084,.087,arm.x,arm.y,0.50),
 			ring(elbow+Vector3.DOWN*.092,.081,.077,arm.x,arm.y,0.87),
 			ring(wrist+Vector3.UP*.043,.064,.067,arm.y,arm.z,0.10),
+		])
+		tube("ShoulderGuard"+SIDES[side],lapel,Vector3.DOWN,[
+			ring(starting+Vector3.UP*.082,.048,.062,arm.x,arm.y),
+			ring(starting+Vector3.UP*.044,.103,.117,arm.x,arm.y),
+			ring(starting+Vector3.DOWN*.022,.127,.121,arm.x,arm.y),
+			ring(starting+Vector3.DOWN*.074,.112,.105,arm.x,arm.y,.08),
 		])
 		tube("FoldedCuff"+SIDES[side],undercoat,Vector3.DOWN,[
 			ring(wrist+Vector3.UP*.146,.084,.082,arm.x,arm.y,.95),
@@ -113,6 +128,11 @@ func build(upper: Node3D, head: Node3D, arms: Array[Node3D], forearms: Array[Nod
 			ring(shin+Vector3.FORWARD*.019,.094,.092,leg.x,leg.y,0.50),
 			ring(shin+Vector3(0,-.104,-.032),.103,.090,leg.x,leg.y,0.94),
 			ring(ankle+Vector3.UP*.095,.074,.080,leg.y,leg.z,0.12),
+		])
+		tube("AnkleWrap"+SIDES[side],leather_edge,Vector3.UP,[
+			ring(ankle+Vector3.UP*.102,.080,.086,leg.y,leg.z,.16),
+			ring(ankle+Vector3.UP*.124,.084,.091,leg.y,leg.z,.13),
+			ring(ankle+Vector3.UP*.145,.083,.092,leg.y,leg.z,.12),
 		])
 		tube("Boot"+SIDES[side],boot,Vector3.UP,[
 			ring(ankle+Vector3(0,-.079,-.063),.005,.005,leg.z,leg.z),
@@ -170,6 +190,11 @@ func dyed(color: Color) -> StandardMaterial3D:
 	material.albedo_color = color
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.91
+	# These instance-local references are live targets for character customization.
+	material.rim_enabled = true
+	material.rim = 0.45
+	material.rim_tint = 0.65
+	material.set_meta(&"lookdev_matte", true)
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return material
 
@@ -206,10 +231,13 @@ func vertex(builder: SurfaceTool, row: Array, angle: float, u: Vector3, v: Vecto
 	var size: Vector2 = row[1]
 	var center: Vector3 = row[0]
 	var blend: float = row[4]
-	var shade := 0.79+0.21*smoothstep(-0.6,0.9,cos(2.0*angle+center.y*4.5))
+	var broad_fold := cos(3.0*angle+center.y*3.8)
+	var fine_fold := cos(6.0*angle-center.y*7.1)
+	var shade := 0.79+0.15*smoothstep(-0.6,0.9,broad_fold)+0.06*smoothstep(-0.4,0.9,fine_fold)
 	builder.set_color(Color(shade,shade,shade))
 	builder.set_uv(Vector2(angle/TAU,center.y*0.5))
 	builder.set_normal((u*cos(angle)/size.x+v*sin(angle)/size.y).normalized())
 	builder.set_bones(PackedInt32Array([row[2],row[3],0,0]))
 	builder.set_weights(PackedFloat32Array([1.0-blend,blend,0.0,0.0]))
-	builder.add_vertex(center+u*cos(angle)*size.x+v*sin(angle)*size.y)
+	var flute := 1.0 + 0.019*broad_fold + 0.008*fine_fold
+	builder.add_vertex(center+(u*cos(angle)*size.x+v*sin(angle)*size.y)*flute)

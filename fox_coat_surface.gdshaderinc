@@ -14,6 +14,13 @@ void fragment() {
 	SPECULAR = 0.29 + ember * 0.21;
 	EMISSION = vec3(1.0, 0.27, 0.06) * ember * (0.32 + 0.07 * sin(TIME * 4.0 + coat_position.x * 3.0));
 #ifdef CAMERA_CUT
+	if (use_gltf) {
+		ALBEDO = COLOR.rgb * tint.rgb;
+		ROUGHNESS = matte;
+		METALLIC = metal;
+		SPECULAR = 0.25;
+		EMISSION = glow.rgb * energy;
+	}
 	// Outside combat, open only a window around the rider's sightline.
 	vec3 focus = (VIEW_MATRIX * vec4(rider_focus.xyz,1.0)).xyz;
 	vec2 offset = VERTEX.xy * max(0.1,-focus.z) / max(0.1,-VERTEX.z) - focus.xy;

@@ -28,12 +28,12 @@ func build(host: Node3D) -> void:
 	traveler = Traveler.new()
 	stage.add_child(traveler)
 	traveler.build()
-	traveler.position = Land.ground(-2.62,4.82)
-	traveler.rotation.y = 2.75
+	traveler.position = Land.ground(-2.62,4.82) if host.portrait else Land.ground(-3.15,6.17)
+	traveler.rotation.y = 2.9
 	fox = Beast.new()
 	stage.add_child(fox)
 	fox.build(0)
-	fox.position = Land.ground(-0.95,2.32)
+	fox.position = Land.ground(-.95,2.32) if host.portrait else Land.ground(-.65,2.12)-Vector3.UP*.13
 	fox.rotation.y = -2.70
 	rim = OmniLight3D.new()
 	rim.light_color = Color("#ffcca0")
@@ -84,13 +84,18 @@ func tick(host: Node3D, delta: float) -> void:
 	traveler.upper.rotation.y += 0.083*sin(elapsed*0.61)
 	traveler.scarf.rotation.y += 0.18*sin(elapsed*1.35)+0.07*sin(elapsed*3.1)
 	traveler.scarf.rotation.x += 0.10*sin(elapsed*1.7+0.4)
-	fox.rotation.y = -2.70+0.15*sin(elapsed*0.67)
+	fox.rotation.y = (-2.7 if host.portrait else -3.83)+0.07*sin(elapsed*0.67)
 	fox.animate(delta)
 	rim.light_energy = 0.89+0.07*sin(elapsed*2.7)+0.035*sin(elapsed*6.0)
 	var camera: Camera3D = host.camera
 	var eye_x := (-2.05 if host.portrait else -3.77)+drift*0.25
-	var eye := Vector3(eye_x,Land.elevation(-3.65,10.75)+1.55+breath*0.06,10.54+0.18*breath)
-	var view := Land.ground(-1.58 if host.portrait else -3.72,4.15)+Vector3.UP*(0.55 if host.portrait else 1.31)
+	var eye := Vector3(eye_x,Land.elevation(-3.65,10.75)+(1.55 if host.portrait else 2.08)+breath*0.04,10.54+0.18*breath)
+	var view := Land.ground(-1.58 if host.portrait else -3.72,4.15)+Vector3.UP*(0.55 if host.portrait else 1.08)
+	# A small landscape-only dolly keeps the fox's lifted ears and tails
+	# inside the menu throughout the drift. No change to the journey camera.
+	if not host.portrait:
+		eye += (eye-view).normalized()*.18
+		view.y += .20
 	camera.position = eye
 	camera.look_at(view)
 	camera.fov = 59.0 if host.portrait else 46.0

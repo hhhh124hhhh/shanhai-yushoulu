@@ -409,7 +409,6 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 			var material := ShaderMaterial.new()
 			material.shader = FOX_CUT
 			wild_fox_fade[mesh] = {"original":mesh.material_override,"material":material,"blend":0.82,"depth":depth}
-			mesh.material_override = material
 		if wild_fox_fade.has(mesh) and depth > 0.0:
 			wild_fox_fade[mesh].depth = depth
 			wild_cut = true
@@ -422,14 +421,11 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 		var cut_depth: float = absf(entry.depth)
 		entry.depth = -cut_depth
 		if entry.blend < 0.015:
-			if mesh.material_override == entry.material:
-				mesh.material_override = entry.original
+			_restore_coat(mesh,entry.original)
 			wild_fox_fade.erase(mesh)
 		else:
 			# Keep the flanks visible when one wild tail crosses the traveller.
-			entry.material.set_shader_parameter("rider_focus",Vector4(chest.x,chest.y+0.18,chest.z,1.0))
-			entry.material.set_shader_parameter("camera_cut_depth",cut_depth)
-			entry.material.set_shader_parameter("camera_cut_strength",entry.blend)
+			_cut_coat(mesh,entry.material,Vector4(chest.x,chest.y+0.18,chest.z,1.0),cut_depth,entry.blend)
 	if wild_cut and delta > 0.0:
 		wild_fox_cut_frames += 1
 	for actor in near_actors:
@@ -558,7 +554,7 @@ func cut_partner(ally: Node3D, points: PackedVector3Array, chest: Vector3, face:
 		hits: Dictionary, delta: float, instant: bool) -> bool:
 	if cached_ally != ally:
 		if is_instance_valid(fox_mesh):
-			fox_mesh.material_override = fox_original
+			_restore_coat(fox_mesh,fox_original)
 		cached_ally = ally
 		ally_meshes = []
 		fox_mesh = null
@@ -590,12 +586,9 @@ func cut_partner(ally: Node3D, points: PackedVector3Array, chest: Vector3, face:
 			last_fox_depth = maxf(0.60,depth)
 		fox_blend = lerpf(fox_blend,1.0 if cut else 0.0,weight(delta,28.0 if cut else 6.0,instant))
 		if fox_blend > 0.009:
-			fox_mesh.material_override = fox_material
-			fox_material.set_shader_parameter("rider_focus",Vector4(chest.x,chest.y+0.18,chest.z,1.0-encounter_mix))
-			fox_material.set_shader_parameter("camera_cut_depth",last_fox_depth)
-			fox_material.set_shader_parameter("camera_cut_strength",fox_blend)
+			_cut_coat(fox_mesh,fox_material,Vector4(chest.x,chest.y+0.18,chest.z,1.0-encounter_mix),last_fox_depth,fox_blend)
 		else:
-			fox_mesh.material_override = fox_original
+			_restore_coat(fox_mesh,fox_original)
 	return cut_actor_parts(ally_meshes,chest,face,boss,eye,hits) or cut
 
 func cut_actor_parts(parts: Array[Node], chest: Vector3, face: Vector3, boss: Vector3, eye: Vector3, hits: Dictionary) -> bool:
@@ -682,3 +675,47 @@ func report() -> void:
 	print("JOURNEY CAMERA frames=%d compressed=%d terrain=%d props=%d ally=%d fades=%d encounter=%d min=%.3fm" % [
 		camera_frames,compressed_frames,terrain_frames,prop_frames,ally_frames,cut_frames,encounter_frames,min_distance])
 	print("V06 CAMERA tight_ride_frames=%d peak_candidate_cost=%.3f" % [tight_ride_frames,selected_obstruction])
+
+# The original fox stored colour and glow strength directly in COLOR.rgba.
+# Blender now stores neutral AO in COLOR and uses different material slots.
+# Preserve that separation when looking *through* a tail at the rider.
+func _restore_coat(mesh: MeshInstance3D, legacy: Material) -> void:
+	if not mesh.has_meta(&"zhuwei_source"):
+		mesh.material_override = legacy
+		return
+	if not mesh.get_meta(&"cut_active",false): return
+	var normal: Array = mesh.get_meta(&"coat_standard")
+	for i in normal.size():
+		mesh.set_surface_override_material(i,normal[i])
+	mesh.set_meta(&"cut_active",false)
+
+func _cut_coat(mesh: MeshInstance3D, legacy: ShaderMaterial, focus: Vector4, depth: float, amount: float) -> void:
+	var group: Array = [legacy]
+	if mesh.has_meta(&"zhuwei_source"):
+		if not mesh.has_meta(&"coat_masks"):
+			var normal: Array = []
+			var masks: Array = []
+			for i in mesh.mesh.get_surface_count():
+				var source := mesh.get_active_material(i) as StandardMaterial3D
+				var fx := ShaderMaterial.new()
+				fx.shader = FOX_CUT
+				fx.set_shader_parameter("use_gltf",true)
+				fx.set_shader_parameter("tint",source.albedo_color)
+				fx.set_shader_parameter("matte",source.roughness)
+				fx.set_shader_parameter("metal",source.metallic)
+				fx.set_shader_parameter("glow",source.emission)
+				fx.set_shader_parameter("energy",source.emission_energy_multiplier if source.emission_enabled else 0.)
+				normal.append(source)
+				masks.append(fx)
+			mesh.set_meta(&"coat_masks",masks)
+			mesh.set_meta(&"coat_standard",normal)
+		group = mesh.get_meta(&"coat_masks")
+		if not mesh.get_meta(&"cut_active",false):
+			for i in group.size(): mesh.set_surface_override_material(i,group[i])
+			mesh.set_meta(&"cut_active",true)
+	else:
+		mesh.material_override = legacy
+	for mat: ShaderMaterial in group:
+		mat.set_shader_parameter("rider_focus",focus)
+		mat.set_shader_parameter("camera_cut_depth",depth)
+		mat.set_shader_parameter("camera_cut_strength",amount)

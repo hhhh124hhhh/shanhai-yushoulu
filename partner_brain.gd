@@ -183,7 +183,15 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 		var camera_eye: Vector3 = world.camera.position
 		var best := INF
 		goal = partner.position
-		for candidate in [floor_pos+offset-trail,floor_pos-offset-trail,floor_pos-forward*(3.1+width),floor_pos+offset+forward*1.25,floor_pos-offset+forward*1.25]:
+		# Only the relaxed fox follow formation changes. All obstacle tests,
+		# combat decisions, mount positions and fallback lanes remain shared.
+		var frame_fox: bool = partner.kind == 0 and not is_instance_valid(enemy) and world.studies.order(partner.kind) != Studies.Order.GUARD
+		var fox_anchor := floor_pos + Vector3(1.15, 0.0, 0.65).rotated(Vector3.UP, heading)
+		var candidates := [floor_pos+offset-trail,floor_pos-offset-trail,floor_pos-forward*(3.1+width),floor_pos+offset+forward*1.25,floor_pos-offset+forward*1.25]
+		if frame_fox:
+			for spread in [1.25, 0.65, 0.0]:
+				candidates.push_front(fox_anchor + lateral*spread)
+		for candidate in candidates:
 			var spot := Land.grounded(candidate)
 			var path := (spot-partner.position).slide(Vector3.UP)
 			var facing: float = world.heading(path) if path.length_squared() > 0.25 else partner.rotation.y
@@ -198,7 +206,18 @@ func plan(partner: Beast, enemy: Beast, floor_pos: Vector3, in_danger: bool) -> 
 			if world.framing != null:
 				cost += world.framing.obstruction(spot+Vector3.UP*1.25,floor_pos+Vector3.UP*1.25,camera_eye,width+0.65)*6.0
 			cost += smoothstep(0.0,1.0,1.0-camera_eye.distance_to(spot)/4.0)*2.4
-			cost += 0.9 if lateral.dot(spot-floor_pos)*side < 0.0 else 0.0
+			if frame_fox:
+				# Prefer camera-side clearance over forcing a screen overlap.
+				var relative := (spot-floor_pos).slide(Vector3.UP)
+				cost += Space.flat(spot-fox_anchor).length()*1.55
+				# A clear right-rear position wins over a shorter left/front route.
+				# The same obstruction cost still widens or rejects bad framing.
+				if relative.dot(lateral) <= 0.35:
+					cost += 9.0
+				if relative.dot(forward) > -0.28:
+					cost += 8.0
+			else:
+				cost += 0.9 if lateral.dot(spot-floor_pos)*side < 0.0 else 0.0
 			# Never take the strip between the camera and the traveler. The fox used
 			# to walk into that lane and either fill the frame or get its head cut
 			# by the screen edge while the player stood still.

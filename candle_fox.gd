@@ -6,11 +6,15 @@ const CREAM = Color("#f5d3a1")
 const SOOT = Color("#30202d")
 const BRASS = Color("#efa757")
 const LEATHER = Color("#252c37")
+const FOX_ASSET := "res://assets/models/zhuwei_fox.glb"
 const PALETTE = preload("res://fox_coat.gdshader")
 const Steps = preload("res://ground_steps.gd")
 const TROT: Array[float] = [0.0,0.54,0.50,0.04]
 const CANTER: Array[float] = [0.0,0.39,0.10,0.52]
 
+static var fox_geometry: Mesh
+static var fox_bind: Skin
+static var fox_mats: Array[StandardMaterial3D] = []
 static var shared_mesh: ArrayMesh
 static var shared_skin: Skin
 static var shared_material: ShaderMaterial
@@ -19,6 +23,7 @@ var origins: Array[Vector3] = []
 var geometry: SurfaceTool
 var neck: int
 var skull: int
+var ears: Array[int] = []
 var tail_focus := 0.0
 var attention := 0.0
 var vigilance := 0.0
@@ -54,8 +59,13 @@ func build(has_tack: bool) -> void:
 			var b := joint("Tail"+n+"Mid", a, mid)
 			var c := joint("Tail"+n+"Tip", b, tip)
 			tail_joints.append(Vector3i(a,b,c))
+	# Append after all legacy joints to keep the controller IDs stable.
+	for side in [-1.,1.]:
+		ears.append(joint("EarL" if side<0 else "EarR",skull,Vector3(.253*side,2.112,-1.113)))
 	reset_bone_poses()
-	if shared_mesh == null:
+	if fox_geometry == null and ResourceLoader.exists(FOX_ASSET):
+		_prepare_skin()
+	if fox_geometry == null and shared_mesh == null:
 		geometry = SurfaceTool.new()
 		geometry.begin(Mesh.PRIMITIVE_TRIANGLES)
 		sculpt(body, hips)
@@ -69,15 +79,92 @@ func build(has_tack: bool) -> void:
 	var model := MeshInstance3D.new()
 	model.name = "CandleFoxSkinnedMesh"
 	add_child(model)
-	model.mesh = shared_mesh
-	model.skin = shared_skin
 	model.skeleton = NodePath("..")
-	model.material_override = shared_material
+	if fox_geometry != null:
+		model.mesh = fox_geometry
+		model.skin = fox_bind
+		model.extra_cull_margin = .89
+		model.set_meta(&"zhuwei_source",FOX_ASSET)
+		for i in fox_mats.size():
+			model.set_surface_override_material(i,fox_mats[i])
+	else:
+		model.mesh = shared_mesh
+		model.skin = shared_skin
+		model.material_override = shared_material
 	socket = BoneAttachment3D.new()
 	socket.bone_name = "Body"
 	add_child(socket)
 	if has_tack:
 		add_tack(socket)
+
+# Keep the existing procedural gait, foot planting, attack anticipation, camera
+# probes and saddle frame. Use the exported skin's joint order, not a guessed
+# index order. The mesh shares this exact rest space; the Blender root and
+# non-deforming group parents fold into the existing Body / Rump controls.
+func _prepare_skin() -> void:
+	var source := load(FOX_ASSET) as PackedScene
+	if source == null: return
+	var asset := source.instantiate()
+	var meshes := asset.find_children("*","MeshInstance3D",true,false)
+	if meshes.size()==1 and _map_skin(meshes[0] as MeshInstance3D):
+		asset.free()
+		return
+	push_warning("Unmatched Zhuwei skin, using procedural fox.")
+	asset.free()
+
+func _map_skin(model: MeshInstance3D) -> bool:
+	var imported := model.get_node_or_null(model.skeleton) as Skeleton3D
+	if imported == null or model.skin == null: return false
+	var mapped := Skin.new()
+	var seen := {}
+	for i in model.skin.get_bind_count():
+		var label := String(model.skin.get_bind_name(i))
+		if label.is_empty():
+			var bone := model.skin.get_bind_bone(i)
+			if bone < 0: return false
+			label = imported.get_bone_name(bone)
+		if label in ["Root","Spine"]: label="Body"
+		if label=="Tail": label="Rump"
+		var joint_id := find_bone(label)
+		if joint_id<0: return false
+		seen[label] = true
+		mapped.add_bind(joint_id,get_bone_global_rest(joint_id).affine_inverse())
+	for i in get_bone_count():
+		if not seen.has(String(get_bone_name(i))): return false
+	var mats: Array[StandardMaterial3D] = []
+	for i in model.mesh.get_surface_count():
+		var source := model.get_active_material(i) as StandardMaterial3D
+		if source==null: return false
+		var m := source.duplicate() as StandardMaterial3D
+		m.vertex_color_use_as_albedo = true
+		m.set_meta(&"lookdev_matte",true)
+		var id := m.resource_name.to_lower()
+		if "eye" not in id and m.metallic < .3:
+			m.roughness = maxf(.82,m.roughness)
+			m.metallic_specular = .25
+		# Preserve the fox's baked copper-gold vertex gradients. The LDR
+		# Compatibility pass needs more headroom under the warm valley sun.
+		var ldr := RenderingServer.get_current_rendering_method()=="gl_compatibility"
+		if "eye" not in id and "stocking" not in id and "sable" not in id:
+			var dye := .64 if ldr else .88
+			if "whitefur" in id or "suncream" in id:
+				dye = .59 if ldr else .84
+			m.albedo_color *= Color(dye,dye,dye,1.)
+		if "tailflame" in id:
+			m.emission_enabled = true
+			m.emission = Color("#ff9738")
+			m.emission_energy_multiplier = .095 if ldr else .13
+		elif "suncream" in id:
+			m.emission_energy_multiplier = .13
+		if "fur" in id:
+			m.rim_enabled = true
+			m.rim = .085 if ldr else .2
+			m.rim_tint = .86
+		mats.append(m)
+	fox_geometry = model.mesh
+	fox_bind = mapped
+	fox_mats = mats
+	return true
 
 func joint(label: String, parent: int, at: Vector3) -> int:
 	var id := get_bone_count()
@@ -92,8 +179,9 @@ func sculpt(body: int, hips: int) -> void:
 		[Vector3(0,1.35,-1.05), Vector2(0.08,0.15), body],
 		[Vector3(0,1.29,-0.81), Vector2(0.46,0.52), body],
 		[Vector3(0,1.26,-0.43), Vector2(0.53,0.53), body],
-		[Vector3(0,1.30,0.02), Vector2(0.44,0.39), body, hips, 0.24],
-		[Vector3(0,1.32,0.48), Vector2(0.49,0.43), hips],
+		[Vector3(0,1.37,-0.01), Vector2(0.374,0.337), body, hips, 0.23],
+		[Vector3(0,1.39,0.24), Vector2(0.338,0.302), body, hips, 0.48],
+		[Vector3(0,1.35,0.53), Vector2(0.462,0.407), hips],
 		[Vector3(0,1.34,0.83), Vector2(0.40,0.36), hips],
 		[Vector3(0,1.4,1.07), Vector2(0.015,0.015), hips],
 	], [COAT, CREAM], 24)
@@ -108,10 +196,12 @@ func sculpt(body: int, hips: int) -> void:
 		[Vector3(0,1.94,-0.86), Vector2(0.08,0.085), skull],
 		[Vector3(0,1.95,-1.06), Vector2(0.42,0.32), skull],
 		[Vector3(0,1.93,-1.34), Vector2(0.36,0.28), skull],
+		[Vector3(0,1.90,-1.43), Vector2(0.31,0.24), skull],
+		[Vector3(0,1.88,-1.49), Vector2(0.272,0.206), skull],
 		[Vector3(0,1.83,-1.57), Vector2(0.22,0.16), skull],
 		[Vector3(0,1.78,-1.84), Vector2(0.12,0.09), skull],
 		[Vector3(0,1.79,-1.91), Vector2(0.065,0.05), skull],
-	], [MANE, CREAM], 24)
+	], [MANE, CREAM], 40, Vector3.UP, true)
 	oval(Vector3(0,1.805,-1.889), Vector3(0.107,0.066,0.081), skull, SOOT)
 	for side in [-1.0, 1.0]:
 		loft([
@@ -124,10 +214,10 @@ func sculpt(body: int, hips: int) -> void:
 			[Vector3(side*0.36,2.29,-1.146), Vector2(0.096,0.023), skull],
 			[Vector3(side*0.49,2.53,-1.055), Vector2(0.006,0.007), skull],
 		], [Color("#f5b390")], 10, Vector3.FORWARD)
-		oval(Vector3(side*0.313,1.995,-1.478), Vector3(0.079,0.082,0.133), skull, SOOT)
-		oval(Vector3(side*0.358,2.002,-1.523), Vector3(0.038,0.057,0.075), skull, BRASS)
-		oval(Vector3(side*0.386,2.009,-1.537), Vector3(0.008,0.05,0.025), skull, SOOT)
-		oval(Vector3(side*0.391,2.031,-1.566), Vector3(0.009,0.014,0.014), skull, Color("#fff0cd"))
+		oval(Vector3(side*0.252,1.997,-1.469), Vector3(0.054,0.061,0.102), skull, SOOT)
+		oval(Vector3(side*0.286,1.999,-1.489), Vector3(0.024,0.034,0.053), skull, BRASS)
+		oval(Vector3(side*0.304,2.002,-1.499), Vector3(0.008,0.032,0.016), skull, SOOT)
+		oval(Vector3(side*0.309,2.015,-1.515), Vector3(0.004,0.008,0.009), skull, Color("#dccda9"))
 		# Brow streak and cheek ruff share the head bone and the existing skin.
 		loft([
 			[Vector3(side*0.155,2.074,-1.445),Vector2(0.012,0.012),skull],
@@ -192,7 +282,7 @@ func oval(at: Vector3, size: Vector3, bone: int, color: Color) -> void:
 		rings.append([at+Vector3(0,0,cos(angle)*size.z), Vector2(size.x,size.y)*width, bone])
 	loft(rings, [color], 12)
 
-func loft(rings: Array, colors: Array, sides: int, up := Vector3.UP) -> void:
+func loft(rings: Array, colors: Array, sides: int, up := Vector3.UP, eye_sockets := false) -> void:
 	var points := PackedVector3Array()
 	var shades := PackedColorArray()
 	for i in range(rings.size()):
@@ -216,7 +306,11 @@ func loft(rings: Array, colors: Array, sides: int, up := Vector3.UP) -> void:
 				tint = tint.darkened(0.26*(1.0-smoothstep(0.0,0.082,absf(edge-0.59))))
 			tint.a = smoothstep(0.70,1.0,along) if colors.size() == 3 and colors[2] == BRASS else 0.0
 			shades.append(tint)
-			points.append(ring[0]+across*cos(angle)*ring[1].x+vertical*sin(angle)*ring[1].y)
+			var point: Vector3 = ring[0]+across*cos(angle)*ring[1].x+vertical*sin(angle)*ring[1].y
+			if eye_sockets and absf(point.x) > 0.09:
+				var recess := 1.0-smoothstep(0.0,1.0,Vector2((point.y-2.0)/0.105,(point.z+1.473)/0.126).length())
+				point.x *= 1.0-0.20*recess
+			points.append(point)
 	for i in range(rings.size()-1):
 		for k in range(sides):
 			var next := (k+1)%sides
@@ -234,12 +328,84 @@ func loft(rings: Array, colors: Array, sides: int, up := Vector3.UP) -> void:
 
 func add_tack(saddle: Node3D) -> void:
 	var forms = preload("res://forms.gd")
-	forms.oval(saddle,Vector3(0,1.75,-0.07),Vector3(0.43,0.12,0.56),BRASS)
-	forms.oval(saddle,Vector3(0,1.82,-0.08),Vector3(0.39,0.115,0.46),LEATHER)
+	preload("res://saddle_cloth.gd").mount(saddle,true)
 	for side in [-1.0,1.0]:
-		forms.arc(saddle,[Vector3(side*0.31,1.80,0.11),Vector3(side*0.51,1.56,0.07),Vector3(side*0.56,1.36,-0.02)],0.026,BRASS)
-		forms.oval(saddle,Vector3(side*0.56,1.36,-0.02),Vector3(0.082,0.044,0.13),LEATHER)
-		forms.arc(saddle,[Vector3(side*0.25,1.83,-0.21),Vector3(side*0.31,2.18,-0.46),Vector3(side*0.28,2.02,-0.71),Vector3(side*0.25,1.86,-1.11)],0.021,LEATHER)
+		forms.arc(saddle,[Vector3(side*0.41,1.71,0.11),Vector3(side*0.48,1.56,0.07),Vector3(side*0.56,1.36,-0.02)],0.026,BRASS).set_meta(&"rider_replaced",true)
+		forms.oval(saddle,Vector3(side*0.56,1.36,-0.02),Vector3(0.082,0.044,0.13),LEATHER).set_meta(&"rider_replaced",true)
+
+	# Only a partnered fox wears the noseband. It belongs to Head, never
+	# Body: keep both cheek ends at the existing live rein attachment points.
+	if fox_geometry != null:
+		var cheek := BoneAttachment3D.new()
+		cheek.name = "FoxBridle"
+		cheek.bone_name = "Head"
+		add_child(cheek)
+		var band := MeshInstance3D.new()
+		band.name = "CurvedNoseband"
+		cheek.add_child(band)
+		band.mesh = _noseband()
+		# An inset stud on the leather return, before it enters the ruff.
+		for side in [-1.,1.]:
+			forms.oval(cheek,Vector3(.341*side,-.014,-.395),Vector3(.014,.017,.017),Color("#b88a4d"))
+
+# R5's apparent strap was a background post behind the nose. The width here
+# is 70% of its approx. 58 mm visual reference, not a scaled part of the GLB.
+const BAND_WIDTH := .058 * .70
+static var band_mesh: ArrayMesh
+
+static func _noseband() -> ArrayMesh:
+	if band_mesh != null:
+		return band_mesh
+	# Rest-space samples of the sculpt, muzzle crest to the bit. Curve both
+	# edges together around the bridge, then taper below the orbital cup.
+	var half := PackedVector3Array([
+		Vector3(0,1.981,-1.682), Vector3(.055,1.975,-1.682),
+		Vector3(.105,1.951,-1.681), Vector3(.145,1.910,-1.677),
+		Vector3(.171,1.861,-1.663), Vector3(.201,1.835,-1.626),
+		Vector3(.234,1.829,-1.554), Vector3(.289,1.833,-1.498),
+		Vector3(.346,1.836,-1.470), Vector3(.345,1.835,-1.427)])
+	var controls := PackedVector3Array()
+	for i in range(half.size()-1,0,-1):
+		controls.append(half[i]*Vector3(-1,1,1))
+	controls.append_array(half)
+	var path := PackedVector3Array()
+	var last := controls.size()-1
+	for i in last:
+		for s in 3:
+			path.append(controls[i].cubic_interpolate(controls[i+1],controls[maxi(0,i-1)],controls[mini(last,i+2)],s/3.))
+	path.append(controls[last])
+	var shape := SurfaceTool.new()
+	shape.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cross_section := PackedVector2Array([
+		Vector2(-1,0),Vector2(-.8,1),Vector2(.8,1),Vector2(1,0),
+		Vector2(.8,-1),Vector2(-.8,-1)])
+	for i in path.size():
+		var p := path[i]
+		var tangent := (path[mini(i+1,path.size()-1)]-path[maxi(0,i-1)]).normalized()
+		var nose := Vector3(p.x, maxf(.006,p.y-1.828),-.079)
+		var outward := nose.slide(tangent).normalized()
+		var across := tangent.cross(outward)
+		var width := BAND_WIDTH * .5 * (1.-.32*smoothstep(.14,.24,absf(p.x)))
+		for j in cross_section.size():
+			var uv := cross_section[j]
+			shape.set_color(Color("#995e37") if j==0 or j==3 else Color("#542e20"))
+			shape.set_normal((outward*uv.y+across*pow(uv.x,3.)).normalized())
+			shape.add_vertex(p-Vector3(0,1.85,-1.08)+width*across*uv.x+.004*outward*uv.y)
+			if i>0:
+				var n := cross_section.size()
+				var a := n*i+j
+				var b := n*i+(j+1)%n
+				for idx in [a-n,b,b-n,a-n,a,b]: shape.add_index(idx)
+	band_mesh = shape.commit()
+	var mat := StandardMaterial3D.new()
+	mat.resource_name = "Mat_FoxRussetLeather"
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = .87
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.set_meta(&"lookdev_matte",true)
+	band_mesh.surface_set_material(0,mat)
+	return band_mesh
 
 func pose(phase: float, gait: float, stride: float, windup: float, lunge: float, hit: float, slope: float, bank: float, drive: float, flight: float, landing: float) -> void:
 	var crouch := smoothstep(0.0,0.65,windup)
@@ -250,6 +416,9 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 	rotation = Vector3(slope+crouch*0.19-lunge*0.13+drive*0.42+compression*0.17,0,bank+hit*0.16)
 	set_bone_pose_rotation(neck, Quaternion(Vector3.RIGHT,0.09*sin(phase*2.8)-crouch*0.27+lunge*0.20-vigilance*0.095-compression*0.13))
 	set_bone_pose_rotation(skull, Quaternion(Vector3.UP,0.08*sin(phase*1.7)+attention*(1.0-crouch*0.76)) * Quaternion(Vector3.RIGHT,0.06*sin(phase*3.2)+crouch*0.14))
+	for i in ears.size():
+		var twitch := pow(maxf(0.,sin(phase*2.04+i*1.71)),10.)
+		set_bone_pose_rotation(ears[i],Quaternion(Vector3.RIGHT,.06*sin(phase*3.1+.4*i)+.16*twitch-.2*stride))
 	for i in range(leg_joints.size()):
 		var pair := leg_joints[i]
 		var hind := i%2 == 1
@@ -259,9 +428,11 @@ func pose(phase: float, gait: float, stride: float, windup: float, lunge: float,
 	for i in range(tail_joints.size()):
 		var pair := tail_joints[i]
 		var wave := phase*3.1+i*0.56
-		set_bone_pose_rotation(pair.x, Quaternion.from_euler(Vector3(sin(wave)*0.09+stride*0.15+streaming*0.35,cos(wave*0.8)*0.12-bank*0.9+streaming*(i-4)*0.09,sin(wave)*0.075)))
-		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18+streaming*0.24-compression*0.18,cos(wave-0.7)*0.12,0.0)))
-		set_bone_pose_rotation(pair.z, Quaternion(Vector3.RIGHT,sin(wave-1.5)*0.23-compression*0.12))
+		var trailing := gait*0.82-i*0.37
+		var motion := smoothstep(0.06,0.82,stride)*clampf(1.0-maxf(crouch,lunge),0.0,1.0)*0.11
+		set_bone_pose_rotation(pair.x, Quaternion.from_euler(Vector3(sin(wave)*0.09+stride*0.15+streaming*0.35,cos(wave*0.8)*0.12-bank*0.9+streaming*(i-4)*0.09,sin(wave)*0.075+sin(trailing)*motion*0.40)))
+		set_bone_pose_rotation(pair.y, Quaternion.from_euler(Vector3(sin(wave-0.85)*0.18+streaming*0.24-compression*0.18,cos(wave-0.7)*0.12,sin(trailing-0.76)*motion*0.80)))
+		set_bone_pose_rotation(pair.z, Quaternion(Vector3.RIGHT,sin(wave-1.5)*0.23-compression*0.12+sin(trailing-1.50)*motion))
 
 func plant_on_ground(stepper: Steps, root: Node3D, delta: float, flight: float, attack: float) -> void:
 	var speed := stepper.velocity.length()

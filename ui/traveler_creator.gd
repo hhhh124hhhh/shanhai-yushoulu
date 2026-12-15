@@ -209,7 +209,7 @@ func tiles(title: String, key: String) -> void:
 		viewport.add_child(lens)
 		lens.projection = Camera3D.PROJECTION_ORTHOGONAL
 		lens.size = 2.18 if key=="coat" else .57
-		var target := Vector3(0,(.95 if key=="coat" else 1.68)*model.upper.scale.y,0)
+		var target := Vector3(0,(.91 if key=="coat" else (model.PlayerModel.FACE_Y if model.avatar != null else 1.68))*model.upper.scale.y,0)
 		lens.position = target+Vector3(-.63,.14,-2.68)
 		lens.look_at(target)
 		lens.current = true
@@ -338,7 +338,7 @@ func _process(delta: float) -> void:
 	update_camera(1.0-exp(-delta*13.0))
 
 func update_camera(weight: float) -> void:
-	var target := Vector3(0,(1.69 if closeup else .96)*actor.upper.scale.y,0)
+	var target := Vector3(0,((actor.PlayerModel.FACE_Y if actor.avatar != null else 1.69) if closeup else .91)*actor.upper.scale.y,0)
 	var direction := Vector3(sin(yaw)*cos(pitch),sin(pitch)+(.025 if closeup else .12),-cos(yaw)*cos(pitch))
 	camera.position = camera.position.lerp(target+direction*3.0,weight)
 	camera.look_at(camera.position-direction*3.0)

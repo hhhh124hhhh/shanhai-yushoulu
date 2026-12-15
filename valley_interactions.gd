@@ -16,7 +16,10 @@ static func shrine_at(world: Node3D) -> int:
 		var gap := Space.flat(ground-at).length_squared()
 		if gap <= distance and absf(ground.y-at.y) < 2.1:
 			var rim := at+(ground-at).slide(Vector3.UP).normalized()*(Land.SHRINE_RADIUS+0.25)
-			if not Space.lane_clear(ground,rim,0.14,world.spatial_obstacles):
+			# The locked gate only explains its requirement. A pillar must not hide
+			# that hint, but lighting a shrine still requires a clear path.
+			var locked_gate: bool = index == 3 and not world.victory
+			if not locked_gate and not Space.lane_clear(ground,rim,0.14,world.spatial_obstacles):
 				continue
 			distance = gap
 			nearest = index
