@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Props = preload("res://lookdev_props.gd")
-const Art = preload("res://assets/v09/stylized_meshes.gd")
+const Nature := preload("res://qingqiu_nature.gd")
 const Land = preload("res://landscape.gd")
 const Form = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
@@ -43,13 +43,21 @@ func build(world: Node3D) -> void:
 		var rebuilt := Land.in_art_sample(at)
 		rock(scene,rng,at,size,site[2],not rebuilt)
 		if rebuilt:
-			var cliff := Art.place(scene,"escarpment",at-Vector3.UP*0.50,size*Vector3(1.08,0.79,0.98))
+			var cliff := Form.shape(scene,Nature.escarpment(),at-Vector3.UP*0.50,size*Vector3(1.08,0.79,0.98),Color.WHITE)
 			cliff.material_override = Props.stone()
 			cliff.rotation.y = 0.51 if at.x > 0.0 else -0.66
 			var shoulder_at := Land.ground(at.x+signf(at.x)*size.x*0.37,at.z+size.z*0.29)
-			var shoulder := Art.place(scene,"slate",shoulder_at-Vector3.UP*0.42,size*Vector3(0.56,0.46,0.50))
+			var shoulder := Form.shape(scene,Nature.escarpment(),shoulder_at-Vector3.UP*0.42,size*Vector3(0.56,0.39,0.50),Color.WHITE)
 			shoulder.material_override = Props.stone()
 			shoulder.rotation.y = cliff.rotation.y+0.71
+			# Lower step and embedded, irregular talus; no additional collision.
+			for i in 15:
+				var angle := TAU*i/15.0+0.06*cos(i*3.8)
+				var base := Land.ground(at.x+cos(angle)*size.x*0.91,at.z+sin(angle)*size.z*0.82)
+				var r := (0.095+0.071*cos(i*4.11))*size.x
+				var chip := Form.shape(scene,Nature.pebble(),base+Vector3.UP*r*0.11,Vector3(r,r*0.97,r*0.81),Color.WHITE)
+				chip.material_override = Props.stone(Color("#5f5744").lerp(Color("#676f54"),float(i%4)/3.0))
+				chip.rotation.y = angle*2.33
 			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(0.93,0.59,0.87)),at+Vector3.UP*size.y*0.25))
 		else:
 			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(1.03,0.88,1.04)),at+Vector3.UP*size.y*0.41))
@@ -124,30 +132,24 @@ func set_rain(raining: bool) -> void:
 
 func sacred_tree(parent: Node3D, at: Vector3, rng: RandomNumberGenerator) -> void:
 	var root := Form.pivot(parent,at)
-	var bark := Color("#34323a")
-	var limbs: Array[Vector3] = [Vector3(-0.36,1.7,0.04),Vector3(-0.65,3.3,-0.32),Vector3(0.9,4.7,-0.72)]
-	var from := Vector3.ZERO
-	for i in range(limbs.size()):
-		var end := limbs[i]
-		Form.beam(root,from,end,0.55-i*0.12,0.46-i*0.14,bark,8)
-		from = end
-	for i in range(7):
-		var branch := limbs[1+i%2]
-		var a := TAU*i/7.0
-		var span := Vector3(cos(a)*2.85,0.4+sin(a*1.7),sin(a)*2.55)
-		var tip := branch+span
-		Form.arc(root,[branch,branch+span*0.52+Vector3.UP*0.47,tip,tip+Vector3.UP*0.48],0.17,bark)
-		for j in range(5):
-			var point := tip+Vector3(rng.randf_range(-0.76,0.76),rng.randf_range(-0.27,0.64),rng.randf_range(-0.76,0.76))
-			var leaf := Form.oval(root,point,Vector3(rng.randf_range(0.52,0.97),0.19,rng.randf_range(0.40,0.72)),Color("#688d76").lerp(JADE,j/7.0))
-			leaf.rotation.z = rng.randf_range(-0.46,0.46)
-			if j < 2:
-				var flower := Form.oval(root,point+Vector3.UP*0.25,Vector3(0.13,0.18,0.13),JADE)
-				var lit := Form.material(JADE).duplicate() as StandardMaterial3D
-				lit.emission_enabled = true
-				lit.emission = JADE
-				lit.emission_energy_multiplier = 1.2
-				flower.material_override = lit
+	var crown := Form.pivot(root,Vector3.ZERO)
+	crown.scale = Vector3.ONE*1.34
+	crown.rotation.y = 1.07 if at.x > 0.0 else -0.37
+	Nature.plant(crown,false)
+	# Retain jade blossoms near the new branch tips and the original light.
+	var lit := Form.material(JADE).duplicate() as StandardMaterial3D
+	lit.emission_enabled = true
+	lit.emission = JADE
+	lit.emission_energy_multiplier = 1.2
+	for point: Vector3 in [Vector3(-2.48,2.51,-0.08),Vector3(-1.73,2.83,-0.95),
+			Vector3(1.28,2.63,1.32),Vector3(1.43,3.08,-1.1),Vector3(-0.88,3.46,1.11),
+			Vector3(2.07,3.74,-0.06),Vector3(-0.95,4.12,-0.59)]:
+		for side: float in [-1.0,1.0]:
+			var flower := Form.oval(crown,point+Vector3(side*0.48,-0.26,0.47),Vector3(0.075,0.12,0.075),JADE)
+			flower.material_override = lit
+	# Five discarded ellipsoids per branch each used six uniform samples.
+	for unused in 7*5*6:
+		rng.randf()
 	var light := OmniLight3D.new()
 	light.position = Vector3(0,3.4,0)
 	light.light_color = JADE
@@ -159,7 +161,7 @@ func waystones(parent: Node3D, rng: RandomNumberGenerator) -> void:
 	for i in range(7):
 		var at := Land.ground(6.2+i*0.73,-39.2-i*0.65)
 		var angle := rng.randf_range(-0.25,0.25)
-		var stone := Form.oval(parent,at+Vector3.UP*0.09,Vector3(0.66,0.16,0.42),Color("#88949b"))
+		var stone := Form.shape(parent,Nature.pebble(),at+Vector3.UP*0.04,Vector3(0.66,0.24,0.42),Color("#65735c"))
 		stone.rotation.y = angle
 	for i in range(3):
 		var at := Land.ground(-30.0+i*0.84,-46.3)

@@ -265,6 +265,10 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	lead += heading*travel*lerpf(0.32,0.82,ride)
 	var desired_aim := chest+Vector3.UP*lerpf(0.38,0.17,encounter_mix)+lead*(1.0-encounter_mix*0.55)
 	desired_aim += Vector3.UP*travel*0.18
+	# Ease the wide saddle shot through boarding. Keep the full encounter
+	# angle for telegraphs; the usual clearance solver gets the last word.
+	var wide := ride*(1.0-encounter_mix) if is_instance_valid(ally) and int(ally.get("kind")) in [4,5] else 0.0
+	desired_aim += Vector3.UP*(0.08*wide)
 	desired_aim += separation.limit_length(7.3)*((0.29 if lookout != null else 0.10)*encounter_mix*attention)
 	if group_tell:
 		# Shift composition within the requested view. Rear threats never steal the orbit.
@@ -282,7 +286,7 @@ func compose(world: Node3D, orbit: Vector3, delta: float, instant: bool) -> Vect
 	var desired := aim
 	var best := INF
 	var best_angle := shoulder
-	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift+0.78*fox_lift
+	var lift_amount := 0.75*ride+0.42*encounter_mix+zone_lift+0.78*fox_lift-0.45*wide
 	var camera_orbit := orbit*lerpf(1.0,1.27-0.09*(1.0-encounter_mix),ride)
 	var angles := [shoulder]
 	angles.append_array(ANGLES)

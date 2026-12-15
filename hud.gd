@@ -89,7 +89,7 @@ func label(parent: Control, size: int, color := CREAM) -> Label:
 
 func block(rect: Vector4, offset: Vector4, alignment := Backdrop.LEFT) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",Palette.panel(0.84 if alignment == Backdrop.CENTER else 0.9,19 if alignment == Backdrop.PILL else 13))
+	panel.add_theme_stylebox_override("panel",Palette.panel())
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view.add_child(panel)
 	panel.anchor_left = rect.x
@@ -237,7 +237,7 @@ func ornament(parent: Control, is_landmark := false) -> void:
 func capsule(id: StringName, title: String) -> Label:
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.add_theme_stylebox_override("panel",Palette.plate(Color(INK,0.86),Color(GOLD,0.76),19,11,5))
+	pill.add_theme_stylebox_override("panel",Palette.panel(11,5))
 	resources_strip.add_child(pill)
 	var line := row(pill)
 	line.add_child(Palette.emblem(id,21))
@@ -330,7 +330,7 @@ func layout_bottom() -> void:
 func make_world_prompt() -> void:
 	world_prompt = PanelContainer.new()
 	world_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	world_prompt.add_theme_stylebox_override("panel",Palette.plate(Color(INK,0.87),Color(GOLD,0.86),16,10,5))
+	world_prompt.add_theme_stylebox_override("panel",Palette.panel(10,5))
 	view.add_child(world_prompt)
 	var line := row(world_prompt)
 	prompt_key = KeyHints.keycap(line,14 if not portrait else 16)

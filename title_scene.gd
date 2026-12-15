@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Production = preload("res://production_assets.gd")
+const Journey = preload("res://valley_journey.gd")
 const Land = preload("res://landscape.gd")
 const Traveler = preload("res://traveler.gd")
 const Beast = preload("res://beast.gd")
@@ -21,6 +23,8 @@ func build(host: Node3D) -> void:
 		actors.append(host.companion)
 	for actor in host.beasts:
 		actors.append(actor)
+	if host.journey != null:
+		frame_gate(host.journey.deck_root)
 	for actor in actors:
 		previous_visibility.append(actor.visible)
 		actor.hide()
@@ -33,7 +37,7 @@ func build(host: Node3D) -> void:
 	fox = Beast.new()
 	stage.add_child(fox)
 	fox.build(0)
-	fox.position = Land.ground(-.95,2.32) if host.portrait else Land.ground(-.65,2.12)-Vector3.UP*.13
+	fox.position = Land.ground(-.95,2.32) if host.portrait else Land.ground(-.78,2.03)-Vector3.UP*.13
 	fox.rotation.y = -2.70
 	rim = OmniLight3D.new()
 	rim.light_color = Color("#ffcca0")
@@ -43,6 +47,31 @@ func build(host: Node3D) -> void:
 	rim.position = Land.ground(-0.35,1.5)+Vector3.UP*2.55
 	add_embers()
 	tick(host,0.0)
+
+func frame_gate(landmarks: Node3D) -> void:
+	# The real station gate is behind the title camera. Instance only its
+	# artwork for the portrait (no second collider or camera obstacle).
+	var fork := Land.grounded(Journey.FORK)
+	for node in landmarks.get_children():
+		if not (node is Node3D and node.position.is_equal_approx(fork)):
+			continue
+		var portrait_gate := Production.scene(Production.GATE_PATH)
+		if portrait_gate == null:
+			return
+		actors.append(node)
+		stage.add_child(portrait_gate)
+		portrait_gate.position = Land.ground(fork.x+0.85,fork.z)-Vector3.UP*0.15
+		Production.calibrate(portrait_gate)
+		for mesh: MeshInstance3D in portrait_gate.find_children("*","MeshInstance3D",true,false):
+			for i in mesh.mesh.get_surface_count():
+				var mat := mesh.get_active_material(i) as StandardMaterial3D
+				if mat != null and mat.resource_name == "Mat_LanternGlow":
+					var paper := mat.duplicate() as StandardMaterial3D
+					paper.albedo_color = Color("#c02318")
+					paper.emission = Color("#ef1e12")
+					paper.emission_energy_multiplier = 1.8
+					mesh.set_surface_override_material(i,paper)
+		return
 
 func add_embers() -> void:
 	var sparks := CPUParticles3D.new()
@@ -88,17 +117,22 @@ func tick(host: Node3D, delta: float) -> void:
 	fox.animate(delta)
 	rim.light_energy = 0.89+0.07*sin(elapsed*2.7)+0.035*sin(elapsed*6.0)
 	var camera: Camera3D = host.camera
-	var eye_x := (-2.05 if host.portrait else -3.77)+drift*0.25
-	var eye := Vector3(eye_x,Land.elevation(-3.65,10.75)+(1.55 if host.portrait else 2.08)+breath*0.04,10.54+0.18*breath)
-	var view := Land.ground(-1.58 if host.portrait else -3.72,4.15)+Vector3.UP*(0.55 if host.portrait else 1.08)
+	var eye_x := (-2.05 if host.portrait else -3.77)+drift*(.25 if host.portrait else .16)
+	var eye := Vector3(eye_x,Land.elevation(-3.65,10.75)+(1.55 if host.portrait else 1.97)+breath*0.04,10.54+(.18 if host.portrait else .095)*breath)
+	var view := Land.ground(-1.58 if host.portrait else -3.64,4.15)+Vector3.UP*(0.55 if host.portrait else 1.08)
 	# A small landscape-only dolly keeps the fox's lifted ears and tails
 	# inside the menu throughout the drift. No change to the journey camera.
 	if not host.portrait:
-		eye += (eye-view).normalized()*.18
-		view.y += .20
+		eye += (eye-view).normalized()*.04
+		view.y += .245
 	camera.position = eye
 	camera.look_at(view)
 	camera.fov = 59.0 if host.portrait else 46.0
+	# A narrower window must not crop the rightmost tails. Keep the same
+	# horizontal framing as 16:9 by extending just the vertical field.
+	var size := camera.get_viewport().get_visible_rect().size
+	if not host.portrait and size.x > 0.0 and size.aspect() < 16.0/9.0:
+		camera.fov = rad_to_deg(2.0*atan(tan(deg_to_rad(23.0))*(16.0/9.0)/size.aspect()))
 
 func finish(host: Node3D) -> void:
 	stage.hide()

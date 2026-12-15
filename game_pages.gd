@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const TitleChoice = preload("res://ui/title_choice.gd")
+const TITLE_GOLD = preload("res://assets/ui/title_gold.gdshader")
 const KeyHints = preload("res://ui/key_hints.gd")
 
 signal action_requested(action: StringName)
@@ -95,7 +97,7 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	anchor.add_child(placement)
 	panel = PanelContainer.new()
 	panel.size_flags_vertical = Control.SIZE_SHRINK_END if cover and portrait else Control.SIZE_SHRINK_CENTER
-	panel.add_theme_stylebox_override("panel",Palette.plate(Color(INK,0.0) if cover else Color(INK,0.92),Color(BRASS,0) if cover else Color(BRASS,0.64),16,10 if cover else 19,7 if cover else 14))
+	panel.add_theme_stylebox_override("panel",Palette.plate(Color.TRANSPARENT,Color.TRANSPARENT,0,10,7) if cover else Palette.panel(19,14))
 	placement.add_child(panel)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -106,17 +108,14 @@ func display(page: StringName, data: Dictionary = {}) -> void:
 	menu_body = body
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var practice := bool(data.get("practice",false))
-	body.add_theme_constant_override("separation",9 if cover else 7)
+	body.add_theme_constant_override("separation",(10 if portrait else 14) if cover else 7)
 	scroll.add_child(body)
 	anchor.resized.connect(fit_page)
 	match page:
 		&"title":
-			var title := text(body,"山海驭兽录",54 if portrait else 72,PAPER,true)
-			title.add_theme_color_override("font_shadow_color",Color("#091e24"))
-			title.add_theme_constant_override("shadow_offset_y",4)
-			title.add_theme_constant_override("shadow_outline_size",4)
-			text(body,"踏入青丘雾谷，与异兽结契同行",18,BRASS)
-			divider(body)
+			cover_heading(body)
+			if not portrait:
+				divider(body)
 			var saved := bool(data.get("saved",false))
 			if saved:
 				button(body,"继续旅程", &"continue",true)
@@ -288,7 +287,7 @@ func fit_page() -> void:
 		return
 	var narrow := portrait or available.x < 740.0
 	var compact := current in [&"settings",&"confirm",&"pause",&"site_bed"]
-	var desired := 450.0 if current == &"title" or compact else (468.0 if narrow else 634.0)
+	var desired := 360.0 if current == &"title" else (450.0 if compact else (468.0 if narrow else 634.0))
 	scroll.custom_minimum_size.x = maxf(240.0,minf(desired,available.x-(70.0 if narrow else 132.0)))
 	if is_instance_valid(recipe_grid):
 		recipe_grid.columns = 2 if scroll.custom_minimum_size.x < 420.0 else 4
@@ -519,7 +518,7 @@ func show_recipes(body: VBoxContainer, page: StringName, habitat: RefCounted, ke
 			buttons.back().expand_icon = true
 			buttons.back().add_theme_constant_override("icon_max_width",18)
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel",card(Color("#101f24"),Color("#615741"),9))
+	plate.add_theme_stylebox_override("panel",Palette.panel(12,7))
 	body.add_child(plate)
 	var detail := VBoxContainer.new()
 	plate.add_child(detail)
@@ -816,18 +815,55 @@ func feedback(message: String) -> void:
 
 func set_shade(cover: bool) -> void:
 	var gradient := Gradient.new()
-	gradient.offsets = PackedFloat32Array([0.0,0.57,1.0])
-	if not cover:
-		gradient.colors = PackedColorArray([Color(INK,0.44),Color(INK,0.31),Color(INK,0.56)])
-	elif portrait:
+	var portrait_cover := cover and portrait
+	if portrait_cover:
+		# Keep the traveler lit above the stacked portrait navigation.
+		gradient.offsets = PackedFloat32Array([0.0,0.57,1.0])
 		gradient.colors = PackedColorArray([Color(INK,0.07),Color(INK,0.30),Color(INK,0.99)])
+	elif cover:
+		# Keep the subtitle legible over sunlit ground; stop at 45%.
+		gradient.set_color(0,Color("#0c1b20",0.96))
+		gradient.set_color(1,Color("#0c1b20",0.0))
+		for index in range(1,33):
+			var t := float(index)/32.0
+			gradient.add_point(t*0.45,Color("#0c1b20",0.96*(1.0-smoothstep(0.35,1.0,t))))
 	else:
-		gradient.colors = PackedColorArray([Color(INK,0.97),Color(INK,0.56),Color(INK,0.03)])
+		gradient.offsets = PackedFloat32Array([0.0,0.57,1.0])
+		gradient.colors = PackedColorArray([Color(INK,0.44),Color(INK,0.31),Color(INK,0.56)])
 	var texture := GradientTexture2D.new()
+	texture.width = 1 if portrait_cover else 512
+	texture.height = 512 if portrait_cover else 1
 	texture.gradient = gradient
 	texture.fill_from = Vector2.ZERO
-	texture.fill_to = Vector2.DOWN if portrait else Vector2.RIGHT
+	texture.fill_to = Vector2.DOWN if portrait_cover else Vector2.RIGHT
 	shade.texture = texture
+
+func cover_heading(body: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",10)
+	body.add_child(row)
+	var seal := Palette.emblem(&"summit",40)
+	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(seal)
+	var title := text(row,"山海驭兽录",56,Color.WHITE,true)
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.add_theme_color_override("font_outline_color",Color("#3c2818"))
+	title.add_theme_constant_override("outline_size",3)
+	var gilding := ShaderMaterial.new()
+	gilding.shader = TITLE_GOLD
+	title.material = gilding
+	title.resized.connect(func() -> void: gilding.set_shader_parameter("line_height",title.size.y))
+	var subtitle := text(body,"踏入青丘暮谷，与山海异兽同行",17,Color("#f1ddba"))
+	var tracked := FontVariation.new()
+	tracked.base_font = sound_font
+	tracked.spacing_glyph = 3
+	subtitle.add_theme_font_override("font",tracked)
+	subtitle.add_theme_color_override("font_outline_color",Color("#392519"))
+	subtitle.add_theme_constant_override("outline_size",1)
+	for heading: Label in [title,subtitle]:
+		heading.add_theme_color_override("font_shadow_color",Color("#22160f",0.95))
+		heading.add_theme_constant_override("shadow_offset_y",3 if heading == title else 2)
+		heading.add_theme_constant_override("shadow_outline_size",3)
 
 func header(body: VBoxContainer, title: String, subtitle: String) -> void:
 	text(body,title,36,PAPER,true)
@@ -852,7 +888,7 @@ func divider(body: VBoxContainer) -> void:
 
 func stat_tile(parent: Container, caption: String, amount: String, glyph: StringName) -> void:
 	var tile := PanelContainer.new()
-	tile.add_theme_stylebox_override("panel",Palette.plate(Color("#203e3c"),Color(BRASS,0.38),7,12,8))
+	tile.add_theme_stylebox_override("panel",Palette.panel(12,8))
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(tile)
 	var line := HBoxContainer.new()
@@ -878,10 +914,10 @@ func text(body: Container, value: String, font_size: int, color: Color, heading 
 	return label
 
 func button(body: Container, value: String, key: StringName, primary := false) -> void:
-	var control := Button.new()
+	var control: Button = TitleChoice.new() if current == &"title" else Button.new()
 	control.text = value
 	control.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	control.custom_minimum_size.y = 48 if current == &"title" else (39 if portrait else 36)
+	control.custom_minimum_size.y = 48 if current == &"title" and not portrait else (39 if portrait else 36)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	control.add_theme_font_size_override("font_size",20 if current == &"title" else (16 if portrait else 17))
 	control.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -895,22 +931,14 @@ func button(body: Container, value: String, key: StringName, primary := false) -
 		control.icon = Palette.icon(glyph)
 		control.expand_icon = true
 		control.add_theme_constant_override("icon_max_width",18)
-	if primary:
+	if primary and current != &"title":
 		Palette.primary(control)
 	elif key in [&"resume",&"back",&"create_cancel",&"title"]:
 		control.theme_type_variation = &"QuietButton"
-	if current == &"title":
-		control.mouse_entered.connect(func() -> void:
-			control.create_tween().tween_property(control,"self_modulate",Color(1.13,1.10,1.04),0.12))
-		control.mouse_exited.connect(func() -> void:
-			control.create_tween().tween_property(control,"self_modulate",Color.WHITE,0.14))
 	control.pressed.connect(func() -> void: action_requested.emit(key))
 	body.add_child(control)
 	buttons.append(control)
 	actions[key] = control
-
-func card(fill: Color, edge: Color, padding: int) -> StyleBoxFlat:
-	return Palette.plate(fill,edge,7,padding+3,roundi(padding*0.73))
 
 func key_hints(parent: Control, content: String) -> void:
 	var line := KeyHints.new()

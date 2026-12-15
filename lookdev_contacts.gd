@@ -4,6 +4,11 @@ const Land = preload("res://landscape.gd")
 const Traveler = preload("res://traveler.gd")
 const Beast = preload("res://beast.gd")
 
+# Sole centres from the authored R6 toe lofts, in rig metres. Xuan Gui
+# uses its own splayed-paw calibration instead of the narrow movement rig.
+const TOE_REACH := [0.0,0.094,0.079,0.085,0.0,0.112]
+const PAW_WIDTH := [0.0,0.41,0.61,0.48,0.87,0.69]
+var shades: Array[StandardMaterial3D] = []
 var decals: Array[Dictionary] = []
 var actors: Dictionary = {}
 var materials: Dictionary = {}
@@ -27,6 +32,11 @@ func _ready() -> void:
 	decal_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	decal_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	decal_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# A small material ramp is shared by every paw (also works on GL).
+	for i in range(1,13):
+		var shade := decal_material.duplicate() as StandardMaterial3D
+		shade.albedo_color.a = i/12.0
+		shades.append(shade)
 	plane = PlaneMesh.new()
 	plane.size = Vector2.ONE
 	get_tree().node_added.connect(_node_added)
@@ -63,6 +73,9 @@ func _register(node: Node) -> void:
 			var sizes := [Vector2(1.20, 1.65), Vector2(1.26, 1.98), Vector2(1.65, 2.31),
 				Vector2(1.55, 2.2), Vector2(2.0, 2.2), Vector2(1.75, 2.37)]
 			_add_blob(node, -1, sizes[clampi(node.kind, 0, sizes.size() - 1)])
+			if node.herd != null or not node.production_pose.is_empty():
+				for foot in range(4):
+					_add_blob(node, foot, Vector2(1.0,1.25)*float(PAW_WIDTH[node.kind]))
 		_apply_to_actor(node)
 	elif node is MeshInstance3D:
 		var mesh := node as MeshInstance3D
@@ -137,8 +150,29 @@ func _add_blob(source: Node3D, foot: int, size: Vector2) -> void:
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(blob)
 	var entry := {"source": weakref(source), "foot": foot, "blob": blob, "size": size}
+	if foot >= 0 and source is Beast:
+		_bind_sole(entry, source, foot)
 	decals.append(entry)
 	_place(entry, source)
+
+# Cache the bind-space point once. Read the *animated* joint; procedural
+# movement targets alone miss the wider turtle stance and the raised toes.
+func _bind_sole(entry: Dictionary, actor: Beast, foot: int) -> void:
+	var skin: Skeleton3D
+	var bone: int
+	var sole: Vector3
+	if actor.herd != null:
+		skin = actor.herd.skin
+		bone = actor.herd.ids[Beast.Herd.LIMBS[foot]+"Hock"]
+		var span := 0.39 if actor.kind == 5 else 0.37
+		sole = Vector3(-span if foot < 2 else span,0.0,(-0.6 if foot%2 == 0 else 0.6)-float(TOE_REACH[actor.kind]))
+	else:
+		skin = actor.production_pose.skeleton
+		bone = actor.production_pose.ids["Knee"+Beast.Production.LIMBS[foot]]
+		sole = Beast.Production.PAWS[foot]
+	entry.skin = skin
+	entry.bone = bone
+	entry.sole = skin.get_bone_global_rest(bone).affine_inverse()*skin.to_local(actor.rig.to_global(sole))
 
 func _process(delta: float) -> void:
 	visual_time += delta
@@ -168,6 +202,22 @@ func _place(entry: Dictionary, source: Node3D) -> void:
 			at = target if target.distance_squared_to(source.global_position) < 2.0 else source.to_global(source.feet[foot])
 		else:
 			at = source.to_global(source.feet[foot])
+	elif foot >= 0 and source is Beast:
+		var camera := get_viewport().get_camera_3d()
+		var distance := at.distance_squared_to(camera.global_position) if camera != null else 0.0
+		if distance >= 900.0 or not source.is_visible_in_tree() or not is_instance_valid(entry.skin):
+			blob.visible = false
+			return
+		var skin := entry.skin as Skeleton3D
+		at = skin.to_global(skin.get_bone_global_pose(entry.bone)*entry.sole)
+		var clearance := at.y-Land.elevation(at.x,at.z)
+		var density := (1.0-smoothstep(0.035,0.42,clearance))*(1.0-smoothstep(0.08,0.60,source.flight))
+		var level := roundi(12.0*density*(1.0-smoothstep(576.0,900.0,distance)))
+		if level <= 0:
+			blob.visible = false
+			return
+		if blob.material_override != shades[level-1]:
+			blob.material_override = shades[level-1]
 	var grounded := Land.grounded(at)
 	var gap := absf(at.y - grounded.y)
 	blob.visible = source.is_visible_in_tree() and gap < (0.43 if foot >= 0 else 0.70)

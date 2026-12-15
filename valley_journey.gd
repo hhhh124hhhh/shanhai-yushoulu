@@ -4,6 +4,7 @@ const PlaytestLog = preload("res://playtest_log.gd")
 
 const Art = preload("res://assets/v09/stylized_meshes.gd")
 const Production = preload("res://production_assets.gd")
+const Nature := preload("res://qingqiu_nature.gd")
 const Land = preload("res://landscape.gd")
 const Routes = preload("res://valley_routes.gd")
 const Space = preload("res://combat_space.gd")
@@ -71,7 +72,9 @@ func build(world: Node3D) -> void:
 		var roughness := sin(i*1.67)
 		var center := Vector3(lerpf(-4.0,14.0,fraction)+roughness*0.48,0,lerpf(-28.9,-45.7,fraction))
 		var at := Land.grounded(center)
-		F.oval(deck_root,at+Vector3.UP*0.035,Vector3(0.64+0.1*roughness,0.10,0.41),STONE.lightened(0.16)).rotation.y = 0.63+roughness*0.4
+		var tint := Color("#615d56").lerp(Color("#717e56"),0.5+0.5*roughness)
+		var river_stone := F.shape(deck_root,Nature.pebble(),at,Vector3.ONE,tint)
+		river_stone.transform = Land.surface_frame(at,0.63+roughness*0.4,1.0).scaled_local(Vector3(0.64+0.1*roughness,0.19,0.41))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3219
 	for i in range(TRACES.size()):
@@ -98,31 +101,26 @@ func build(world: Node3D) -> void:
 
 func flowers(center: Vector3, color: Color, rng: RandomNumberGenerator) -> void:
 	var batch := MultiMesh.new()
-	var mesh := SphereMesh.new()
-	mesh.radial_segments = 7
-	mesh.rings = 3
-	batch.mesh = mesh
+	# R6 had pairs of disconnected oval stems/caps. Keep one contiguous,
+	# ridged cap and its faintly glowing threads per location instead.
+	batch.mesh = Nature.fungus(true)
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_colors = true
-	batch.instance_count = 100
+	batch.instance_count = 50
 	for i in range(batch.instance_count):
-		var at := Land.grounded(center+Vector3(rng.randf_range(-3,3),0,rng.randf_range(-3,3)))
-		var height := rng.randf_range(0.18,0.47)
-		var stem := i%2 == 0
-		var size := Vector3(0.035,height*1.9,0.035) if stem else Vector3(0.23,0.09,0.23)
-		var tint := Color("#39714f") if stem else color.lerp(Color("#ffdfaa"),rng.randf()*0.35)
-		var basis := Basis.from_scale(size).rotated(Vector3.FORWARD,rng.randf_range(-0.23,0.23))
-		if not stem:
-			at = batch.get_instance_transform(i-1).origin + Vector3.UP*size.x
-		else:
-			at += Vector3.UP*height*0.5
-		batch.set_instance_transform(i,Transform3D(basis,at))
+		var at := center+Vector3(rng.randf_range(-3,3),0,rng.randf_range(-3,3))
+		var scale := rng.randf_range(0.51,1.00)
+		var yaw := rng.randf()*TAU
+		# Preserve the six old site distributions, skipping the former cap
+		# position (unused), applying its tint, and skipping its spin.
+		for unused in 3:
+			rng.randf()
+		var tint := Color.WHITE.lerp(color,rng.randf()*0.46)
+		rng.randf()
+		batch.set_instance_transform(i,Land.surface_frame(at,yaw,scale))
 		batch.set_instance_color(i,tint)
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = batch
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	deck_root.add_child(node)
 
@@ -183,7 +181,9 @@ func opening_landmarks() -> void:
 		lamp(marker,Vector3.UP*1.18,AMBER)
 	# A pair of low stones leaves the fox clearing open and turns the path back toward the arch.
 	for raw in [Vector3(-9.0,0,-11.5),Vector3(-8.4,0,-13.1),Vector3(-7.2,0,-15.1)]:
-		F.oval(deck_root,Land.grounded(raw)+Vector3.UP*0.035,Vector3(0.42,0.12,0.28),STONE.lightened(0.20))
+		var stone_at := Land.grounded(raw)
+		var guide := F.shape(deck_root,Nature.pebble(),stone_at,Vector3.ONE,Color("#726d58"))
+		guide.transform = Land.surface_frame(stone_at,stone_at.z,1.0).scaled_local(Vector3(0.42,0.21,0.28))
 	for side in [-1.0,1.0]:
 		var post := F.pivot(deck_root,Land.grounded(FORK+Vector3(4.15*side,0,-0.6)))
 		F.beam(post,Vector3.ZERO,Vector3.UP*1.38,0.22,0.15,STONE,6)

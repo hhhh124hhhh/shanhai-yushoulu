@@ -3,6 +3,7 @@ shader_type spatial;
 varying vec2 ground_point;
 uniform sampler2D micro_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform bool journey = false;
+uniform vec3 sunward = vec3(-0.832,0.53,-0.162);
 uniform bool rain = false;
 uniform int season_index = 0;
 uniform vec4 traveler_contact;
@@ -44,6 +45,7 @@ void fragment() {
 	ROUGHNESS = 0.98;
 	SPECULAR = 0.25;
 	ALBEDO = COLOR.rgb * (0.80 + 0.23 * mottling + 0.14 * dust + 0.11 * grain * detail_weight);
+	float trail_mask = 0.0;
 	if (journey && ground_point.y > -82.0) {
 		vec2 p = ground_point;
 		p += vec2(mottling - 0.5, dust - 0.5) * 0.65;
@@ -71,6 +73,7 @@ void fragment() {
 		float tread = smoothstep(0.55,0.94,red_path) * (1.0-smoothstep(0.94,1.0,red_path));
 		colors *= 1.0 - 0.18*tread*boundary;
 		float path_coverage = max(max(red_path, old_path), wind);
+		trail_mask = path_coverage * boundary;
 		float bank = 1.0 - smoothstep(0.60, 1.28, length((p - vec2(10.0, -33.0)) / vec2(12.0, 9.0)));
 		float drift = smoothstep(0.24, 0.80, texture_noise(p * 0.19) * 0.8 + 0.2 * mottling);
 		vec3 loam = mix(vec3(0.115, 0.242, 0.201), vec3(0.318, 0.382, 0.218), drift) * flecks;
@@ -83,6 +86,14 @@ void fragment() {
 		ALBEDO = mix(colors, vec3(0.31, 0.385, 0.34) * flecks, wind * boundary * 0.83);
 	}
 	if (journey) {
+		// Work in world space before disturbing the normal with grit. Subtract
+		// the flat-ground contribution so western/eastern banks separate at dusk.
+		vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL,0.0)).xyz);
+		float facing = dot(world_normal,sunward) - sunward.y;
+		float patchwork = texture_noise(ground_point * 0.052 + vec2(19.2,7.8));
+		float warmth = smoothstep(-0.26,0.28,facing + (patchwork-0.5)*0.48);
+		vec3 field_tint = mix(vec3(0.76,0.89,0.84),vec3(1.23,1.08,0.80),warmth);
+		ALBEDO *= mix(field_tint,vec3(0.96 + patchwork*0.08),trail_mask);
 		float breakup = smoothstep(0.28,0.78,mottling*0.68+dust*0.32);
 		ALBEDO *= mix(vec3(0.82,0.88,0.91),vec3(1.06,1.03,0.96),breakup);
 	}
