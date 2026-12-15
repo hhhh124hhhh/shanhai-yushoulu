@@ -2,6 +2,7 @@ extends Node3D
 
 const F = preload("res://forms.gd")
 const Fox = preload("res://candle_fox.gd")
+const Production = preload("res://production_assets.gd")
 const Steps = preload("res://ground_steps.gd")
 const STEP_LENGTH := [0.0,2.34,2.30,2.72,1.65,2.22]
 const STEP_LIFT := [0.0,0.34,0.25,0.32,0.15,0.23]
@@ -10,6 +11,9 @@ const BO_STEPS: Array[float] = [0.04,0.57,0.23,0.76]
 const SHELL_STEPS: Array[float] = [0.04,0.55,0.32,0.82]
 const BAI_STEPS: Array[float] = [0.03,0.55,0.43,0.12]
 var framing_meshes: Array[Node] = []
+var production_pose: Dictionary = {}
+const Herd = preload("res://herd_model.gd")
+var herd: Herd
 const NAMES = ["烛尾狐", "听岚鹿", "裂碑狰", "丹鬃驳", "鉴渊旋龟", "建木白泽"]
 const TITLES = ["青丘 · 离火", "敖岸 · 风翎", "章莪 · 玄岩", "中曲 · 食虎", "怪水 · 玄甲", "东望 · 通晓"]
 const LORE = ["取意青丘九尾狐。焰尾照夜，领旅人渡迷谷。", "取意夫诸。四角如枝，角间风声能辨山雨。", "取意章莪之狰。五尾一角，其吼如击石。", "取意中曲之驳。白身黑尾，独角能御虎豹；结契后杖击更重。", "取意怪水旋龟。鸟首虺尾，玄甲藏潮；同行可减免伤害。", "取意白泽通晓万物。金瞳识灵，能映出附近未察的兽迹。"]
@@ -42,6 +46,7 @@ var recovery := 0.0
 var ember_mark := 0.0
 var knees: Array[Node3D] = []
 var saddle: Node3D
+var dorsal_folds: Array[Node3D] = []
 var move_age := -1.0
 var move_phase := 0.0
 var move_from := Vector3.ZERO
@@ -106,6 +111,13 @@ func build(species: int, companion := false) -> void:
 		if not companion:
 			add_hp_bar(2.05)
 		return
+	if kind in [1,2,3,5]:
+		herd=Herd.new()
+		if herd.attach(self):
+			if companion: add_tack()
+			else: add_hp_bar(Herd.HEIGHT[kind]+1.35)
+			return
+		herd=null # Non-destructive fallback when working before asset import.
 	# The stone beast used to be lilac, which read as a plush toy instead of the
 	# duel boss. Basalt body, raw-stone underside, cinnabar accents.
 	var fur: Color = [Color("#d04f2b"),Color("#237577"),Color("#343a3e"),Color("#a59a87"),Color("#315c58"),Color("#d6c48e")][kind]
@@ -154,7 +166,9 @@ func build(species: int, companion := false) -> void:
 				F.beam(head,base+Vector3(side*.33,1.11,.28),base+Vector3(side*.26,1.34,.37),.052,.004,gold,9)
 		if kind == 3:
 			for strand in range(3):
-				F.oval(head,Vector3(side*.18,.32-strand*.17,.30+strand*.108),Vector3(.105,.26,.29),Color("#833f30")).rotation.x = -.7
+				var strand_mesh := F.oval(head,Vector3(side*.18,.32-strand*.17,.30+strand*.108),Vector3(.105,.26,.29),Color("#833f30"))
+				strand_mesh.rotation.x = -.7
+				if companion: dorsal_folds.append(strand_mesh)
 		if kind == 4:
 			F.oval(head,Vector3(side*.39,.22,-.295),Vector3(.217,.081,.207),dark).rotation.z = side*.23
 		for rear in [-1.0,1.0]:
@@ -183,11 +197,16 @@ func build(species: int, companion := false) -> void:
 		for i in range(5):
 			var base_z := -0.55+i*0.27
 			if kind == 2:
-				F.beam(rig,Vector3(0,tall+0.37,base_z),Vector3(0,tall+1.04-i*0.085,base_z+0.31),0.214,0.038,pale,5)
+				var fold := F.beam(rig,Vector3(0,tall+0.37,base_z),Vector3(0,tall+1.04-i*0.085,base_z+0.31),0.214,0.038,pale,5)
+				if companion and i < 4: dorsal_folds.append(fold)
 			elif kind == 3:
-				F.oval(rig,Vector3(0,tall+0.80-i*0.071,base_z-0.04),Vector3(0.145,0.42-i*0.044,0.15),dark).rotation.x = 0.86
+				var fold := F.oval(rig,Vector3(0,tall+0.80-i*0.071,base_z-0.04),Vector3(0.145,0.42-i*0.044,0.15),dark)
+				fold.rotation.x = 0.86
+				if companion and i < 4: dorsal_folds.append(fold)
 			else:
-				F.oval(rig,Vector3(0,tall+0.69-i*0.035,base_z),Vector3(0.222,0.38,0.218),pale).rotation.x = 0.92
+				var fold := F.oval(rig,Vector3(0,tall+0.69-i*0.035,base_z),Vector3(0.222,0.38,0.218),pale)
+				fold.rotation.x = 0.92
+				if companion and i < 4: dorsal_folds.append(fold)
 		if kind == 5:
 			for side in [-1.0,1.0]:
 				for i in 3:
@@ -234,7 +253,11 @@ func build(species: int, companion := false) -> void:
 	# while the shelled turtle needs the rider clear of the carapace ridge.
 	var seat_height: float = [0.51,0.63,0.53,0.54,0.62,0.55][kind]
 	var seat_back: float = [0.02,0.17,0.05,0.07,0.03,0.11][kind]
+	if kind == 4:
+		production_pose = Production.drivers(rig)
 	saddle = F.pivot(rig,Vector3(0,tall+seat_height,seat_back))
+	if kind == 4:
+		saddle.name = "RideAnchor"
 	if companion:
 		add_tack()
 	else:
@@ -348,19 +371,27 @@ func update_hp_bar(delta: float) -> void:
 
 func add_tack() -> void:
 	framing_meshes.clear()
+	if herd!=null:
+		herd.tack(self)
+		return
 	if is_instance_valid(fox):
 		fox.add_tack(fox.socket)
+		return
+	if kind == 4:
+		preload("res://saddle_cloth.gd").mount(saddle,false)
 		return
 	var leather := Color("#32313a")
 	var brass := Color("#d99b60")
 	F.oval(saddle,Vector3(0,-0.075,0),Vector3(0.56,0.10,0.47),brass)
 	F.oval(saddle,Vector3(0,-0.015,-0.02),Vector3(0.48,0.088,0.43),leather)
 	for side in [-1.0,1.0]:
-		F.arc(saddle,[Vector3(side*0.31,-0.03,-0.24),Vector3(side*0.37,0.06,-0.61),Vector3(side*0.30,0.18,-0.94)],0.025,leather)
+		F.arc(saddle,[Vector3(side*0.31,-0.03,-0.24),Vector3(side*0.37,0.06,-0.61),Vector3(side*0.30,0.18,-0.94)],0.025,leather).set_meta(&"rider_replaced",true)
 
 func camera_parts() -> Array[Node]:
 	if framing_meshes.is_empty():
 		framing_meshes = find_children("*","MeshInstance3D",true,false)
+		if not production_pose.is_empty():
+			framing_meshes = framing_meshes.filter(func(mesh: Node) -> bool: return (mesh as MeshInstance3D).visible)
 	return framing_meshes
 
 func animate(delta: float) -> void:
@@ -512,6 +543,11 @@ func animate(delta: float) -> void:
 		tails[i].rotation.z = sin(phase*2.1+i*0.52)*0.13+follow_through*0.16-mirrored*recoil_amount*0.32-turn_lean*0.65
 		if owned and kind == 2:
 			tails[i].rotation.x += (anticipation+follow_through)*0.28+tail_focus*0.18
+	if herd!=null:
+		herd.animate(self,stride)
+	if not production_pose.is_empty():
+		var calm := speed < .24 and absf(stepper.turn_rate) < .3 and poise > .97 and hit < .05 and recoil_amount < .05 and flight < .02
+		Production.animate(production_pose,self,delta,calm)
 	hit = move_toward(hit,0,delta*3.8)
 	lunge = move_toward(lunge,0,delta*3.6)
 	pose_hold = pending_pose_hold

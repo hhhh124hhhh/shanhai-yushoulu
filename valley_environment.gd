@@ -1,13 +1,12 @@
 extends RefCounted
 
+const Props = preload("res://lookdev_props.gd")
 const Art = preload("res://assets/v09/stylized_meshes.gd")
 const Land = preload("res://landscape.gd")
 const Form = preload("res://forms.gd")
 const Topography = preload("res://valley_topography.gd")
 const JADE := Color("#a9dfca")
 const AMBER := Color("#f5b071")
-
-static var stone_grain: ImageTexture
 
 var cloth: Array[Node3D] = []
 var pollen: MultiMeshInstance3D
@@ -45,9 +44,11 @@ func build(world: Node3D) -> void:
 		rock(scene,rng,at,size,site[2],not rebuilt)
 		if rebuilt:
 			var cliff := Art.place(scene,"escarpment",at-Vector3.UP*0.50,size*Vector3(1.08,0.79,0.98))
+			cliff.material_override = Props.stone()
 			cliff.rotation.y = 0.51 if at.x > 0.0 else -0.66
 			var shoulder_at := Land.ground(at.x+signf(at.x)*size.x*0.37,at.z+size.z*0.29)
 			var shoulder := Art.place(scene,"slate",shoulder_at-Vector3.UP*0.42,size*Vector3(0.56,0.46,0.50))
+			shoulder.material_override = Props.stone()
 			shoulder.rotation.y = cliff.rotation.y+0.71
 			world.register_camera_volume(Transform3D(Basis.from_scale(size*Vector3(0.93,0.59,0.87)),at+Vector3.UP*size.y*0.25))
 		else:
@@ -107,33 +108,7 @@ func rock(parent: Node3D, rng: RandomNumberGenerator, at: Vector3, size: Vector3
 			shell.add_vertex(v)
 	shell.generate_normals()
 	var cliff := Form.shape(parent,shell.commit(),at,Vector3.ONE,Color.WHITE)
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.albedo_texture = rock_grain()
-	material.uv1_triplanar = true
-	material.uv1_world_triplanar = true
-	material.uv1_scale = Vector3(0.31,0.26,0.31)
-	material.roughness = 0.96
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cliff.material_override = material
-
-func rock_grain() -> ImageTexture:
-	if stone_grain != null:
-		return stone_grain
-	var image := Image.create_empty(128,128,true,Image.FORMAT_RGB8)
-	var grain := FastNoiseLite.new()
-	grain.seed = 371
-	grain.frequency = 0.065
-	for y in range(128):
-		for x in range(128):
-			var g := grain.get_noise_2d(x*1.4,y*0.86)
-			var edge := 0.5+0.5*sin(TAU*y/16.0+g*1.4+sin(TAU*x/128.0)*1.2)
-			var clast := maxf(0.0,grain.get_noise_2d(x*3.8,y*3.2))*0.09
-			var shade := clampf(0.89+0.12*g-0.14*pow(edge,15.0)+clast,0.59,1.0)
-			image.set_pixel(x,y,Color(shade,shade,shade*0.985))
-	image.generate_mipmaps()
-	stone_grain = ImageTexture.create_from_image(image)
-	return stone_grain
+	cliff.material_override = Props.stone()
 
 func tarn(scene: Node3D) -> void:
 	var water := PlaneMesh.new()

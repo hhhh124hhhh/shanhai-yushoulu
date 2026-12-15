@@ -5,6 +5,9 @@ const Motion = preload("res://combat_motion.gd")
 const Steps = preload("res://ground_steps.gd")
 const Rig = preload("res://traveler_rig.gd")
 const Appearance = preload("res://traveler_appearance.gd")
+const Cloth = preload("res://traveler_cloth.gd")
+const PlayerModel = preload("res://traveler_model.gd")
+var avatar: PlayerModel
 const STAFF_LENGTH := 1.43
 const STAFF_WINDUP := 0.18
 const STAFF_CONTACT_END := 0.33
@@ -16,6 +19,7 @@ var arms: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var scarf: Node3D
 var gait := 0.0
+var cloth_breath := 0.0
 var saddle_offset := Vector3.ZERO
 var saddle_slope := 0.0
 var saddle_bank := 0.0
@@ -97,32 +101,22 @@ func build() -> void:
 		eye.hide()
 		eyes.append(eye)
 		eyes_base.append(eye.scale)
-	F.beam(hat,Vector3(0,0.278,0),Vector3(0,0.455,0),0.367,0.12,Color("#b77c46"),32)
-	F.beam(hat,Vector3(0,0.258,0),Vector3(0,0.286,0),0.391,0.367,silk,32)
-	F.beam(hat,Vector3(0,0.413,0),Vector3(0,0.45,0),0.186,0.132,ink,32)
-	F.beam(hat,Vector3(0,0.45,0),Vector3(0,0.465,0),0.135,0.113,silk,32)
-	F.oval(hat,Vector3(0,0.467,0),Vector3(0.043,0.028,0.043),red)
-	for row in range(4):
-		var radius := 0.353-row*0.051
-		var y := 0.292+row*0.035
-		var weave: Array[Vector3] = []
-		for k in range(33):
-			var a := TAU*k/32
-			weave.append(Vector3(sin(a)*radius,y,cos(a)*radius))
-		F.arc(hat,weave,0.0065,Color("#80563e"))
+	Cloth.travel_hat(hat, ink, silk, red)
 	# Cross collar and a narrow edge on the sash.
-	F.arc(upper,[Vector3(-.14,1.425,-.135),Vector3(.012,1.316,-.174),Vector3(.114,1.219,-.165),Vector3(.139,1.045,-.139)],.022,ink)
-	F.arc(upper,[Vector3(.14,1.431,-.135),Vector3(.037,1.345,-.173),Vector3(-.129,1.179,-.161),Vector3(-.158,1.035,-.133)],.018,silk)
+	Cloth.ribbon(upper, "CrossCollar", [Vector3(-.14,1.425,-.153),Vector3(.012,1.316,-.179),Vector3(.114,1.219,-.173),Vector3(.139,1.045,-.149)], [.068,.056,.043,.038], ink, Vector3.FORWARD)
+	Cloth.ribbon(upper, "CollarBinding", [Vector3(.14,1.431,-.151),Vector3(.037,1.345,-.180),Vector3(-.129,1.179,-.176),Vector3(-.158,1.035,-.154)], [.055,.036,.028,.022], silk, Vector3.FORWARD)
 	F.oval(upper,Vector3(0,1.452,0),Vector3(0.177,0.084,0.141),red)
 	scarf = F.pivot(upper,Vector3(0.118,1.47,0.119))
-	F.arc(scarf,[Vector3.ZERO,Vector3(0.065,-0.085,0.245),Vector3(0.118,-0.14,0.42),Vector3(0.143,-0.21,0.57)],0.073,red)
-	F.arc(scarf,[Vector3.ZERO,Vector3(0.016,-0.125,0.18),Vector3(-0.025,-0.207,0.29),Vector3(-0.08,-0.24,0.415)],0.049,red.darkened(0.17))
+	Cloth.ribbon(scarf, "LongScarfTail", [Vector3.ZERO,Vector3(.065,-.085,.245),Vector3(.118,-.14,.42),Vector3(.143,-.21,.57)], [.085,.126,.127,.055], red, Vector3.UP)
+	Cloth.ribbon(scarf, "ShortScarfTail", [Vector3.ZERO,Vector3(.016,-.125,.18),Vector3(-.025,-.207,.29),Vector3(-.08,-.24,.415)], [.064,.090,.094,.032], red.darkened(.17), Vector3.UP)
 	F.oval(upper,Vector3(0.01,1.18,0.185),Vector3(0.181,0.211,0.098),Color("#906046"))
 	# Fold-over flap, binding and jade clasp on the travel pouch.
 	F.oval(upper,Vector3(0.01,1.245,0.23),Vector3(0.186,0.108,0.076),Color("#633c2e"))
 	F.arc(upper,[Vector3(-0.144,1.22,0.264),Vector3(0.01,1.149,0.292),Vector3(0.164,1.22,0.264)],0.011,silk)
 	F.oval(upper,Vector3(0.01,1.173,0.304),Vector3(0.048,0.054,0.014),silk)
 	F.oval(upper,Vector3(0.01,1.173,0.318),Vector3(0.032,0.037,0.011),Color("#257769"))
+	Cloth.ribbon(upper, "TunicOverlap", [Vector3(-.10,1.018,-.173),Vector3(.007,.91,-.202),Vector3(.087,.785,-.210),Vector3(.123,.699,-.213)], [.14,.17,.18,.125], Color("#405e60"), Vector3.FORWARD)
+	# Strap and cloak overlays live on existing controls; IK and input are untouched.
 	staff = F.pivot(upper,Vector3(0.0,1.2,0.24))
 	F.beam(staff,Vector3.DOWN*0.42,Vector3.UP*STAFF_LENGTH,0.036,0.044,Color("#ad7d54"))
 	F.beam(staff,Vector3.DOWN*0.30,Vector3.UP*0.105,0.044,0.041,Color("#594b3a"),12)
@@ -131,7 +125,7 @@ func build() -> void:
 	staff_tip = F.oval(staff,Vector3.UP*(STAFF_LENGTH-0.04),Vector3(0.074,0.115,0.073),Color("#99ded0"))
 	F.beam(staff,Vector3.UP*1.20,Vector3.UP*1.33,0.054,0.054,silk)
 	for side in [-1.0,1.0]:
-		F.arc(upper,[Vector3(side*0.115,1.417,-0.084),Vector3(side*0.145,1.275,-0.157),Vector3(side*0.18,1.024,-0.149)],0.014,silk)
+		Cloth.ribbon(upper, "PouchShoulderStrap", [Vector3(side*.115,1.417,-.098),Vector3(side*.145,1.275,-.170),Vector3(side*.18,1.024,-.158)], [.046,.052,.045], Color("#9b6c46"), Vector3.FORWARD)
 		F.oval(upper,Vector3(side*0.242,0.971,0.052),Vector3(0.071,0.108,0.093),Color("#926345"))
 		var arm := F.pivot(upper,Vector3(side*0.28,1.42,0))
 		var elbow := F.pivot(upper,arm.position+Vector3.DOWN*0.285)
@@ -145,16 +139,23 @@ func build() -> void:
 	add_child(rig)
 	rig.build(upper,head_control,arms,forearms,legs,knees)
 	rig.coat.albedo_color = blue.lightened(0.09)
+	avatar = PlayerModel.new()
+	if not avatar.attach(self):
+		avatar = null
 
 func pose_preview(clock: float) -> void:
 	upper.rotation.z = sin(clock*1.32)*.008
 	head_control.rotation.x = sin(clock*1.05)*.017
 	point_arm(0,Vector3(-.303,.886,-.045),-1.0)
 	point_arm(1,Vector3(.329,.888,-.020),1.0)
-	rig.apply_pose(Vector3.ZERO,[],0.0)
+	scarf.rotation.z = sin(clock*1.25)*.08
+	if avatar != null:
+		avatar.preview(clock)
+	else:
+		rig.apply_pose(Vector3.ZERO,[],0.0)
 
 func build_field_kit() -> void:
-	pike_head = F.pivot(staff,Vector3.UP*(STAFF_LENGTH-0.05))
+	pike_head = F.pivot(avatar.staff_visual if avatar != null else staff,Vector3.UP*(STAFF_LENGTH-0.05))
 	F.beam(pike_head,Vector3.ZERO,Vector3.UP*0.30,0.072,0.008,Color("#9ba7a8"))
 	F.beam(pike_head,Vector3.DOWN*0.13,Vector3.UP*0.03,0.065,0.054,Color("#765c42"))
 	pike_head.hide()
@@ -230,6 +231,8 @@ func customize(profile: Dictionary, equipped: bool, reinforced: bool, warm: bool
 	rig.skin_tone.albedo_color = skin
 	staff.visible = equipped
 	cloak.visible = warm
+	if avatar != null:
+		avatar.customize(self,profile)
 	paint(staff_tip,Color("#ebba76") if reinforced else Color("#99ded0"))
 
 func paint(mesh: MeshInstance3D, color: Color) -> void:
@@ -244,6 +247,7 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	steps.sample(self,delta)
 	gait += delta*minf(18.0,speed*2.6)
 	var stride := clampf(speed*0.19,0,0.87)
+	cloth_breath = fposmod(cloth_breath + delta*2.2, TAU)
 	var local_acceleration := global_basis.inverse()*steps.acceleration
 	var moving_load := Vector3(clampf(local_acceleration.z*0.012,-0.20,0.01),0,clampf(-local_acceleration.x*0.009,-0.12,0.12))
 	brake_pose = brake_pose.lerp(moving_load,1.0-exp(-delta*16.0))
@@ -276,6 +280,14 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	upper.rotation.x += dodge_weight*0.54-mount_weight*0.38+vault_landing*0.36+counter_load*0.25
 	upper.rotation.z += impact_direction*counter_load*0.17
 	var locomotion := (1.0-in_hand)*(1.0-seated)
+	var relaxed := (1.0-smoothstep(0.2,1.0,speed))*(1.0-seated)*(1.0-dodge_weight)*(1.0-guard_weight)
+	if attack < 0.0 and labor_pose.is_empty() and pike_pose <= 0.0:
+		upper.position.y += sin(cloth_breath)*0.011*relaxed
+		# Keep mounted, tool-use and attack transforms unchanged. Negative
+		# local X tilts the torso towards the model's -Z forward axis.
+		upper.rotation.x = lerpf(upper.rotation.x,deg_to_rad(-12.0),smoothstep(3.8,6.0,speed)*locomotion)
+	else:
+		relaxed = 0.0
 	var cushion := sin(evasion_land*PI*0.81)*locomotion
 	upper.position.y -= (stride*0.045+absf(brake_pose.x)*0.12+cushion*0.075)*locomotion
 	upper.position.z += clampf(brake_pose.x,-0.20,0.01)*0.20*locomotion
@@ -311,7 +323,7 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	# scarf horizontal whenever the beast was not rushing.
 	scarf.rotation.x += seated*0.92+mount_weight*0.10+dodge_weight*0.42
 	scarf.rotation.y += seated*0.26*sin(gait*1.15)
-	scarf.rotation.z = seated*0.20*sin(gait*0.9+1.2)
+	scarf.rotation.z = seated*0.20*sin(gait*0.9+1.2) + (1.0-seated)*0.065*sin(gait*.77+.4)
 	scarf.scale = Vector3.ONE*(1.0-0.30*seated)
 	var swing_angle := lerpf(-1.34,1.30,sweep)
 	var stick_direction := Vector3(sin(-swing_angle),lerpf(0.31,-0.15,sweep),-cos(swing_angle)).normalized()
@@ -394,8 +406,8 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		var flex := plant*(0.34 if i == 0 else 0.19)+dodge_weight*0.37+vault_landing*(0.56 if i == 0 else 0.38)
 		legs[i].rotation.x = lerpf(step,-0.91,seated)
 		legs[i].rotation.z = seated*(0.90+0.08*saddle_kind)*side+plant*side*0.11
-		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57+flex,1.24,seated)
-		var hand := Vector3(side*0.32,0.89,-step*0.38).lerp(Vector3(side*0.31,1.05,-0.39),seated)
+		knees[i].rotation.x = lerpf(maxf(0.0,-step)*0.57+flex+0.082*relaxed,1.24,seated)
+		var hand := Vector3(side*(0.32+0.023*relaxed),0.89+0.021*relaxed,-step*0.38-0.030*relaxed).lerp(Vector3(side*0.31,1.05,-0.39),seated)
 		if i == 1:
 			if staff.visible and (in_hand > 0.01 or guard_weight > 0.01 or dodge_weight > 0.01 or pike_pose > 0.01):
 				hand = hand.lerp(staff.position,maxf(maxf(in_hand,guard_weight),maxf(dodge_weight,pike_pose)))
@@ -432,7 +444,13 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 	var rib_load := Vector3(-brake_pose.x*0.20,clampf(-steps.turn_rate*0.012,-0.10,0.10),-brake_pose.z*0.44)*locomotion
 	rib_load += Vector3(0.12*sweep,-roll*0.28,roll*0.31)*moving_attack
 	var sole_weight := (1.0-smoothstep(0.05,0.26,seated))*(1.0-smoothstep(0.12,0.58,dodge_weight))*0.82
-	rig.apply_pose(rib_load,steps.planted,sole_weight)
+	if avatar != null:
+		var action := maxf(maxf(in_hand,guard_weight),maxf(sling_weight,dodge_weight))
+		if not labor_pose.is_empty() or pike_pose > 0.0:
+			action = 1.0
+		avatar.tick(self,delta,speed,seated,clampf(action,0.0,1.0))
+	else:
+		rig.apply_pose(rib_load,steps.planted,sole_weight)
 
 func reach_grip(index: int, target: Vector3, slide: float) -> Vector3:
 	var arm := arms[index]

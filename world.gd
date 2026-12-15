@@ -391,6 +391,7 @@ func _ready() -> void:
 				showcase.start(self)
 	elif not show_title:
 		update_camera(0.0,true)
+	add_child(preload("res://lookdev_contacts.gd").new())
 
 func reset_wild_beasts() -> void:
 	var by_id := {}
@@ -1835,6 +1836,8 @@ func begin_boarding(up: bool) -> bool:
 	board_t = 0.0
 	playtest.emit("ride_result",{"up":up,"species":active,"status":"started","vault":board_vault})
 	player.saddle_kind = active
+	if player.avatar != null:
+		player.avatar.tack.bind(companion)
 	velocity = Vector3.ZERO
 	play_sound("grip",companion.position)
 	return true

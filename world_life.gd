@@ -268,7 +268,13 @@ func update_world(world: Node3D) -> void:
 		environment.ambient_light_color = ambient_color.lerp(Color("#a7bcd4"),dusk).lerp(Color("#8fa8df"),dark*0.8)
 		environment.ambient_light_energy = lerpf(ambient_energy,0.44,dusk)*lerpf(1.0,0.48,dark)
 		environment.fog_light_color = fog_color.lerp(Color("#a4b2be"),dusk).lerp(Color("#344a70"),dark*0.84)
-		environment.fog_density = lerpf(fog_density,0.0078,dusk)*(1.0 if wet == 0 else (1.69 if wet == 1 else 1.40))
+		if environment.fog_mode == Environment.FOG_MODE_DEPTH:
+			environment.fog_density = preload("res://lookdev_environment.gd").fog_strength(fog_density, dusk, wet)
+			var procedural := environment.sky.sky_material as ProceduralSkyMaterial
+			if procedural != null:
+				preload("res://lookdev_environment.gd").recolor_sky(procedural, dark, dusk, wet)
+		else:
+			environment.fog_density = lerpf(fog_density,0.0078,dusk)*(1.0 if wet == 0 else (1.69 if wet == 1 else 1.40))
 	if show_weather != wet:
 		show_weather = wet
 		if ground_material != null:
