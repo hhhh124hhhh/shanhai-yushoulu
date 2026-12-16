@@ -29,8 +29,8 @@ func build(world: Node3D) -> void:
 		[Vector2(22.3,-46.5),Vector3(2.4,2.15,2.0),Color("#516b67")],
 		[Vector2(34,-58.5),Vector3(3.1,3.6,2.65),Color("#586d70")],
 		[Vector2(23.7,-71),Vector3(2.0,2.75,2.55),Color("#536776")],
-		[Vector2(-33,-43.5),Vector3(2.4,4.2,4.8),Color("#696773")],
-		[Vector2(-25.9,-44.1),Vector3(2.25,3.6,3.4),Color("#5c6776")],
+		[Vector2(-34.7,-43.5),Vector3(2.4,4.2,4.8),Color("#696773")],
+		[Vector2(-23.3,-44.1),Vector3(2.25,3.6,3.4),Color("#5c6776")],
 	]:
 		var raw: Vector2 = site[0]
 		var size: Vector3 = site[1]

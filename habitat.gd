@@ -404,7 +404,7 @@ func tick(delta: float) -> void:
 	work_departure = maxf(0.0,work_departure-delta)
 	if not task.is_empty():
 		task.time -= delta
-		if host.life.blocked(host) or host.hp < float(task.get("hp",host.hp)) or host.player.position.distance_to(stay) > 1.6:
+		if host.life.blocked(host) or host.hp <= 0.0 or host.combat_hit_serial != int(task.hit_serial) or host.player.position.distance_to(stay) > 1.6:
 			cancel_task("动作中断")
 		elif task.time <= 0.0:
 			finish_task()
@@ -552,7 +552,7 @@ func start_task(action: String, payload: Variant, seconds: float, pose: String) 
 	if not task.is_empty() or host.life.blocked(host):
 		return
 	stay = host.player.position
-	task = {"action":action,"payload":payload,"time":seconds,"pose":pose,"hp":host.hp}
+	task = {"action":action,"payload":payload,"time":seconds,"pose":pose,"hit_serial":host.combat_hit_serial}
 	if action in ["production", "craft", "forge"]:
 		host.audio_workshop_time = 12.0
 	if host.tactics != null:

@@ -9,6 +9,8 @@ func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
+	if root.size.x < root.size.y:
+		root.content_scale_size = Vector2i(540,960) # Match the live --portrait HUD.
 	var hud := Hud.new()
 	root.add_child(hud)
 	hud.build(root.size.x < root.size.y)
@@ -80,6 +82,10 @@ func run() -> void:
 	hud.show_opening("WASD 移动 · 右键转镜头 · E 交互")
 	hud.reveal()
 	hud.show_target("烛尾狐","左键 / J 杖击 · 空格闪避",0.45)
+	var receipt := "南岸秘宝 · 石英 +2\n高阶兽迹 · 白泽蹄印指向建木天门前的无字碑"
+	hud.show_toast(receipt)
+	hud.show_exploration({"hint":"F 湖心共鸣","state":&"READY"},true)
+	hud.show_terrain("水深湍急，需骑乘【鉴渊旋龟】渡湖")
 	hud.update_context(0.1,true,true,true,false)
 	for frame in range(8):
 		await process_frame
@@ -99,6 +105,21 @@ func run() -> void:
 	var candidate := hud.clear_prompt_position(hud.target_panel.get_rect().get_center(),Vector2(125,31))
 	expect(candidate.is_finite() and not hud.overlaps_hud(Rect2(candidate,Vector2(125,31))),
 		"projected interaction finds a free position when its anchor overlaps HUD")
+	expect(hud.toast.is_visible_in_tree() and hud.toast.text == receipt and hud.toast.get_line_count() == 2
+		and hud.terrain_hint.is_visible_in_tree()
+		and hud.toast_panel.get_global_rect().end.y < hud.target_panel.get_global_rect().position.y,
+		"a two-line pickup receipt and terrain warning have independent upper and lower slots")
+	expect(hud.explore_hint.is_visible_in_tree() and hud.tip.get_global_rect().end.y <= hud.explore_hint.get_global_rect().position.y
+		and hud.explore_hint.get_global_rect().end.y <= hud.terrain_hint.get_global_rect().position.y,
+		"combat, exploration and terrain prompts stack without overlap")
+	hud.show_exploration({"hint":"","state":&"NONE"},false)
+	hud.show_target("","",-1)
+	hud.show_toast("")
+	expect(hud.terrain_hint.is_visible_in_tree() and not hud.toast_panel.visible and not hud.target.visible,
+		"terrain survives an expired receipt without a target")
+	hud.show_toast("图鉴发现 · 鉴渊旋龟")
+	hud.show_terrain("")
+	expect(not hud.target_panel.visible and hud.toast.is_visible_in_tree(),"leaving the terrain keeps the discovery receipt")
 	print("CONTEXT HUD %d/%d" % [checks-failures,checks])
 	quit(1 if failures > 0 else 0)
 

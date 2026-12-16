@@ -169,7 +169,7 @@ func preview(clock: float) -> void:
 	mixer.advance(maxf(0,clock-preview_time))
 	preview_time = clock
 
-func tick(host: Node3D, delta: float, speed: float, seated: float, action: float) -> void:
+func tick(host: Node3D, delta: float, speed: float, seated: float, action: float, hit_remaining := 0.0) -> void:
 	var kind: int = host.saddle_kind
 	var ride := seated > .27
 	var clip := &"Idle"
@@ -213,6 +213,16 @@ func tick(host: Node3D, delta: float, speed: float, seated: float, action: float
 			var arm: Node3D = host.forearms[i]
 			var palm := arm.to_global(Vector3.DOWN*.285)
 			_aim_arm(links[i],skeleton.to_local(palm),action)
+	# The action rig already includes recoil. Fill just the unblended
+	# on-foot portion after sampling Idle/Run, including knockback movement.
+	if hit_remaining > 0.0 and seated <= 0.0 and action < 1.0:
+		var phase := 1.0-hit_remaining
+		var bend := smoothstep(0.0,.20,phase)*(1.0-smoothstep(.20,.76,phase))
+		bend -= .12*smoothstep(.60,.80,phase)*(1.0-smoothstep(.80,1.0,phase))
+		# Imported +Z faces forward, so tilt toward local -Z around -X.
+		var weight := bend*(1.0-action)
+		_rotate_joint(skeleton.find_bone("Spine"),Basis(Vector3.LEFT,deg_to_rad(5.5)*weight))
+		_rotate_joint(skeleton.find_bone("Chest"),Basis(Vector3.LEFT,deg_to_rad(4.5)*weight))
 	if kind in [1,2,3] and blend > 0:
 		# R3 deer, zheng and bo were scaled as entire animals, so their flanks
 		# run wider than the fox. Open the lower leg, keeping the sole level.

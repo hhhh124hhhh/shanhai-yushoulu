@@ -8,6 +8,7 @@ const Appearance = preload("res://traveler_appearance.gd")
 const Cloth = preload("res://traveler_cloth.gd")
 const PlayerModel = preload("res://traveler_model.gd")
 var avatar: PlayerModel
+const HIT_POSE_SECONDS := 0.22
 const STAFF_LENGTH := 1.43
 const STAFF_WINDUP := 0.18
 const STAFF_CONTACT_END := 0.33
@@ -243,7 +244,7 @@ func set_saddle_offset(offset: Vector3, slope: float, bank: float) -> void:
 	saddle_slope = slope
 	saddle_bank = bank
 
-func animate(delta: float, speed: float, seated: float, attack: float, recoil: float, boarding_side := 0.0) -> void:
+func animate(delta: float, speed: float, seated: float, attack: float, recoil: float, boarding_side := 0.0, hit_pose_left := 0.0) -> void:
 	steps.sample(self,delta)
 	gait += delta*minf(18.0,speed*2.6)
 	var stride := clampf(speed*0.19,0,0.87)
@@ -448,7 +449,7 @@ func animate(delta: float, speed: float, seated: float, attack: float, recoil: f
 		var action := maxf(maxf(in_hand,guard_weight),maxf(sling_weight,dodge_weight))
 		if not labor_pose.is_empty() or pike_pose > 0.0:
 			action = 1.0
-		avatar.tick(self,delta,speed,seated,clampf(action,0.0,1.0))
+		avatar.tick(self,delta,speed,seated,clampf(action,0.0,1.0),hit_pose_left/HIT_POSE_SECONDS)
 	else:
 		rig.apply_pose(rib_load,steps.planted,sole_weight)
 

@@ -30,6 +30,7 @@ var prompt_key: Label
 var prompt_caption: Label
 
 var view: Control
+var wound_edge: ColorRect
 var objective: Label
 var waypoint: Label
 var lesson_controls: KeyHints
@@ -40,6 +41,8 @@ var survival: Label
 var field_reticle: Label
 var target: Label
 var tip: KeyHints
+var explore_hint: KeyHints
+var terrain_hint: Label
 var ride_hints: KeyHints
 var condition_panel: Control
 var right_stack: VBoxContainer
@@ -121,6 +124,35 @@ func bar(parent: Control, color: Color, width: int) -> ProgressBar:
 	parent.add_child(node)
 	return node
 
+# CanvasItem uses only UV math (no screen/depth textures), including in GL.
+func build_wound_edge() -> void:
+	wound_edge = ColorRect.new()
+	wound_edge.name = "WoundEdge"
+	wound_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view.add_child(wound_edge)
+	wound_edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+render_mode unshaded;
+uniform float strength = 0.0;
+void fragment() {
+	vec2 d = min(UV,vec2(1.0)-UV);
+	float side = 1.0-smoothstep(0.0,0.16,d.x);
+	float end = 1.0-smoothstep(0.0,0.20,d.y);
+	COLOR = vec4(vec3(0.49,0.105,0.065),max(side,end)*strength*0.44);
+}
+"""
+	var effect := ShaderMaterial.new()
+	effect.shader = shader
+	wound_edge.material = effect
+	wound_edge.hide()
+
+func set_wound_pulse(weight: float) -> void:
+	wound_edge.visible = weight > 0.005
+	if wound_edge.visible:
+		(wound_edge.material as ShaderMaterial).set_shader_parameter("strength",weight)
+
 func build(is_portrait: bool) -> void:
 	portrait = is_portrait
 	view = Control.new()
@@ -128,6 +160,7 @@ func build(is_portrait: bool) -> void:
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	build_wound_edge()
 	var header := block(Vector4.ZERO,Vector4(25,76 if portrait else 29,25,76 if portrait else 29))
 	route_panel = panel_of(header)
 	ornament(route_panel)
@@ -183,7 +216,20 @@ func build(is_portrait: bool) -> void:
 	target_hp = bar(center,Color("#e7a766"),300)
 	tip = hints(center,14)
 	tip.alignment = FlowContainer.ALIGNMENT_CENTER
-	var notice := block(Vector4(0.5,0,0.5,0),Vector4(-196,228 if portrait else 108,196,228 if portrait else 108),Backdrop.CENTER)
+	explore_hint = hints(center,14)
+	explore_hint.alignment = FlowContainer.ALIGNMENT_CENTER
+	explore_hint.hide()
+	# Ground restrictions belong with the lower action prompts, never in
+	# the two-line receipt at the top. The VBox also owns their hit bounds
+	# for world-space prompts and grows upward around the bottom HUD.
+	terrain_hint = label(center,15,GOLD)
+	terrain_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	terrain_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	terrain_hint.hide()
+	# Account for the larger portrait type so the southern cache clue fits.
+	var half_width := 242 if portrait else 196
+	var top := 228 if portrait else 108
+	var notice := block(Vector4(0.5,0,0.5,0),Vector4(-half_width,top,half_width,top),Backdrop.CENTER)
 	toast_panel = notice.get_parent().get_parent() as PanelContainer
 	toast = label(notice,18)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -446,11 +492,22 @@ func show_opening(action: String) -> void:
 
 func show_target(title: String, help: String, ratio: float, warning := false) -> void:
 	target.text = title
-	var tint := ALERT if warning else GOLD if help.begins_with("E ") else MINT
+	target.visible = not title.is_empty()
+	var tint := ALERT if warning else GOLD if help.begins_with("E ") or help.begins_with("F ") else MINT
 	tip.set_hint(help,tint)
 	target_hp.visible = ratio >= 0.0
 	target_hp.value = ratio*100
-	target_panel.visible = not title.is_empty()
+	target_panel.visible = target.visible or terrain_hint.visible
+
+func show_terrain(message: String) -> void:
+	terrain_hint.text = message
+	terrain_hint.visible = not message.is_empty()
+	target_panel.visible = target.visible or terrain_hint.visible
+
+# Reuse the ink-and-gold target card. Keep the F prompt on a second line
+# when a live attack warning or E interaction needs the primary line.
+func show_exploration(action: Dictionary, share_card: bool) -> void:
+	explore_hint.set_hint(action.hint if share_card else "",GOLD if action.state == &"READY" else MINT)
 
 func reveal() -> void:
 	reveal_time = 8.0

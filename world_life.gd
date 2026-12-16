@@ -354,8 +354,9 @@ func tick(world: Node3D, delta: float, moving: bool, sprint: bool) -> void:
 	if world.mounted and moving and gear.has("carry_frame"):
 		exertion -= 0.036 if sprint else 0.018
 	energy = clampf(energy-delta*exertion,0,100)
-	if satiety <= 0 or wound >= 75:
-		world.hp = maxf(0.0,world.hp-delta*(0.8 if hungry() else 0.4))
+	var severe_wound := wound >= 75.0
+	var drain := delta*(0.8 if hungry() else 0.4) if hungry() or severe_wound else 0.0
+	world.tick_status_damage(drain,severe_wound)
 	refresh -= delta
 	if refresh > 0:
 		return

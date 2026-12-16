@@ -27,10 +27,13 @@ func run() -> void:
 	game.party[4] = {"level":1,"xp":0,"bond":1}
 	game.set_companion(4)
 	game.mounted = true
-	game.player.position = game.L.grounded(Vector3(-25,0,-180))
+	game.player.position = game.L.grounded(game.Topography.RESONANCE)
 	check(game.expedition.travel_modifier(game,Vector3.FORWARD) > 1.0,"Xuangui crosses the lake at full riding speed")
 	for i in range(200):
 		game.expedition.update(game,1.0/60.0)
+	check(not game.expedition.lake_attuned,"waiting over three seconds no longer auto-attunes")
+	game.explore_cd = 0.0
+	game.skill()
 	check(game.expedition.lake_attuned and game.expedition.route_water,"lake resonance and route telemetry both occur")
 	game.claimed[21] = true
 	game.seals.erase(6)

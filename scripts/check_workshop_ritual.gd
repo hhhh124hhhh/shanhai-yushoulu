@@ -43,7 +43,7 @@ func run() -> void:
 	if not presentation:
 		game.open_page(&"craft")
 		game.page_action(&"station_make_seal")
-		game.hp -= 3
+		game.take_hit(3.0,Vector3.ZERO,0)
 		await frames(3)
 		expect(game.habitat.task.is_empty() and game.tokens == before and game.life.inventory[0] == 10,"damage interrupts production before spending inventory")
 		game.hp += 3

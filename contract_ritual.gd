@@ -13,7 +13,7 @@ var age := 0.0
 var jade := false
 var answered := false
 var opening_chance := 0.0
-var starting_hp := 0.0
+var starting_hit_serial := 0
 var circle: Node3D
 var threads: Node3D
 var slip: Node3D
@@ -46,7 +46,7 @@ func begin(target: Beast, fine: bool) -> void:
 	age = 0.0
 	answered = false
 	sounded = false
-	starting_hp = host.hp
+	starting_hit_serial = host.combat_hit_serial
 	opening_chance = chance(host,target,jade)
 	original_rotation = target.rotation.y
 	var facing: Vector3 = (target.position-host.player.position).slide(Vector3.UP)
@@ -107,7 +107,7 @@ func answer() -> void:
 		host.effect(enemy.position,Items.MINT,1.65,0.40)
 
 func tick(delta: float) -> void:
-	if not is_instance_valid(enemy) or enemy.hp <= 0.0 or host.hp < starting_hp or host.player.position.distance_to(circle.position) > 7.6:
+	if not is_instance_valid(enemy) or enemy.hp <= 0.0 or host.hp <= 0.0 or host.combat_hit_serial != starting_hit_serial or host.player.position.distance_to(circle.position) > 7.6:
 		cancel("施契中断 · 契印未消耗")
 		return
 	age += delta
@@ -120,7 +120,7 @@ func tick(delta: float) -> void:
 	enemy.rotation.y = original_rotation+sin(age*(15.0+enemy.kind))*0.18*sin(clampf(age/DURATION,0,1)*PI)
 	if age >= ANSWER_FROM and age <= ANSWER_TO and not answered:
 		hint_key = "E"
-		hint_caption = "合印  ·  %d%% → %d%%" % [roundi(opening_chance*100),roundi(minf(1.0,opening_chance+0.28)*100)]
+		hint_caption = "初遇灵犀 · 必成（按 E 应印）" if opening_chance >= 0.99 else ("合印  ·  %d%% → %d%%" % [roundi(opening_chance*100),roundi(minf(1.0,opening_chance+0.28)*100)])
 		if not sounded:
 			sounded = true
 			host.play_sound("ward_ping",enemy.position)
