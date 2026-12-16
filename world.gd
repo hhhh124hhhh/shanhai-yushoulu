@@ -14,8 +14,11 @@ const CombatDemo = preload("res://combat_showcase.gd")
 const AudioTopography = preload("res://valley_topography.gd")
 const AudioDirector = preload("res://soundscape.gd")
 const Routes = preload("res://valley_routes.gd")
+const Capabilities = preload("res://beast_capabilities.gd")
 const Journey = preload("res://valley_journey.gd")
+const SixTrails = preload("res://six_trails.gd")
 const Interactions = preload("res://valley_interactions.gd")
+const ExploreActions = preload("res://explore_actions.gd")
 const EnvironmentArt = preload("res://valley_environment.gd")
 const Framing = preload("res://valley_camera.gd")
 const Topography = preload("res://valley_topography.gd")
@@ -113,6 +116,7 @@ var portrait := false
 var t := 0.0
 var attack_cd := 0.0
 var skill_cd := 0.0
+var explore_cd := 0.0
 var dodge_cd := 0.0
 var dodge_time := 0.0
 var dodge_dir := Vector3.ZERO
@@ -183,6 +187,7 @@ var opening: Opening
 var title_scene: TitleScene
 var finale_time := 0.0
 var journey: Journey
+var trails: SixTrails
 var life: Life
 var tactics: Field
 var frontier: Frontier
@@ -322,6 +327,10 @@ func _ready() -> void:
 		if habitat != null:
 			player.build_labor_tools()
 		hud.add_survival_readout()
+	if habitat != null and frontier != null and journey != null:
+		trails = SixTrails.new()
+		trails.build(self)
+		expedition.build_grove(self)
 	load_settings()
 	if camera == null:
 		camera = Camera3D.new()
@@ -740,6 +749,7 @@ func _physics_process(delta: float) -> void:
 				return
 	attack_cd = maxf(0,attack_cd-delta)
 	skill_cd = maxf(0,skill_cd-delta)
+	explore_cd = maxf(0.0,explore_cd-delta)
 	dodge_cd = maxf(0,dodge_cd-delta)
 	dodge_time = maxf(0,dodge_time-delta)
 	hero_recovery = maxf(0.0,hero_recovery-delta)
@@ -783,7 +793,7 @@ func _physics_process(delta: float) -> void:
 		speed *= Topography.travel_speed(player.position,direction,active if mounted else -1,L)
 		speed *= expedition.travel_modifier(self,direction)
 	var in_wind := Routes.in_crosswind(player.position)
-	if in_wind and not (mounted and active == 1):
+	if in_wind and not Capabilities.can_traverse(active,&"headwind_slope",mounted):
 		speed *= 0.57
 		direction = direction.lerp(Vector3.LEFT,direction.length()*0.18)
 	if dodge_time > 0:
@@ -824,11 +834,27 @@ func _physics_process(delta: float) -> void:
 		floor_pos = advance_boarding(delta)
 	else:
 		next = combat.player_move(floor_pos,next,mounted)
-		next = Routes.constrain(floor_pos,next,mounted and active == 0)
+		var intended := next
+		next = Routes.constrain(floor_pos,next,Capabilities.can_traverse(active,&"ember_path",mounted))
+		# Contact with a sealed shortcut is deliberate, not a stuck mount.
+		if intended != next and Routes.in_southern_embers(intended):
+			ride_drive = false
+			mount_stall = 0.0
 		if journey != null:
+			var gate_approach := next
 			next = journey.constrain_stone(floor_pos,next,Space.BODY_RADIUS[active] if mounted else Space.WALK_RADIUS)
 			next = expedition.constrain(self,floor_pos,next)
-			next = Topography.keep_to_bank(floor_pos,next,L)
+			if next != gate_approach:
+				ride_drive = false
+				mount_stall = 0.0
+			var wanted := next
+			next = Topography.keep_to_bank(floor_pos,wanted,L,active if mounted else -1)
+			if next != wanted and Topography.jianhu_depth(wanted,L) > Topography.WADE_LIMIT:
+				expedition.warn_water(self)
+				# An intentional barrier is not a stuck mount. Don't teleport the
+				# rider to a previous checkpoint while they keep steering into it.
+				ride_drive = false
+				mount_stall = 0.0
 		floor_pos = L.grounded(next)
 		if mounted:
 			var voluntary := ride_drive and combat.guardian.hero_stun <= 0.0 and knock.length_squared() < 0.04 \
@@ -874,6 +900,8 @@ func _physics_process(delta: float) -> void:
 	if journey != null:
 		journey.update(self,old_floor,floor_pos,delta)
 		expedition.update(self,delta)
+		if trails != null:
+			trails.update(self,delta)
 		studies.update(self)
 		environment_art.update(floor_pos,t)
 	update_camera(delta)
@@ -952,11 +980,11 @@ func ride_recovery(previous: Vector3, at: Vector3, driving: bool, delta: float) 
 	# A bank can clamp both movement axes after entering deep water at a corner.
 	# With no recent dry trail, look for the nearest legal bank before falling back to a shrine.
 	var ahead := at+velocity.slide(Vector3.UP).normalized()*0.45
-	if refuge == Vector3.INF and (Topography.depth(at,L) > 0.42 or Topography.depth(ahead,L) > 0.42):
+	if refuge == Vector3.INF and (not Topography.can_stand(at,L) or not Topography.can_stand(ahead,L)):
 		for radius: float in [1.6,2.4,3.2,4.8,6.4]:
 			for sector in range(12):
 				var candidate := L.grounded(at+Vector3.BACK.rotated(Vector3.UP,TAU*sector/12.0)*radius)
-				if Routes.constrain(at,candidate,active == 0) != candidate or (journey != null and not journey.boarding_lane_clear(at,candidate)):
+				if Routes.constrain(at,candidate,Capabilities.can_traverse(active,&"ember_path",mounted)) != candidate or (journey != null and not journey.boarding_lane_clear(at,candidate)):
 					continue
 				if ride_refuge_clear(candidate) and dry_ride_margin(candidate):
 					refuge = candidate
@@ -978,11 +1006,11 @@ func ride_recovery(previous: Vector3, at: Vector3, driving: bool, delta: float) 
 	return refuge
 
 func ride_refuge_clear(at: Vector3) -> bool:
-	return Topography.depth(at,L) <= 0.42 and body_fits(at,companion.rotation.y,active,combat.blockers(at,companion))
+	return Topography.can_stand(at,L) and body_fits(at,companion.rotation.y,active,combat.blockers(at,companion))
 
 func dry_ride_margin(at: Vector3) -> bool:
 	for offset: Vector3 in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT]:
-		if Topography.depth(at+offset*0.85,L) > 0.42:
+		if not Topography.can_stand(at+offset*0.85,L):
 			return false
 	return true
 
@@ -1208,6 +1236,7 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 	else:
 		player.set_saddle_offset(Vector3.ZERO,0.0,0.0)
 		companion.bank = lerpf(companion.bank,0.0,delta*8.0)
+		var before := companion.position
 		if clear and companion.move_age < 0.0 and combat.ally_wait <= 0.0:
 			var step := companion_clear_lane*3.8*delta
 			combat.move_beast(companion,companion.position+step,delta)
@@ -1217,6 +1246,11 @@ func update_companion(delta: float, floor_pos: Vector3, speed: float, rushing: b
 				combat.follow(companion,work,delta)
 			else:
 				combat.brain.step(companion,floor_pos,delta)
+		# A following partner can otherwise walk offshore and lose its
+		# boarding point just when the traveler needs to switch mounts.
+		if journey != null and Topography.jianhu_depth(companion.position,L) > Topography.WADE_LIMIT:
+			companion.position = L.grounded(Topography.keep_to_bank(before,companion.position,L))
+			companion.moving = Space.flat(companion.position-before).length()/maxf(delta,0.001)
 		update_beast_pose(companion,delta)
 		rider_blend = 0.0
 
@@ -1355,14 +1389,24 @@ func strike() -> void:
 		return
 	combat.start_staff(not demo_mode,Input.is_physical_key_pressed(KEY_SHIFT))
 
+func evaluate_f_action() -> Dictionary:
+	return ExploreActions.evaluate_f_action(self)
+
 func skill() -> void:
-	if journey != null and journey.break_stone(self):
-		return
-	if expedition != null and expedition.use_ability(self):
+	var action := evaluate_f_action()
+	if ExploreActions.execute(self,action):
 		return
 	if tactics != null and active >= 0:
 		tactics.stop_guard()
+	var previous_cd := skill_cd
 	combat.request_art()
+	# A companion order can succeed next to a gate without opening it.
+	# Acknowledge both outcomes; don't hide a cooldown or boarding warning.
+	if action.state == &"NEED_MOUNT" and not boarding() and previous_cd <= 0.0:
+		if skill_cd > 0.0:
+			notify("已下达伙伴技指令 · "+action.hint,1.8)
+		elif not is_instance_valid(target):
+			notify(action.hint)
 
 func damage(enemy: Beast, amount: float, direction: Vector3, force: float, source := "staff") -> void:
 	if life != null and source == "staff" and life.gear.has("reinforced"):
@@ -1492,6 +1536,7 @@ func interact() -> void:
 					var species: int = [0,0,-1,1,2,-1,3,3,4,4,5,5][focus.index]
 					if species >= 0:
 						tactics.learn(species,Field.TRACK,"由兽迹辨认 "+Beast.NAMES[species])
+			&"shore_cache": expedition.claim_bank(self)
 			&"bond": attempt_bond()
 
 func attempt_bond() -> void:
@@ -1679,6 +1724,8 @@ func shrine_guard(at: Vector3) -> bool:
 	return false
 
 func set_companion(species: int) -> void:
+	if journey != null:
+		journey.guide.stop()
 	playtest.emit("companion_selected",{"previous":active,"requested":species})
 	reset_ride_recovery()
 	combat.brain.change_partner()
@@ -1700,7 +1747,7 @@ func set_companion(species: int) -> void:
 		var obstacles := combat.blockers(center,companion)
 		for offset in [Vector3(2.48,0,1.69),Vector3(-2.48,0,1.69),Vector3(0,0,3.8),Vector3(0,0,-4.1)]:
 			var spot := L.grounded(center+offset.rotated(Vector3.UP,player.rotation.y))
-			if body_fits(spot,companion.rotation.y,active,obstacles) and (journey == null or journey.boarding_lane_clear(center,spot)):
+			if body_fits(spot,companion.rotation.y,active,obstacles) and (journey == null or (journey.boarding_lane_clear(center,spot) and Topography.can_stand(spot,L))):
 				companion.position = spot
 				return
 		if journey != null:
@@ -1709,10 +1756,11 @@ func set_companion(species: int) -> void:
 				for sector in range(12):
 					var angle := player.rotation.y+TAU*sector/12.0
 					var spot := L.grounded(center+Vector3.BACK.rotated(Vector3.UP,angle)*distance)
-					if absf(spot.y-center.y) < 1.55 and journey.boarding_lane_clear(center,spot) and body_fits(spot,companion.rotation.y,active,obstacles):
+					if absf(spot.y-center.y) < 1.55 and Topography.can_stand(spot,L) and journey.boarding_lane_clear(center,spot) and body_fits(spot,companion.rotation.y,active,obstacles):
 						companion.position = spot
 						return
-		companion.position = L.grounded(center+Vector3(0,0,5.2).rotated(Vector3.UP,player.rotation.y))
+		var fallback := L.grounded(center+Vector3(0,0,5.2).rotated(Vector3.UP,player.rotation.y))
+		companion.position = restore_bank(fallback) if journey != null else fallback
 
 func cycle() -> void:
 	if boarding():
@@ -1766,15 +1814,26 @@ func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector
 			return false
 	return true
 
+func boarding_approach_clear(from: Vector3, to: Vector3) -> bool:
+	# Boarding is a walking transition, not a free pass through a gate.
+	return journey.boarding_lane_clear(from,to) and Routes.constrain(from,to,false) == to \
+		and expedition.constrain(self,from,to) == to and Topography.dry_approach(from,to,L)
+
 func boarding_plan(up: bool) -> Dictionary:
 	if not is_instance_valid(companion):
 		return {"problem":"结契后即可骑乘。"}
+	if journey != null and not boarding() and not Topography.can_stand(companion.position,L):
+		return {"problem":"请让伙伴靠近岸边再上鞍" if up else "当前地形无法下鞍，请靠近岸边"}
 	var vaulting := not up and active == 0 and combat.guardian.vault > 0.0
 	var can_interrupt := (vaulting and companion.move_impact) or (up and companion.autonomous_move and not companion.move_impact)
 	var committed := companion.move_age >= 0.0 and not can_interrupt
 	if boarding() or committed or combat.staff_age >= 0.0 or dodge_time > 0.0:
 		return {"problem":"当前动作尚未结束。"}
 	var from := L.grounded(player.position)
+	if journey != null and not up and Routes.in_southern_embers(from):
+		return {"problem":"余烬灼热，请离开窄径后下鞍"}
+	if journey != null and not Topography.can_stand(from,L):
+		return {"problem":"请靠近岸边再上鞍" if up else "当前地形无法下鞍，请靠近岸边"}
 	if up and Space.flat(from-companion.position).length() > 4.9:
 		return {"problem":"先靠近伙伴，再从侧面上鞍。"}
 	var right := companion.global_basis.x.normalized()
@@ -1790,7 +1849,7 @@ func boarding_plan(up: bool) -> Dictionary:
 			var reach := float(Space.BODY_RADIUS[active])+(1.28 if vaulting else 0.70)
 			var direction := (right*side).rotated(Vector3.UP,angle)
 			var point := L.grounded(companion.position+direction*reach)
-			if absf(angle) > 0.01 and (absf(point.y-from.y) > 0.78 or (journey != null and Topography.depth(point,L) > 0.42) or not Space.clear(point,Space.WALK_RADIUS,Space.body(companion.position,companion.rotation.y,active))):
+			if absf(angle) > 0.01 and not Space.clear(point,Space.WALK_RADIUS,Space.body(companion.position,companion.rotation.y,active)):
 				continue
 			if vaulting and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
 				point = L.grounded(companion.position+right*side*(float(Space.BODY_RADIUS[active])+0.70))
@@ -1802,8 +1861,14 @@ func boarding_plan(up: bool) -> Dictionary:
 				continue
 			if not up and journey != null and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
 				continue
-			if journey != null and not journey.boarding_lane_clear(from,point):
-				continue
+			if journey != null:
+				# Check after vault fallback as well as the default straight side step.
+				if not boarding_approach_clear(from,point):
+					continue
+				if not up and absf(point.y-from.y) > 0.78:
+					continue
+				if up and not boarding_approach_clear(point,companion.position):
+					continue
 			return {"from":from,"point":point,"side":side,"vault":vaulting}
 	return {"problem":"这里没有安全站位，移到伙伴外侧再试。"}
 
@@ -1956,12 +2021,15 @@ func toggle_opening_hints() -> void:
 
 func update_hud(delta := 0.0) -> void:
 	hud.view.visible = not cinematic and not paused and not hide_combat_hud
-	if toast_time > 0.0:
-		hud.show_toast(toast_message)
-	elif journey != null and journey.caption_time > 0.0 and not combat.guardian.nearby():
-		hud.show_toast(journey.caption)
-	else:
-		hud.show_toast("")
+	var notice := toast_message if toast_time > 0.0 else ""
+	var water_warning := expedition != null and expedition.show_water_warning(self)
+	if not water_warning and notice.is_empty() and journey != null and journey.caption_time > 0.0 and not combat.guardian.nearby():
+		notice = journey.caption
+	hud.show_toast(notice)
+	var route_hint := trails.route_hint(self) if trails != null else ""
+	if route_hint.is_empty() and journey != null and journey.guide.available(self) and not journey.guide.nearest(self).is_finite():
+		route_hint = "南段兽迹已寻齐"
+	hud.show_terrain(Expedition.WATER_WARNING if water_warning else route_hint)
 	hud.area.text = L.REGIONS[region_at_player()]
 	var route_target: Array = journey.objective(self) if journey != null else []
 	if practice:
@@ -2032,12 +2100,15 @@ func update_hud(delta := 0.0) -> void:
 		hud.party.text = "旅人 · 尚无异兽伙伴"
 	else:
 		hud.party.text = "%s  Lv.%d\n羁绊 %d" % [Beast.NAMES[active],party[active].level,party[active].bond]
+	var exploration := evaluate_f_action()
 	var skill_caption := ""
 	var mount_caption := ""
 	var saddle_status := ""
 	if active >= 0:
 		skill_caption = SKILLS[active]
-		if skill_cd > 0.0:
+		if exploration.state == &"READY":
+			skill_caption = exploration.caption
+		elif skill_cd > 0.0:
 			skill_caption += " · %d 秒" % ceili(skill_cd)
 		if boarding():
 			saddle_status = "正在上鞍" if board_up else "正在下鞍"
@@ -2053,13 +2124,19 @@ func update_hud(delta := 0.0) -> void:
 	var combat_focus := imminent_threat if is_instance_valid(imminent_threat) else target
 	# Keep local input prompts available between attacks. A live warning takes
 	# the target card while the player actually needs to react.
-	var focused_action: bool = verb in [&"shrine",&"trace",&"bond"]
-	var seal_requirement: bool = journey != null and journey.near_stone(player.position)
-	var progression_prompt := focused_action or seal_requirement
+	var focused_action: bool = verb in [&"shrine",&"trace",&"bond",&"shore_cache"]
+	var near_exploration: bool = exploration.state != &"NONE"
+	var progression_prompt := focused_action or near_exploration
 	var combat_priority: bool = danger and not ritual and is_instance_valid(combat_focus) and (not progression_prompt or is_instance_valid(imminent_threat))
 	if combat_priority:
 		verb = &"combat"
-	if verb == &"shrine":
+	var share_card: bool = combat_priority or verb in [&"shrine",&"trace",&"shore_cache"] or (verb == &"bond" and focus.problem.is_empty())
+	hud.show_exploration(exploration,share_card)
+	if near_exploration and not share_card:
+		hud.show_target(exploration.title,exploration.hint,-1)
+	elif verb == &"shore_cache":
+		hud.show_target("南岸秘宝台","R  下鞍后拾取" if mounted else "E  拾取石英与白泽兽迹",-1)
+	elif verb == &"shrine":
 		var index: int = focus.index
 		var hint := "已燃  ·  E 补给并存档" if seals.has(index) else "E 点亮驿火并存档"
 		if not focus.problem.is_empty():
@@ -2071,12 +2148,10 @@ func update_hud(delta := 0.0) -> void:
 		hud.show_target(L.REGIONS[index],hint,-1)
 	elif verb == &"trace":
 		hud.show_target(Journey.TRACE_NAMES[focus.index],"E  察看兽迹",-1)
-	elif not combat_priority and journey != null and journey.near_stone(player.position):
-		hud.show_target("封铃石隙",journey.stone_hint(self),-1)
 	elif not combat_priority and not close_target and Routes.near_ember_gap(player.position):
-		hud.show_target("余烬窄径","尾火可引路" if mounted and active == 0 else "烛尾狐骑乘可穿行 · 步道向东",-1)
-	elif not combat_priority and not close_target and Routes.in_crosswind(player.position):
-		hud.show_target("迎风坡","听岚鹿踏风而行" if mounted and active == 1 else "侧风阻碍 · 可走西侧缓坡",-1)
+		hud.show_target("余烬窄径","尾火可引路" if Capabilities.can_traverse(active,&"ember_path",mounted) else "烛尾狐骑乘可穿行 · 步道向东",-1)
+	elif not combat_priority and not close_target and route_hint.is_empty() and Routes.in_crosswind(player.position):
+		hud.show_target("迎风坡","听岚鹿踏风而行" if Capabilities.can_traverse(active,&"headwind_slope",mounted) else "侧风阻碍 · 可走西侧缓坡",-1)
 	elif combat_priority or is_instance_valid(target):
 		var focus_beast := combat_focus if combat_priority else target
 		focus_beast.hp_bar_hold = maxf(focus_beast.hp_bar_hold, 0.35)
@@ -2123,6 +2198,8 @@ func update_hud(delta := 0.0) -> void:
 			hud.position_prompt(camera,contract.circle.global_position+Vector3.UP*1.86,contract.hint_key,contract.hint_caption,true)
 		elif danger:
 			hud.world_prompt.hide()
+		elif verb == &"shore_cache" and not mounted:
+			hud.position_prompt(camera,L.grounded(Expedition.BANK_REWARD)+Vector3.UP*1.25,"E","南岸秘宝")
 		else:
 			habitat.update_prompt(focus)
 	else:
@@ -2631,6 +2708,8 @@ func save_game(announce := true, reason := "gameplay") -> bool:
 	if journey != null:
 		data["valley"] = journey.pack()
 		data["expedition"] = expedition.pack()
+		if trails != null:
+			data["trails"] = trails.pack()
 		data["studies"] = studies.pack()
 	if life != null:
 		data["life"] = life.pack()
@@ -2694,6 +2773,22 @@ func pack_keys(source: Dictionary) -> Dictionary:
 		result[str(k)] = source[k]
 	return result
 
+# Seats are transient in v1 saves. A former lake crossing must resume on
+# standable ground, not silently spawn a walking traveler in deep water.
+func restore_bank(at: Vector3) -> Vector3:
+	# Mounted state is transient: never restore a walking traveler in fire.
+	if Routes.in_southern_embers(at):
+		return L.ground(Routes.SOUTH_EMBERS.get_center().x,Routes.SOUTH_EMBERS.end.z+1.0)
+	if Topography.jianhu_depth(at,L) <= Topography.WADE_LIMIT:
+		return at
+	for ring in range(1,33):
+		for sector in range(16):
+			var offset := Vector3.BACK.rotated(Vector3.UP,TAU*sector/16.0)*(ring*0.5)
+			var candidate := L.grounded(at+offset)
+			if Topography.jianhu_depth(candidate,L) <= 0.08 and Space.clear(candidate,Space.WALK_RADIUS+0.14,spatial_obstacles):
+				return candidate
+	return L.grounded(L.SHRINES[5]+Vector3.BACK*4.0)
+
 func load_game() -> bool:
 	var path := save_path()
 	if path == WORLD_SAVE and not FileAccess.file_exists(path):
@@ -2723,11 +2818,12 @@ func load_game() -> bool:
 		if not record is Dictionary:
 			playtest.save_result("load",path,"invalid_shape",revision,"party_record")
 			return false
+	explore_cd = 0.0 # Transient; keep version-1 saves unchanged.
 	var coords: Array = data.get("position",[L.START.x,L.START.z])
 	if coords.size() == 2:
 		player.position = L.ground(clampf(float(coords[0]),-53,53),clampf(float(coords[1]),-238,38))
 		if journey != null:
-			player.position = Interactions.shrine_free_position(player.position,spatial_obstacles)
+			player.position = restore_bank(Interactions.shrine_free_position(player.position,spatial_obstacles))
 	party.clear()
 	for k in data.get("party",{}):
 		var i := int(k)
@@ -2756,6 +2852,8 @@ func load_game() -> bool:
 	if journey != null:
 		journey.restore(data.get("valley",{}))
 		expedition.restore(data.get("expedition",{}))
+		if trails != null:
+			trails.restore(data.get("trails",{}))
 		var study_data = data.get("studies",{})
 		studies.restore(study_data if study_data is Dictionary else {},party)
 	if life != null:

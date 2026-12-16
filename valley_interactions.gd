@@ -67,6 +67,8 @@ static func choose(world: Node3D) -> Dictionary:
 	var trace: int = world.journey.nearest_trace(world.player.position) if world.journey != null else -1
 	if trace >= 0 and (not problem.is_empty() or not is_instance_valid(world.target)):
 		return {"verb":&"trace","index":trace,"problem":""}
+	if not problem.is_empty() and world.expedition != null and world.expedition.near_bank(world):
+		return {"verb":&"shore_cache","problem":"请先按 R 下鞍，再拾取南岸秘宝。" if world.mounted else ""}
 	if is_instance_valid(world.target):
 		return {"verb":&"bond","problem":problem}
 	return {}

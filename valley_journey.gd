@@ -17,7 +17,7 @@ const PASS := Vector3(27,0,-70)
 const LOWER_PATH := Vector3(10,0,-68)
 const APPROACH := Vector3(6,0,-81)
 const STONE_GATE := Vector3(-29,0,-43)
-const STONE_HALF_WIDTH := 2.02
+const STONE_HALF_WIDTH := 3.78
 const STONE_HALF_DEPTH := 0.80
 const TRACE_SIZE := Vector3(0.11,0.17,0.11)
 const TRACES := [Vector3(-3.1,0,9),Vector3(-17.6,0,-37),Vector3(-1,0,-37),Vector3(29,0,-70),Vector3(10,0,-73),Vector3(-29,0,-47),Vector3(13,0,-123),Vector3(30,0,-148),Vector3(-12,0,-159),Vector3(-29,0,-187),Vector3(15,0,-201),Vector3(-5,0,-217)]
@@ -33,6 +33,7 @@ var taken_routes := 0
 var rode_fox := false
 var opened_stone := false
 var stone: Node3D
+var guide := preload("res://trace_guide.gd").new()
 var caption := ""
 var caption_time := 0.0
 var trace_nodes: Array[Node3D] = []
@@ -55,11 +56,13 @@ func build(world: Node3D) -> void:
 	arch(Vector3(15,0,-51.5),3.60,4.1,STONE,JADE)
 	arch(Vector3(7,0,-78.0),3.7,4.6,Color("#52546b"),Color("#ddd4b1"))
 	shelter()
-	arch(STONE_GATE,5.6,3.3,Color("#624d69"),Color("#ded1d7"))
+	arch(STONE_GATE,8.6,4.6,Color("#624d69"),Color("#ded1d7"))
 	stone = F.pivot(deck_root,Land.grounded(STONE_GATE))
-	for i in range(5):
-		var x := (i-2)*0.58
-		var h := 0.68+0.63*(1.0-absf(x)*0.45)
+	guide.build(deck_root)
+	hidden_camp()
+	for i in range(11):
+		var x := (i-5)*0.69
+		var h := 0.88+0.63*(1.0-absf(x)*0.22)
 		var chunk := F.beam(stone,Vector3(x,-0.24,0.09),Vector3(x-0.13,h,0),0.80,0.36,STONE.lightened(i*0.025),5)
 		chunk.rotation.y = i*0.8
 	F.arc(stone,[Vector3(-1.55,0.72,0.61),Vector3(-0.62,0.93,0.67),Vector3(-0.22,0.62,0.72),Vector3(0.97,0.87,0.71)],0.045,Color("#d5b4d2"))
@@ -182,8 +185,8 @@ func opening_landmarks() -> void:
 	# A pair of low stones leaves the fox clearing open and turns the path back toward the arch.
 	for raw in [Vector3(-9.0,0,-11.5),Vector3(-8.4,0,-13.1),Vector3(-7.2,0,-15.1)]:
 		var stone_at := Land.grounded(raw)
-		var guide := F.shape(deck_root,Nature.pebble(),stone_at,Vector3.ONE,Color("#726d58"))
-		guide.transform = Land.surface_frame(stone_at,stone_at.z,1.0).scaled_local(Vector3(0.42,0.21,0.28))
+		var stepping_stone := F.shape(deck_root,Nature.pebble(),stone_at,Vector3.ONE,Color("#726d58"))
+		stepping_stone.transform = Land.surface_frame(stone_at,stone_at.z,1.0).scaled_local(Vector3(0.42,0.21,0.28))
 	for side in [-1.0,1.0]:
 		var post := F.pivot(deck_root,Land.grounded(FORK+Vector3(4.15*side,0,-0.6)))
 		F.beam(post,Vector3.ZERO,Vector3.UP*1.38,0.22,0.15,STONE,6)
@@ -268,6 +271,25 @@ func flag(at: Vector3, color: Color) -> void:
 	F.arc(flag_root,[Vector3.ZERO,Vector3(0.31,-0.035,0),Vector3(0.68,0.05,0.05),Vector3(1.0,-0.065,0)],0.10,color)
 	flags.append(flag_root)
 
+# The existing jade tablet is the camp reward. Keep its journal index and
+# leave the central turning circle clear for a mounted return through the arch.
+func hidden_camp() -> void:
+	var camp := F.pivot(deck_root,Land.ground(-32.9,-48.8))
+	camp.name = "BellkeeperCamp"
+	camp.basis = Land.surface_frame(camp.position,0.24,1.0).basis
+	var cloth := Color("#3c6961")
+	var gold := Color("#dfac60")
+	for side in [-1.0,1.0]:
+		var ridge := Vector3(0,1.96,side*1.27)
+		F.beam(camp,Vector3(0,-0.16,side*1.27),ridge,0.08,0.055,TIMBER,6)
+		F.beam(camp,ridge,Vector3(side*1.27,0,side*1.27),0.045,0.04,gold,5)
+		var awning := F.shape(camp,BoxMesh.new(),Vector3(side*0.64,0.95,0),Vector3(2.39,0.065,2.9),cloth)
+		awning.rotation.z = -side*0.98
+		F.beam(camp,Vector3(side*1.3,0.01,-1.45),Vector3(side*1.3,0.01,1.45),0.05,0.05,gold)
+	F.beam(camp,Vector3(0,1.97,-1.67),Vector3(0,1.97,1.67),0.078,0.078,TIMBER)
+	lamp(camp,Vector3(0,1.51,1.58),AMBER)
+	add_sign(Vector3(-31.2,0,-47.9),"隐铃营 · 玉牒",AMBER)
+
 func shelter() -> void:
 	var rest := F.pivot(deck_root,Land.grounded(CAMP+Vector3(-0.7,0,4.5)))
 	F.beam(rest,Vector3(0,-0.23,0),Vector3(0,0.16,0),1.95,1.82,STONE,9)
@@ -342,9 +364,12 @@ func look_out(world: Node3D, beast: Node3D, floor_pos: Vector3, delta: float) ->
 func update(world: Node3D, from: Vector3, at: Vector3, delta: float) -> void:
 	caption_time = maxf(0.0,caption_time-delta)
 	# Reveal scales the existing wisp, including after a companion or region change.
-	var reveal: bool = world.active == 5 and is_instance_valid(world.companion) and world.player.position.z < -101.0
+	guide.update(world,delta)
+	var reveal := guide.available(world)
+	if world.trails != null:
+		world.trails.set_trace_highlight(reveal)
 	for i in range(trace_nodes.size()):
-		var pulse: float = 1.8+0.25*sin(world.t*4.0+i) if reveal and not trail_notes.has(i) else 1.0
+		var pulse: float = 1.8+0.25*sin(world.t*4.0+i) if reveal and TRACES[i].z < guide.SOUTH and not trail_notes.has(i) else 1.0
 		trace_nodes[i].scale = TRACE_SIZE*pulse
 		trace_nodes[i].visible = not trail_notes.has(i) and (i != 5 or opened_stone)
 		trace_nodes[i].position.y = 0.89+sin(world.t*2.4+i)*0.15
@@ -404,30 +429,18 @@ func near_stone(at: Vector3) -> bool:
 	var floor := Land.grounded(at)
 	return not opened_stone and Space.flat(floor-STONE_GATE).length_squared() <= 28.0 and absf(floor.y-Land.grounded(STONE_GATE).y) < 2.1
 
-func stone_hint(world: Node3D) -> String:
-	if not world.mounted or world.active != 2:
-		return "骑乘裂碑狰可开启"
-	if world.boarding():
-		return "完成上鞍后可开启"
-	if world.skill_cd > 0.0:
-		return "玄岩崩恢复中 · %.1f 秒" % world.skill_cd
-	return "F  玄岩崩 · 开启石隙"
-
+# Eligibility belongs to ExploreActions; a spent gate can never pay out twice.
 func break_stone(world: Node3D) -> bool:
-	if not near_stone(world.player.position):
+	if opened_stone:
 		return false
-	if not world.mounted or world.active != 2 or world.boarding() or world.skill_cd > 0.0:
-		playtest.emit("stone_result",{"status":"blocked","reason":stone_hint(world)})
-		world.notify(stone_hint(world))
-		return true
 	opened_stone = true
+	stone.hide()
 	playtest.emit("stone_result",{"status":"opened"})
 	var at := Land.grounded(STONE_GATE)
-	world.skill_cd = 2.0
 	world.play_sound("stone_slam",at)
 	world.effect(at,Color("#b6a0c6"),3.0,0.70)
-	show("裂碑狰打开了封住的石隙。循铃声过去。",5.4)
-	world.notify("石隙已开启 · 循铃声过去",3.5)
+	show("石隙已开，隐铃营里藏有巡山玉牒。",5.4)
+	world.notify("封铃石隙已开启 · 前往隐铃营察看玉牒",3.5)
 	print("SLICE STONE OPEN")
 	return true
 
@@ -502,8 +515,9 @@ func pack() -> Dictionary:
 	return {"notes":trail_notes.keys(),"routes":taken_routes,"rode_fox":rode_fox,"opened_stone":opened_stone}
 
 func restore(data: Variant) -> void:
+	guide.stop()
 	if not data is Dictionary:
-		return
+		data = {}
 	trail_notes.clear()
 	var notes: Variant = data.get("notes",[])
 	if notes is Array:
@@ -513,3 +527,5 @@ func restore(data: Variant) -> void:
 	taken_routes = int(data.get("routes",0)) & 15
 	rode_fox = data.get("rode_fox",false) == true
 	opened_stone = data.get("opened_stone",false) == true
+	if is_instance_valid(stone):
+		stone.visible = not opened_stone

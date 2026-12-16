@@ -55,9 +55,14 @@ func update(delta: float) -> Vector3:
 		50:
 			return bond_species(15,4,60.0,51,delta)
 		51:
-			return inspect_trace(9,59,delta)
+			return climb(59)
 		59:
-			return climb(52)
+			if world.expedition.lake_attuned:
+				return inspect_trace(9,52,delta)
+			if world.evaluate_f_action().state == &"READY":
+				world.skill()
+				return Vector3.ZERO
+			return follow_path(world.Topography.RESONANCE,delta)
 		52:
 			return travel(Vector3(0,0,-204),2.0,53,delta)
 		53:

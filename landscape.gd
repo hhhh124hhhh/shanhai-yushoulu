@@ -17,9 +17,18 @@ const SHRINES = [Vector3(-5.8,0,15),Vector3(-28,0,-24),Vector3(29,0,-54),Vector3
 const SHRINE_RADIUS := 3.30
 const REGIONS = ["驿火渡", "赤叶坡", "听岚台", "归墟门", "丹穴火林", "鉴湖泽台", "建木天门"]
 
+static func base_elevation(x: float, z: float) -> float:
+	return 1.23*sin(x*0.081+z*0.051)+0.84*cos(z*0.114)+0.45*sin(x*0.17-z*0.09)+2.0*exp(-pow((z+62.0)/22,2)-pow((x-27.0)/23,2))
+
+static var jianhu_surface_y := base_elevation(Topography.JIANHU.x,Topography.JIANHU.z)+Topography.JIANHU_SURFACE_OFFSET
+
 static func elevation(x: float, z: float) -> float:
-	var base := 1.23*sin(x*0.081+z*0.051)+0.84*cos(z*0.114)+0.45*sin(x*0.17-z*0.09)+2.0*exp(-pow((z+62.0)/22,2)-pow((x-27.0)/23,2))
-	return base+Topography.relief(x,z) if sculpted else base
+	var base := base_elevation(x,z)
+	if not sculpted:
+		return base
+	if z < -181.0 and z > -204.0 and x > -38.0 and x < -21.0:
+		return Topography.jianhu_shoal(x,z,base,jianhu_surface_y)
+	return base+Topography.relief(x,z)
 
 static func ground(x: float, z: float) -> Vector3:
 	return Vector3(x,elevation(x,z),z)
@@ -634,10 +643,12 @@ static func ridge_lines(root: Node3D, rng: RandomNumberGenerator) -> void:
 	# The first pass sat at 96 m and cut straight through the walkable box.
 	ridge_line(root,rng,Vector2(-124,60),Vector2(-142,-268),58.0,near,0.0)
 	ridge_line(root,rng,Vector2(124,60),Vector2(142,-268),64.0,near,2.4)
-	ridge_line(root,rng,Vector2(-150,-268),Vector2(150,-268),72.0,mid,1.1)
+	# Put the final ridge beyond the 195 m fog end from the lake, and
+	# keep both crests below the top of a 56° gameplay camera on the bank.
+	ridge_line(root,rng,Vector2(-180,-338),Vector2(180,-338),37.0,mid,1.1)
 	ridge_line(root,rng,Vector2(-184,86),Vector2(-206,-308),92.0,far,3.6)
 	ridge_line(root,rng,Vector2(184,86),Vector2(206,-308),98.0,far,0.7)
-	ridge_line(root,rng,Vector2(-214,-318),Vector2(214,-318),116.0,far.lightened(0.10),2.0)
+	ridge_line(root,rng,Vector2(-228,-414),Vector2(228,-414),62.0,far.lightened(0.10),2.0)
 
 static func ridge_line(root: Node3D, rng: RandomNumberGenerator, from: Vector2, to: Vector2, peak: float, color: Color, phase: float) -> void:
 	# One crest as a ribbon: inner foot, ridge, outer foot. Sloping inward keeps
@@ -645,8 +656,12 @@ static func ridge_line(root: Node3D, rng: RandomNumberGenerator, from: Vector2, 
 	# its silhouette instead of sliding a cut-out around.
 	var dir := (to-from).normalized()
 	var inward := Vector2(-dir.y,dir.x)
-	if inward.x*from.x+inward.y*from.y < 0.0:
+	# The ribbon's grounded shoulder must be the side the player sees.
+	# Flipping this test exposed the old suspended return lip as sawteeth.
+	var south := from.y == to.y
+	if inward.dot(from) > 0.0:
 		inward = -inward
+	var foot_span := 86.0 if south else 30.0
 	var count := 44
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -659,31 +674,26 @@ static func ridge_line(root: Node3D, rng: RandomNumberGenerator, from: Vector2, 
 		var swell := 0.40+0.34*sin(t*8.6+phase)+0.20*sin(t*21.0+phase*1.9)
 		swell += 0.12*sin(t*44.0+phase*3.3)+rng.randf_range(-0.05,0.05)
 		var h := peak*clampf(0.46+0.54*swell,0.16,1.12)
-		inner_foot.append(Vector3(p.x+inward.x*30.0,-14.0,p.y+inward.y*30.0))
+		# Fade the side ranges into the southern foothills; their open ends
+		# used to hang in the top corner when reading the north-bank stele.
+		var taper := 0.0 if south else smoothstep(185.0,261.0,-p.y)
+		h = lerpf(h,-4.0,taper)
+		inner_foot.append(Vector3(p.x+inward.x*foot_span,-4.0 if south else -14.0,p.y+inward.y*foot_span))
 		crest.append(Vector3(p.x,h,p.y))
-		crest_far.append(Vector3(p.x-inward.x*26.0,h*0.42,p.y-inward.y*26.0))
+		if not south:
+			crest_far.append(Vector3(p.x-inward.x*26.0,-14.0,p.y-inward.y*26.0))
+	var low := color.lightened(0.26) if south else color.darkened(0.22)
+	var high := color.lightened(0.10)
 	for i in range(count):
-		var low := color.darkened(0.22)
-		# Inner face, lit from the valley.
-		st.set_color(low)
-		st.add_vertex(inner_foot[i])
-		st.set_color(color.lightened(0.10))
-		st.add_vertex(crest[i])
-		st.add_vertex(crest[i+1])
-		st.set_color(low)
-		st.add_vertex(inner_foot[i])
-		st.add_vertex(inner_foot[i+1])
-		st.set_color(color.lightened(0.10))
-		st.add_vertex(crest[i+1])
-		# Outer face, kept for the silhouette where two ridges overlap.
-		st.set_color(color.darkened(0.34))
-		st.add_vertex(crest[i])
-		st.add_vertex(crest_far[i])
-		st.add_vertex(crest_far[i+1])
-		st.set_color(color.lightened(0.10))
-		st.add_vertex(crest[i])
-		st.add_vertex(crest_far[i+1])
-		st.add_vertex(crest[i+1])
+		_ridge_face(st,inner_foot[i],crest[i],crest[i+1],low,high,high)
+		_ridge_face(st,inner_foot[i],inner_foot[i+1],crest[i+1],low,low,high)
+		if not south:
+			_ridge_face(st,crest[i],crest_far[i],crest_far[i+1],high,low,low)
+			_ridge_face(st,crest[i],crest_far[i+1],crest[i+1],high,low,high)
+	# Grounded end caps stop oblique hilltop views from seeing into the mesh.
+	if not south:
+		for i in [0,count]:
+			_ridge_face(st,inner_foot[i],crest_far[i],crest[i],low,low,high)
 	st.generate_normals()
 	var mesh := F.shape(root,st.commit(),Vector3.ZERO,Vector3.ONE,Color.WHITE)
 	var mat := StandardMaterial3D.new()
@@ -700,6 +710,14 @@ static func ridge_line(root: Node3D, rng: RandomNumberGenerator, from: Vector2, 
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.material_override = mat
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func _ridge_face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color) -> void:
+	st.set_color(ca)
+	st.add_vertex(a)
+	st.set_color(cb)
+	st.add_vertex(b)
+	st.set_color(cc)
+	st.add_vertex(c)
 
 static func pillar(root: Node3D, rng: RandomNumberGenerator, at: Vector3, radius: float, height: float, color: Color, render := true) -> void:
 	var mesh := SurfaceTool.new()

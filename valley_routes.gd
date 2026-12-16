@@ -2,6 +2,10 @@ extends RefCounted
 
 const L = preload("res://landscape.gd")
 const F = preload("res://forms.gd")
+const Topography = preload("res://valley_topography.gd")
+# A local eight-metre bed of live coals, not a second map-wide gate. X/Z
+# match the visible border. Ignore height (mounted riders sit above ground).
+const SOUTH_EMBERS := AABB(Vector3(24.4,-1,-130),Vector3(3.2,2,8))
 const EMBER_GAP := Vector3(-20,0,-31)
 const WIND_ENTRY := Vector3(27,0,-59)
 
@@ -39,12 +43,25 @@ static func build(world: Node3D) -> void:
 		F.arc(world,[at+Vector3(0,1.39,0),at+Vector3(0.39,1.35,0),at+Vector3(0.76,1.48,0)],0.068,Color("#9bd7c6"))
 
 static func in_crosswind(at: Vector3) -> bool:
-	return at.x > 23.0 and at.x < 36.0 and at.z < -59.0 and at.z > -79.0
+	return Topography.in_crosswind(at)
 
 static func near_ember_gap(at: Vector3) -> bool:
 	return absf(at.z-EMBER_GAP.z) < 6.0 and absf(at.x-EMBER_GAP.x) < 7.0
 
-static func constrain(from: Vector3, next: Vector3, fox_mounted: bool) -> Vector3:
+static func in_southern_embers(at: Vector3) -> bool:
+	return SOUTH_EMBERS.has_point(at.slide(Vector3.UP))
+
+static func constrain(from: Vector3, next: Vector3, can_use_ember_path: bool) -> Vector3:
+	if not can_use_ember_path and minf(from.z,next.z) <= SOUTH_EMBERS.end.z and maxf(from.z,next.z) >= SOUTH_EMBERS.position.z:
+		# Sweep even long steps (dodge, boarding, recovery); slide along the
+		# outside edge. Never trap an actor already inside the old save area.
+		var start := from.slide(Vector3.UP)
+		var finish := next.slide(Vector3.UP)
+		if not SOUTH_EMBERS.has_point(start) and SOUTH_EMBERS.intersects_segment(start,finish) != null:
+			if start.x < SOUTH_EMBERS.position.x or start.x > SOUTH_EMBERS.end.x:
+				next.x = from.x
+			else:
+				next.z = from.z
 	var sign_at_entry := signf(from.z-EMBER_GAP.z)
 	if sign_at_entry == 0:
 		sign_at_entry = 1.0
@@ -54,7 +71,7 @@ static func constrain(from: Vector3, next: Vector3, fox_mounted: bool) -> Vector
 	var crossing_x := lerpf(from.x,next.x,(edge-from.z)/(next.z-from.z))
 	if crossing_x < -33.3 or crossing_x > -6.7:
 		return next
-	if fox_mounted and absf(crossing_x-EMBER_GAP.x) < 1.18:
+	if can_use_ember_path and absf(crossing_x-EMBER_GAP.x) < 1.18:
 		return next
 	next.z = edge
 	return next
