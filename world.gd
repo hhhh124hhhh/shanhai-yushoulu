@@ -122,6 +122,7 @@ var dodge_time := 0.0
 var dodge_dir := Vector3.ZERO
 var hero_recovery := 0.0
 var invuln := 0.0
+var ember_warning_until := -1.0
 var mount_stall := 0.0
 var mount_idle := 0.0
 var mount_stall_origin := Vector3.ZERO
@@ -177,6 +178,11 @@ var master_volume := 100.0
 var fullscreen := false
 var rider_blend := 0.0
 var queued_partner := -1
+enum PlayerDamage { COMBAT_HIT, STATUS_DOT }
+
+var combat_hit_serial := 0
+var combat_hit_pose_left := 0.0
+var status_damage_age := -1.0
 var recoil := 0.0
 var knock := Vector3.ZERO
 var board_vault := false
@@ -753,6 +759,7 @@ func _physics_process(delta: float) -> void:
 	dodge_cd = maxf(0,dodge_cd-delta)
 	dodge_time = maxf(0,dodge_time-delta)
 	hero_recovery = maxf(0.0,hero_recovery-delta)
+	combat_hit_pose_left = maxf(0.0,combat_hit_pose_left-delta)
 	invuln = maxf(0,invuln-delta)
 	combat.guardian.tick(delta)
 	recoil = move_toward(recoil,0.0,delta*4.0)
@@ -835,9 +842,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		next = combat.player_move(floor_pos,next,mounted)
 		var intended := next
-		next = Routes.constrain(floor_pos,next,Capabilities.can_traverse(active,&"ember_path",mounted))
-		# Contact with a sealed shortcut is deliberate, not a stuck mount.
-		if intended != next and Routes.in_southern_embers(intended):
+		var can_cross := Capabilities.can_traverse(active,&"ember_path",mounted)
+		next = Routes.constrain(floor_pos,next,can_cross)
+		var north_ember_block := not can_cross and next != intended and absf(next.x-Routes.EMBER_GAP.x) <= 1.4
+		if north_ember_block:
+			ember_warning_until = t+1.2
+		# A sealed shortcut is not a stuck ride; don't let recovery move it through.
+		if north_ember_block or (intended != next and Routes.in_southern_embers(intended)):
 			ride_drive = false
 			mount_stall = 0.0
 		if journey != null:
@@ -882,7 +893,7 @@ func _physics_process(delta: float) -> void:
 		player.staff_tip.visible = not player.pike_head.visible
 		var pose := 1.0-frontier.strike_time/0.38 if frontier.strike_time > 0.0 else 0.0
 		player.pike_pose = pose if frontier.strike_time > 0.0 else move_toward(player.pike_pose,0.0,delta*7.0)
-	player.animate(delta,traveled,rider_blend,combat.staff_pose(delta),recoil,board_side if boarding() else 0.0)
+	player.animate(delta,traveled,rider_blend,combat.staff_pose(delta),recoil,board_side if boarding() else 0.0,combat_hit_pose_left)
 	combat.trace_staff()
 	footstep_time -= delta
 	var planted_step := player.footfalls > 0 if not mounted else companion.stepper.contacts > 0
@@ -912,6 +923,8 @@ func _physics_process(delta: float) -> void:
 	combat.vfx.advance(delta)
 	if life != null and not cinematic:
 		var was_hungry := life.hungry()
+		if status_damage_age >= 0.0:
+			status_damage_age = fmod(status_damage_age+delta,1.15)
 		life.tick(self,delta,direction.length_squared() > 0.01,sprint)
 		if hp <= 0.0:
 			collapse()
@@ -1456,6 +1469,24 @@ func damage(enemy: Beast, amount: float, direction: Vector3, force: float, sourc
 			gain_xp(active,2)
 		remove_beast(enemy,true)
 
+# Only an actual hit advances the interrupt token. Passive HP drain never
+# enters take_hit, so it cannot confer invulnerability, push or add recovery.
+func apply_player_damage(amount: float, kind: PlayerDamage) -> void:
+	if amount <= 0.0:
+		return
+	if kind == PlayerDamage.COMBAT_HIT:
+		hp -= amount
+		combat_hit_serial += 1
+	elif kind == PlayerDamage.STATUS_DOT:
+		hp = maxf(0.0,hp-amount)
+
+func tick_status_damage(amount: float, severe_wound: bool) -> void:
+	apply_player_damage(amount,PlayerDamage.STATUS_DOT)
+	if severe_wound and status_damage_age < 0.0:
+		status_damage_age = 0.11
+	elif not severe_wound:
+		status_damage_age = -1.0
+
 func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move := "wild_art", attack_id := 0) -> void:
 	var before := hp
 	if active == 4 and is_instance_valid(companion):
@@ -1470,7 +1501,9 @@ func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move :
 		life.wound = minf(100.0,life.wound+amount*(0.34 if life.gear.has("cloak") else 0.44))
 	if frontier != null and amount >= 5.0:
 		frontier.strike_time = 0.0
-	hp -= amount
+	apply_player_damage(amount,PlayerDamage.COMBAT_HIT)
+	if amount > 0.0 and not mounted and not boarding():
+		combat_hit_pose_left = player.HIT_POSE_SECONDS
 	invuln = 0.50
 	recoil = float([0.61,0.40,1.0,0.52,0.75,0.46][species])*impact_scale
 	knock = from*float([3.2,2.0,5.2,3.6,4.2,2.8][species])*impact_scale
@@ -1482,15 +1515,13 @@ func take_hit(amount: float, from: Vector3, species: int, attacker := -1, move :
 		play_sound("hurt_stone" if species == 2 else "hurt_light")
 	var hit_seq := 0
 	if playtest.enabled:
-		hit_seq = playtest.emit("damage",{"source":move,"attacker":attacker,"attack_id":attack_id,"species":species,
+		hit_seq = playtest.emit("damage",{"source":move,"damage_kind":"COMBAT_HIT","attacker":attacker,"attack_id":attack_id,"species":species,
 			"target":"player","before":before,"after":maxf(0.0,hp),"amount":minf(before,amount),
 			"position":PlaytestLog.point(player.position),"direction":PlaytestLog.point(from)})
 	if hp <= 0.0:
 		collapse(hit_seq)
 
-# Starvation and wounds drain hp through Life.tick, outside take_hit. Both paths
-# must land on the same failure page, so the collapse decision lives here rather
-# than being duplicated at every place that can bring hp to zero.
+# Both status damage and weapon hits reach the same failure page.
 func collapse(hit_seq := 0) -> void:
 	if hp > 0.0:
 		return
@@ -1697,6 +1728,8 @@ func retreat() -> void:
 	queued_partner = -1
 	velocity = Vector3.ZERO
 	knock = Vector3.ZERO
+	combat_hit_pose_left = 0.0
+	status_damage_age = -1.0
 	combat.reset_input()
 	invuln = 4.0
 	reset_ride_recovery()
@@ -1814,9 +1847,9 @@ func body_fits(at: Vector3, heading_y: float, kind: int, obstacles: Array[Vector
 			return false
 	return true
 
-func boarding_approach_clear(from: Vector3, to: Vector3) -> bool:
+func boarding_approach_clear(from: Vector3, to: Vector3, ember_origin := Vector3.INF) -> bool:
 	# Boarding is a walking transition, not a free pass through a gate.
-	return journey.boarding_lane_clear(from,to) and Routes.constrain(from,to,false) == to \
+	return journey.boarding_lane_clear(from,to) and Routes.constrain(ember_origin if ember_origin.is_finite() else from,to,false) == to \
 		and expedition.constrain(self,from,to) == to and Topography.dry_approach(from,to,L)
 
 func boarding_plan(up: bool) -> Dictionary:
@@ -1862,13 +1895,16 @@ func boarding_plan(up: bool) -> Dictionary:
 			if not up and journey != null and not Space.lane_clear(from,point,Space.WALK_RADIUS,obstacles):
 				continue
 			if journey != null:
-				# Check after vault fallback as well as the default straight side step.
-				if not boarding_approach_clear(from,point):
+				# The visible saddle can overhang an ember edge; landing starts
+				# on the mount's ground side, not beyond it at the saddle socket.
+				if not boarding_approach_clear(from,point,from if up else companion.position):
 					continue
 				if not up and absf(point.y-from.y) > 0.78:
 					continue
-				if up and not boarding_approach_clear(point,companion.position):
+				if up and (not boarding_approach_clear(point,companion.position) or Routes.constrain(from,companion.position,false) != companion.position):
 					continue
+			elif Routes.constrain(from if up else companion.position,point,false) != point or (up and Routes.constrain(from,companion.position,false) != companion.position):
+				continue
 			return {"from":from,"point":point,"side":side,"vault":vaulting}
 	return {"problem":"这里没有安全站位，移到伙伴外侧再试。"}
 
@@ -2021,6 +2057,10 @@ func toggle_opening_hints() -> void:
 
 func update_hud(delta := 0.0) -> void:
 	hud.view.visible = not cinematic and not paused and not hide_combat_hud
+	var wound_pulse := 0.0
+	if life != null and life.wound >= 75.0 and status_damage_age >= 0.0:
+		wound_pulse = pow(1.0-clampf(absf(status_damage_age-0.13)/0.41,0.0,1.0),2.0)
+	hud.set_wound_pulse(wound_pulse)
 	var notice := toast_message if toast_time > 0.0 else ""
 	var water_warning := expedition != null and expedition.show_water_warning(self)
 	if not water_warning and notice.is_empty() and journey != null and journey.caption_time > 0.0 and not combat.guardian.nearby():
@@ -2029,7 +2069,9 @@ func update_hud(delta := 0.0) -> void:
 	var route_hint := trails.route_hint(self) if trails != null else ""
 	if route_hint.is_empty() and journey != null and journey.guide.available(self) and not journey.guide.nearest(self).is_finite():
 		route_hint = "南段兽迹已寻齐"
-	hud.show_terrain(Expedition.WATER_WARNING if water_warning else route_hint)
+	var north_ember_warning := t < ember_warning_until and Routes.near_ember_gap(player.position) \
+		and not Capabilities.can_traverse(active,&"ember_path",mounted)
+	hud.show_terrain(Expedition.WATER_WARNING if water_warning else (Routes.EMBER_WARNING if north_ember_warning else route_hint))
 	hud.area.text = L.REGIONS[region_at_player()]
 	var route_target: Array = journey.objective(self) if journey != null else []
 	if practice:
@@ -2195,7 +2237,7 @@ func update_hud(delta := 0.0) -> void:
 		hud.set_state(hud_state(verb,danger))
 		hud.update_context(delta,danger,strained,mounted,studies.tracked >= 0)
 		if ritual:
-			hud.position_prompt(camera,contract.circle.global_position+Vector3.UP*1.86,contract.hint_key,contract.hint_caption,true)
+			hud.position_prompt(camera,contract.circle.global_position+Vector3.UP*1.86,("" if contract.opening_chance >= 0.99 else contract.hint_key),contract.hint_caption,true)
 		elif danger:
 			hud.world_prompt.hide()
 		elif verb == &"shore_cache" and not mounted:

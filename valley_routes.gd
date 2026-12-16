@@ -6,6 +6,7 @@ const Topography = preload("res://valley_topography.gd")
 # A local eight-metre bed of live coals, not a second map-wide gate. X/Z
 # match the visible border. Ignore height (mounted riders sit above ground).
 const SOUTH_EMBERS := AABB(Vector3(24.4,-1,-130),Vector3(3.2,2,8))
+const EMBER_WARNING := "余烬灼脚，需骑乘【烛尾狐】通行"
 const EMBER_GAP := Vector3(-20,0,-31)
 const WIND_ENTRY := Vector3(27,0,-59)
 
@@ -63,10 +64,12 @@ static func constrain(from: Vector3, next: Vector3, can_use_ember_path: bool) ->
 			else:
 				next.z = from.z
 	var sign_at_entry := signf(from.z-EMBER_GAP.z)
-	if sign_at_entry == 0:
-		sign_at_entry = 1.0
-	var edge := EMBER_GAP.z+sign_at_entry*0.22
-	if (from.z-edge)*sign_at_entry < 0.0 or (next.z-edge)*sign_at_entry >= 0.0:
+	# A clamped Vector3 can round a fraction inside the edge. Block further
+	# inward travel on either side, but let actors inside the strip back out.
+	if (next.z-from.z)*sign_at_entry >= 0.0:
+		return next
+	var edge := EMBER_GAP.z+sign_at_entry*minf(0.22,absf(from.z-EMBER_GAP.z))
+	if (next.z-edge)*sign_at_entry >= 0.0:
 		return next
 	var crossing_x := lerpf(from.x,next.x,(edge-from.z)/(next.z-from.z))
 	if crossing_x < -33.3 or crossing_x > -6.7:

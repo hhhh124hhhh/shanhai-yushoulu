@@ -30,6 +30,7 @@ var prompt_key: Label
 var prompt_caption: Label
 
 var view: Control
+var wound_edge: ColorRect
 var objective: Label
 var waypoint: Label
 var lesson_controls: KeyHints
@@ -123,6 +124,35 @@ func bar(parent: Control, color: Color, width: int) -> ProgressBar:
 	parent.add_child(node)
 	return node
 
+# CanvasItem uses only UV math (no screen/depth textures), including in GL.
+func build_wound_edge() -> void:
+	wound_edge = ColorRect.new()
+	wound_edge.name = "WoundEdge"
+	wound_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view.add_child(wound_edge)
+	wound_edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+render_mode unshaded;
+uniform float strength = 0.0;
+void fragment() {
+	vec2 d = min(UV,vec2(1.0)-UV);
+	float side = 1.0-smoothstep(0.0,0.16,d.x);
+	float end = 1.0-smoothstep(0.0,0.20,d.y);
+	COLOR = vec4(vec3(0.49,0.105,0.065),max(side,end)*strength*0.44);
+}
+"""
+	var effect := ShaderMaterial.new()
+	effect.shader = shader
+	wound_edge.material = effect
+	wound_edge.hide()
+
+func set_wound_pulse(weight: float) -> void:
+	wound_edge.visible = weight > 0.005
+	if wound_edge.visible:
+		(wound_edge.material as ShaderMaterial).set_shader_parameter("strength",weight)
+
 func build(is_portrait: bool) -> void:
 	portrait = is_portrait
 	view = Control.new()
@@ -130,6 +160,7 @@ func build(is_portrait: bool) -> void:
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	build_wound_edge()
 	var header := block(Vector4.ZERO,Vector4(25,76 if portrait else 29,25,76 if portrait else 29))
 	route_panel = panel_of(header)
 	ornament(route_panel)
